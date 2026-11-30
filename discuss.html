@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<title>多视角探讨</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #F2F4F7; --sheet: #FFFFFF; --ink: #16202B; --ink-2: #465363; --ink-3: #7A8491;
+  --rule: #DCE1E7; --accent: #2E44C6; --accent-ink: #FFFFFF; --shadow: 0 1px 2px rgba(22, 32, 43, .05), 0 8px 28px rgba(22, 32, 43, .07);
+  --f-display: "Noto Serif SC", "Songti SC", "STSong", serif;
+  --f-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #0F141A; --sheet: #161C24; --ink: #E3E8EE; --ink-2: #A8B2BE; --ink-3: #737E8A; --rule: #27303B; --accent: #8D9CFF; --accent-ink: #0F141A; --shadow: 0 8px 28px rgba(0, 0, 0, .35); }
+}
+html, body { margin: 0; }
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--paper); color: var(--ink); font: 15px/1.65 var(--f-body); }
+button, textarea { font: inherit; color: inherit; }
+.page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 80px; }
+.back { color: var(--ink-2); text-decoration: none; font-size: 14px; }
+h1 { margin: 14px 0 8px; font: 600 30px/1.3 var(--f-display); }
+.lead { margin: 0 0 18px; color: var(--ink-2); }
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 14px; }
+.modes button { text-align: left; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); cursor: pointer; }
+.modes button.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.modes b { display: block; margin-bottom: 4px; }
+.modes span { color: var(--ink-2); font-size: 13px; }
+textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--sheet); resize: vertical; }
+.row { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
+.go { border: 0; border-radius: 999px; padding: 8px 16px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+.go:disabled { opacity: .5; cursor: default; }
+.status { color: var(--ink-3); font-size: 13px; }
+.badge { display: inline-block; margin: 0 0 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, var(--sheet)); color: var(--ink-2); font-size: 12px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.card, .map { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
+.card h2, .map h2 { margin: 0 0 8px; font-size: 16px; }
+.card p, .map li { margin: 6px 0; }
+.card .wait { color: var(--ink-3); }
+.map { margin-top: 14px; }
+.map h3 { margin: 14px 0 6px; font-size: 14px; color: var(--ink-2); }
+@media (max-width: 800px) { .modes, .grid { grid-template-columns: 1fr; } }
+</style>
+<main class="page">
+  <a class="back" href="/">回到首页</a>
+  <h1>多视角探讨</h1>
+  <p class="lead">三个视角先各自说明，互相看不见。整理时允许他们达成共识，不硬编一个反方。每条发言都是 AI 模拟视角。</p>
+  <div class="modes" id="modes"></div>
+  <label for="q">想探讨的问题</label>
+  <textarea id="q" placeholder="写下要放在一起看的问题"></textarea>
+  <div class="row">
+    <button type="button" class="go" id="go">开始探讨</button>
+    <span class="status" id="status"></span>
+  </div>
+  <span class="badge">AI 模拟视角</span>
+  <div class="grid" id="grid"></div>
+  <section class="map" id="map" hidden></section>
+</main>
+<script src="/shell.js"></script>
+<script type="application/json" id="discuss-data">__DISCUSS_JSON__</script>
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  let saved = {};
+  try { saved = JSON.parse($('discuss-data').textContent); } catch { saved = {}; }
+  const MODES = [
+    ['cross', '文理交叉', '意义、机制、落地决定'],
+    ['levels', '高低层次', '原理、机制、具体实现'],
+    ['branches', '学科分支', '制度、经济、社会文化'],
+  ];
+  let mode = saved.mode || 'cross';
+  $('modes').innerHTML = MODES.map(([id, name, note]) => '<button type="button" data-mode="' + id + '"><b>' + name + '</b><span>' + note + '</span></button>').join('');
+  const mark = () => $('modes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  mark();
+  $('modes').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || $('go').disabled) return;
+    mode = b.dataset.mode;
+    mark();
+  });
+  if (saved.question) $('q').value = saved.question;
+
+  const names = Object.fromEntries(MODES.map(([id, name]) => [id, name]));
+  function card(s) {
+    if (!s) return '';
+    if (s.absent) return '<article class="card"><h2>' + esc(s.name) + '</h2><p class="wait">这次没有拿到发言。</p></article>';
+    const list = (title, arr) => arr && arr.length ? '<p><b>' + title + '</b> ' + arr.map(esc).join('；') + '</p>' : '';
+    return '<article class="card"><h2>' + esc(s.name) + '</h2><p>' + esc(s.claim) + '</p>' + list('前提', s.premises) + list('依据', s.evidence) + (s.scope ? '<p><b>范围</b> ' + esc(s.scope) + '</p>' : '') + (s.uncertainty ? '<p><b>不确定</b> ' + esc(s.uncertainty) + '</p>' : '') + '</article>';
+  }
+  function showStatements(list) {
+    $('grid').innerHTML = (list || []).map(card).join('');
+  }
+  function showMap(map, note) {
+    if (!map) {
+      $('map').hidden = false;
+      $('map').innerHTML = '<h2>整理</h2><p>' + esc(note || '有效发言不足两份，不整理成多视角结论。') + '</p>';
+      return;
+    }
+    const block = (title, items) => '<h3>' + title + '</h3>' + (items.length ? '<ul>' + items.map((it) => '<li>' + esc(it.point) + '</li>').join('') + '</ul>' : '<p>没有。</p>');
+    $('map').hidden = false;
+    $('map').innerHTML = '<h2>' + (map.agreement ? '他们大体同意' : '还有没对齐的地方') + '</h2>' + block('共识', map.consensus) + block('前提不同', map.premise) + block('依据不同', map.evidence) + block('用词不同', map.terms) + block('还没解决', map.open);
+  }
+  if (saved.statements) {
+    document.title = (names[saved.mode] || '探讨') + ' · 多元认知学习';
+    showStatements(saved.statements);
+    showMap(saved.map, saved.note);
+  }
+
+  $('go').addEventListener('click', async () => {
+    const question = $('q').value.trim();
+    if (!question) { $('status').textContent = '先写下问题。'; return; }
+    if (!(await window.appHasKey?.())) {
+      $('status').textContent = '还没填写模型接口。点左边「设置」填好后再探讨。';
+      window.appOpenSettings?.();
+      return;
+    }
+    $('go').disabled = true;
+    $('status').textContent = '正在分别生成';
+    $('grid').innerHTML = '';
+    $('map').hidden = true;
+    try {
+      const r = await fetch('/api/discuss', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, mode }),
+      });
+      if (!r.ok || !r.body) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.message || '没有开始');
+      }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      const statements = [];
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buf += dec.decode(chunk.value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const o = JSON.parse(line);
+          if (o.statement) {
+            statements.push(o.statement);
+            showStatements(statements);
+            $('status').textContent = o.statement.name + ' 已写完';
+          } else if (o.phase === 'role') $('status').textContent = '正在写 ' + o.name;
+          else if (o.phase === 'map') $('status').textContent = '正在整理共识和分歧';
+          else if (o.done) {
+            if (o.id) history.replaceState(null, '', '/discuss/' + o.id + '/');
+            showMap(o.map, o.note);
+            $('status').textContent = '写完了';
+          } else if (o.error) throw new Error(o.message || '探讨中断');
+        }
+      }
+    } catch (e) {
+      $('status').textContent = e.message || '没有完成';
+    }
+    $('go').disabled = false;
+  });
+})();
+</script>
+</html>
