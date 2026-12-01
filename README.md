@@ -27,6 +27,8 @@
 
 需要 Node.js **22.12 或以上**和 npm。
 
+两人协作时建议统一使用 Node.js **24.x**。Windows 新手请先看 [Windows 协作与调试指南](docs/WINDOWS_COLLABORATION.md)，也可依次双击 `windows/setup.cmd`、`windows/start.cmd`。开发时可运行 `npm run doctor` 检查环境。
+
 ```sh
 npm ci
 npm start
@@ -93,7 +95,7 @@ npm run dist:win
 
 ## 版本状态
 
-v0.2.2 的语法检查和 **33 项自动回归通过**。已在隔离的 macOS 原生窗口，用本机模拟 API 验证连接成功/401失败、Responses 参数、地图追问、摘要重写、侧栏恢复与图步恢复。
+v0.2.2 基础复核及 Windows 协作适配后的语法检查和 **34 项自动回归通过**（本机 macOS）。已在隔离的 macOS 原生窗口，用本机模拟 API 验证连接成功/401失败、Responses 参数、地图追问、摘要重写、侧栏恢复与图步恢复。Windows 的云端检查见仓库 Actions，实机验收按协作指南逐项完成。
 
 当前 Mac 预览包未做开发者签名与公证；Windows 尚未实机验收。本轮未重新使用真实 K3 密钥测试，不把审计报告的真实模型结果当成本轮验证结果。
 
@@ -108,6 +110,7 @@ v0.2.2 的语法检查和 **33 项自动回归通过**。已在隔离的 macOS �
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 后续开发顺序 |
 | [docs/GITHUB_AND_MARKDOWN.md](docs/GITHUB_AND_MARKDOWN.md) | 上传 GitHub、修改 Markdown 与协作步骤 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发和提交修改 |
+| [docs/WINDOWS_COLLABORATION.md](docs/WINDOWS_COLLABORATION.md) | Windows 安装、GitHub Desktop 协作、调试与打包 |
 
 代码入口：`electron/` 为桌面层，`src/engine/` 为学习与讨论引擎，`src/core/` 为模型和数据适配，`src/desktop/` 为首页、浮窗与设置。
 
