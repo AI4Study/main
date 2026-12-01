@@ -33,6 +33,12 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
 .go { border: 0; border-radius: 999px; padding: 8px 16px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
 .go:disabled { opacity: .5; cursor: default; }
 .status { color: var(--ink-3); font-size: 13px; }
+.status.wait { display: inline-flex; align-items: center; gap: 8px; }
+.status.wait::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--accent); animation: breathe 2.8s ease-in-out infinite; }
+@keyframes breathe {
+  0%, 100% { opacity: .28; transform: scale(.8); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  50% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px 3px color-mix(in srgb, var(--accent) 50%, transparent); }
+}
 .badge { display: inline-block; margin: 0 0 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, var(--sheet)); color: var(--ink-2); font-size: 12px; }
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .card, .map { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
@@ -119,9 +125,13 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
       return;
     }
     $('go').disabled = true;
-    $('status').textContent = '正在分别生成';
+    $('status').classList.add('wait');
+    const paint = () => { if ($('status').classList.contains('wait')) $('status').textContent = waitLine('discuss'); };
+    paint();
+    const timer = setInterval(paint, 1000);
     $('grid').innerHTML = '';
     $('map').hidden = true;
+    const stopWait = () => { clearInterval(timer); $('status').classList.remove('wait'); };
     try {
       const r = await fetch('/api/discuss', {
         method: 'POST',
@@ -148,19 +158,19 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
           if (o.statement) {
             statements.push(o.statement);
             showStatements(statements);
-            $('status').textContent = o.statement.name + ' 已写完';
-          } else if (o.phase === 'role') $('status').textContent = '正在写 ' + o.name;
-          else if (o.phase === 'map') $('status').textContent = '正在整理共识和分歧';
-          else if (o.done) {
+          } else if (o.done) {
             if (o.id) history.replaceState(null, '', '/discuss/' + o.id + '/');
             showMap(o.map, o.note);
+            stopWait();
             $('status').textContent = '写完了';
           } else if (o.error) throw new Error(o.message || '探讨中断');
         }
       }
     } catch (e) {
+      stopWait();
       $('status').textContent = e.message || '没有完成';
     }
+    stopWait();
     $('go').disabled = false;
   });
 })();

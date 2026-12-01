@@ -171,7 +171,12 @@ button.trail-i:hover { color: var(--accent); }
 .a { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: var(--shadow); padding: 20px 22px; display: flex; flex-direction: column; gap: 18px; }
 .a > .a-text:first-child { font-size: 16.5px; }
 .status { font-size: 13px; color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
-.status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.status::before, #ask-status.wait::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 40%, transparent); animation: breathe 2.8s ease-in-out infinite; }
+#ask-status.wait { display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; }
+@keyframes breathe {
+  0%, 100% { opacity: .28; transform: scale(.8); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
+  50% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px 3px color-mix(in srgb, var(--accent) 50%, transparent); }
+}
 @keyframes pulse { 50% { opacity: .25; } }
 .a-text.typing > :last-child::after { content: ""; display: inline-block; width: .45em; height: 1.05em; margin-left: 3px; vertical-align: -.15em; border-radius: 2px; background: var(--accent); animation: pulse 1s ease-in-out infinite; }
 .saved { align-self: flex-start; border: 1px solid var(--ok); background: var(--ok-soft); color: var(--ok); border-radius: 8px; padding: 6px 12px; font-size: 13.5px; cursor: pointer; text-align: left; }
@@ -1298,13 +1303,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const o = tail >= 0 ? repair(S.pending.text.slice(tail)) : null;
     if (o && o.t === 'text' && str(o.md)) h += '<div class="md a-text typing">' + md(o.md) + '</div>';
     else if (o && o.t === 'view' && RENDER[o.kind]) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
-    S.pending.phase = o && o.t === 'view' ? '在画图' : '';
     return h + '<div class="status" id="pending-status">' + esc(statusText()) + '</div>';
   }
   function statusText() {
-    const p = S.pending;
-    if (!p) return '';
-    return (p.status || p.phase || (p.text ? '在写' : '在想')) + ' · ' + Math.round((Date.now() - p.started) / 1000) + ' 秒';
+    if (!S.pending || typeof waitLine !== 'function') return '';
+    return waitLine('learn');
   }
   function renderStream(scroll) {
     const t = S.page;
@@ -1723,9 +1726,10 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     $('btn-stop').hidden = !busy;
     $('ask-input').disabled = off;
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
+    $('ask-status').classList.toggle('wait', busy);
     $('ask-status').textContent = S.sample === undefined ? '正在连接本机服务…'
       : off ? '没连上本机服务，只能看，不能问。在终端里对 Claude Code 说「打开学习页」。'
-      : busy ? '回答中 · ' + statusText()
+      : busy ? statusText()
       : '';
     $('ask-status').hidden = !$('ask-status').textContent;
   }

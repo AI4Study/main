@@ -1,3 +1,38 @@
+window.WAIT_LINES = [
+  '正在生成可视化图例',
+  '正在检索相关材料',
+  '正在整理核心内容',
+  '正在组织说明结构',
+  '正在核对关键信息',
+  '正在归纳主要关系',
+  '正在补充必要背景',
+  '正在梳理论述脉络',
+  '正在形成初步图示',
+  '正在完善图示内容',
+  '正在对应材料与观点',
+  '正在提炼关键要点',
+  '正在安排内容层次',
+  '正在统一术语表述',
+  '正在检查逻辑衔接',
+  '正在收敛当前说明',
+  '正在生成配套图解',
+  '正在整合文字与图示',
+  '正在复核内容完整性',
+  '正在准备呈现结果',
+];
+window.waitLine = function (slot) {
+  const lines = window.WAIT_LINES;
+  const key = slot || 'wait';
+  const store = window.waitLine.slots || (window.waitLine.slots = {});
+  const bucket = Math.floor(Date.now() / 10000);
+  const cur = store[key];
+  if (!cur || cur.bucket !== bucket) {
+    let index = Math.floor(Math.random() * lines.length);
+    if (cur && lines.length > 1 && index === cur.index) index = (index + 1) % lines.length;
+    store[key] = { bucket, index };
+  }
+  return lines[store[key].index];
+};
 (() => {
   'use strict';
   const path = location.pathname;
