@@ -1,6 +1,6 @@
 # 上传 GitHub 与修改 Markdown
 
-本次交付分支：`codex/electron-v0.2.2`。仓库中的Electron源码位于 `desktop/`；原网页版位于根目录。
+当前主框架位于 `main` 分支的仓库根目录，合作者原网页版位于 `web/`。本次整理先在 `codex/electron-v0.2.2` 分支提交，再快进更新主分支。
 
 目标仓库：[AI4Study/main](https://github.com/AI4Study/main)。`AI4Study` 是所有者，`main` 是仓库名；仓库内部另有分支。
 
@@ -20,12 +20,12 @@
 
 1. 打开GitHub Desktop，在登录自己的GitHub账号后选择 `File → Clone Repository`。
 2. URL填写 `https://github.com/AI4Study/main.git`，选择本地保存位置并克隆。
-3. 选择 `Branch → New Branch`，命名如 `codex/electron-v0.2.2`。
-4. 在克隆目录中查看原项目结构。若主分支仍是旧版网页项目，建议本次将Electron源码放进独立的 `desktop/` 目录，或在独立分支完成根目录迁移；先审查差异，不直接覆盖合作者正在维护的主分支。
+3. 切换到 `main` 并 Fetch/Pull 更新。后续开发再选择 `Branch → New Branch`，例如 `feature/learning-ui`。
+4. 根目录是Electron主框架；只有维护原网页版时才进入 `web/`。在相应目录修改文件。
 5. GitHub Desktop的Changes中检查修改，填写提交说明，如 `Add Electron desktop v0.2.2`，点击Commit。
 6. 点击 `Publish branch` 或 `Push origin`，再点击 `Create Pull Request`，在GitHub上查看差异。
 
-如果本次已经由助手推送分支，先在GitHub Desktop切换到那个分支即可，不需要重复复制。
+本次上传后，克隆并切换到 `main` 即可获得主框架，不需要再手动复制ZIP。
 
 官方步骤：[将已有项目加入GitHub Desktop](https://docs.github.com/en/desktop/adding-and-cloning-repositories/adding-an-existing-project-to-github-using-github-desktop)。
 
@@ -36,16 +36,16 @@
 ```sh
 git clone https://github.com/AI4Study/main.git
 cd main
-git switch -c codex/electron-v0.2.2
+git switch -c feature/learning-ui
 ```
 
-将确认过的源码放入相应位置，再执行：
+根目录修改主框架（原网页版在 `web/`），然后执行：
 
 ```sh
 git status --short
 git add .
 git commit -m "Add Electron desktop v0.2.2"
-git push -u origin codex/electron-v0.2.2
+git push -u origin feature/learning-ui
 ```
 
 不要通过强制推送覆盖已有历史。身份未配置时，在这个仓库内设置自己的姓名和GitHub已验证邮箱或noreply邮箱；无需更改电脑全局配置。

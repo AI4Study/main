@@ -1,7 +1,30 @@
+# Dependencies and build outputs
 node_modules/
-data/
 release/
+release-*/
+dist/
+out/
+*.app/
+*.dmg
+*.exe
+*.zip
+
+# Machine-local learning data and provider credentials
+.dev-data/
+learning-data/
+prompt-overrides/
+provider.json
+settings.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs and editor metadata
+*.log
 .DS_Store
-*.tmp
-# 维护者自己的笔记、课程工具、旧的提交记录：只在本机，不上传
-local/
+.idea/
+.vscode/

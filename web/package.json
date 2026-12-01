@@ -1,0 +1,17 @@
+{
+  "name": "vibe-learning",
+  "version": "1.0.0",
+  "description": "多元认知学习：边讲边画的学习页 + 多视角探讨，Windows 本机运行，用 OpenAI 兼容接口。",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/Tasihi89/vibe-learning.git" },
+  "bin": { "vibe-learning": "serve.mjs" },
+  "scripts": {
+    "start": "node serve.mjs",
+    "stop": "node serve.mjs stop",
+    "setup": "node setup.mjs",
+    "check": "node check.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

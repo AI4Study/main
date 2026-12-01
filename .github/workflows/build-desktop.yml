@@ -16,16 +16,12 @@ jobs:
             command: npm run dist:win
             artifact: Windows-x64
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: desktop
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run check
       - run: npm test
@@ -36,7 +32,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: |
-            desktop/release/*.dmg
-            desktop/release/*.zip
-            desktop/release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.exe
           if-no-files-found: error

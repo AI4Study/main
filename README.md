@@ -1,85 +1,129 @@
 # 多元认知学习
 
-当前 Electron 桌面开发预览版为 **v0.2.2**，源码位于 [desktop/](desktop/)。
+一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
 
-| 入口 | 内容 |
+当前版本：**v0.2.2 开发预览版**。`main` 以仓库根目录的 Electron 程序为主框架；合作者原网页版保留在 [`web/`](web/)。
+
+| 工作区 | 用途 |
 | --- | --- |
-| [桌面版使用说明](desktop/README.md) | 上方“我们的 + AI”、下方“+ Vibe Learning”，独立窗口和模型连接 |
-| [更新记录](desktop/CHANGELOG.md) | 0.2.0 至 0.2.2 的变化 |
-| [GitHub 与 Markdown 操作指南](desktop/docs/GITHUB_AND_MARKDOWN.md) | 拉取、提交、修改 README 和协作 |
-| [二次复核报告](desktop/docs/RECHECK-v022.md) | 33项回归及原生界面验收的证据和边界 |
-| 本仓库根目录 | 保留的网页版与上游协作基线 |
+| 上方：我们的 + AI · 对立观点思考 | 三个模拟视角独立陈述，再由主持人整理共识、分歧与未决问题 |
+| 下方：+ Vibe Learning · 图解学习 | 分步图解、选中追问、复述、学习树与侧栏快速讲解 |
 
-从仓库根目录启动桌面版（Node.js 22.12 以上）：
+两个工作区共享材料、来源记录和模型连接，可在学习与探讨之间分叉、带回摘要，并导出离线学习成果。
+
+## 当前功能
+
+- 文理交叉、原理/机制/实现、文科学科分支三种探讨方式。
+- 三视角初次发言互相隔离，地图条目可追溯并继续追问。
+- 图解逐步呈现，支持四种讲解顺序、选中追问和复述。
+- 分支区分临时、保留与丢弃；摘要经确认后带回主线。
+- 文本材料管理，HTML、Markdown 资源包和项目 ZIP 导出。
+- 独立快速讲解窗口、Prompt 编辑窗口、托盘和快捷键。
+- URL、模型名、API Key 配置与真实连接测试；密钥通过系统安全存储加密。
+
+角色均为同一 AI 模拟的视角，不代表三位独立专家。允许真实共识，不强制制造对立观点。
+
+## 从源码启动（主框架）
+
+需要 Node.js **22.12 或以上**和 npm。
 
 ```sh
-cd desktop
 npm ci
 npm start
 ```
 
-API 设置依次填写 **URL、模型名、API Key**，点击“连接模型”。只有测试成功才显示已连接。桌面版连接说明、加密存储和打包步骤以 [desktop/README.md](desktop/README.md) 为准。
+若 Electron 官方下载网络不可达，可使用镜像；下载器仍核对 Electron npm 包提供的校验值：
 
-macOS arm64 已构建开发预览包；Windows未实机验证，Mac包未签名。内置三个角色是同一AI模拟视角。
+```sh
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_CUSTOM_DIR=45.5.0 npm ci
+```
 
----
+浏览器开发预览：
 
-## 原网页版使用说明（保留）
+```sh
+npm run dev
+```
 
-# 多元认知学习
+打开 <http://127.0.0.1:4186>。开发预览中的 API Key 只存在当前进程内存，重启后需重新填写。
 
-一个在自己电脑上运行的学习小工具。写一句想学什么，AI 一边讲一边把背后的道理画成图；一个主题里有不懂的，选中它接着问。两个入口：
+## 连接模型
 
-- **循序渐进**：主对话一样一路学下去，每个回答配一张图；有先后的事，图分几页亮出来，边讲边画。追问挂在旁边的备注里，默认是临时的，觉得重要再保留进学习树。
-- **多视角探讨**：同一个问题，三种模式各让三个 AI 模拟视角独立说一遍，再整理出共识与分歧地图。地图每一项都能点回原发言。可以把某一段分叉出去讲懂，也可以把结论生成摘要带回原来的学习页。
+在「模型与设置」依次填写：
 
-学得差不多了可以导出讲义（Markdown 或单文件 HTML），也可以把整个项目打包换电脑接着学。首页还有一个「快速生成一页能带走的学习页」：任意话题生成一个独立 HTML，双击就能翻图看，不联网、不用装软件。
+| 字段 | 填写内容 |
+| --- | --- |
+| URL | 服务商的 Base URL，含所需版本前缀，如 `https://api.example.com/v1`；也支持完整接口地址 |
+| 模型名 | 服务商提供的精确模型 ID |
+| API Key | 你在该服务商处的密钥，已保存时留空可保留 |
 
-![首页](docs/images/home.png)
-![一步步翻的图](docs/images/step.png)
-![翻到最后，整张图连起来](docs/images/answer.png)
+点击 **连接模型**，程序保存当前填写的配置并发送一次简短请求。仅保存配置不会显示为连接成功；更改已保存的配置后，旧测试结果失效。
 
-## 启动
+高级设置包含 Chat Completions / Responses 协议、推理档位和 30–900 秒超时。具体档位是否可用由模型决定；不确定时使用服务商默认。
 
-需要 Windows 和 Node.js 22 或更新的版本（`release/` 里的包自带便携 node，就不用另装）。
+“已连接”表示最近一次测试成功，不代表持续在线监控。普通学习生成仍需网络与服务商额度；已有记录、翻图和离线导出不需要再次调用模型。
 
-- 双击 `start.bat`，或者双击 `release/多元认知学习/多元认知学习.exe`，浏览器会打开 `http://127.0.0.1:4178/`。
-- 第一次用，在左边「设置」里填写 OpenAI 兼容接口的地址、模型名和密钥。密钥只写在 `data/settings.json`，不会进 Git、不会随项目导出。
+## 快捷操作与数据
 
-模型调用只有 `serve.mjs` 的 `startAgent()` 一处。换供应商（Responses、Gemini、本机 Ollama 等）改这个函数即可；回答格式在 `answer-spec.md`。
+- `⌘/Ctrl + Shift + L`：快速讲解；快捷键被占用时可使用菜单。
+- 「文件 → 打开数据目录」：查看本机记录。
+- 「导入项目」：先解压项目 ZIP，再选择含 `topic.json` 的文件夹；会导入副本。
+- 项目迁移包含学习项目及关联讨论，不携带本机模型密钥。
 
-## 循序渐进
+默认数据目录：
 
-- 首页写一句话就开一个主题。回答里的图由 AI 自己设计（SVG），不是套模板。
-- **追问**：选中回答里的一段，点「接着问」。问答出现在侧栏，不打断主线；点卡片能展开成整页。
-- **临时 / 保留 / 丢弃**：新追问默认是临时的，不进目录、不进后面的上下文、不进导出。点「保留进学习树」才转正式，它出自的那几级也一起保留；点「丢弃」删掉。关掉侧栏只是从眼前消失，临时备注在目录下面的「临时」里找得回来。
-- **材料**：顶栏「材料」可以贴一段讲义、一篇文章，之后每次提问都会一起给 AI。太长只带前面一段。
-- **讲解顺序**：顶栏可以选具体到抽象、抽象到具体、依赖递进、总分展开，只影响后面的回答。
-- **复述**：回答白框右上角的图标，开一页用自己的话讲，AI 画出来和正确的对比、改正；改好的图可以收进首页的「思维模型」。
-- 左边的目录和顶上的地图记着一路是怎么问下来的。
+- macOS：`~/Library/Application Support/CognitiveStudio/`
+- Windows：`%APPDATA%/CognitiveStudio/`
 
-## 多视角探讨
+## 检查与打包
 
-- 三种模式：文理交叉、高低层次、学科分支。每个视角先独立说主张、前提、依据、范围、不确定的地方，互相看不见。
-- 整理成共识与分歧地图：共识、前提不同、依据不同、用词不同、还没解决。每一项带着发言的名字，点一下就跳回那段发言。
-- **从学习页分叉**：在学习页选中一段，点「分叉探讨」，这里会带着那段话和来源；谈完可以生成摘要，接收后作为一张卡片挂回原来的学习页。
-- **从探讨转学习**：每条发言上的「讲懂这个」在右侧用同一套图解讲清一个点，可以保留成原项目里的一条临时备注，跳回去接着问。
-- 三个角色都是同一个 AI 模拟的视角，界面上始终标着；如果确实一致，就写共识，不硬造反方。
+```sh
+npm run check
+npm test
+npm run pack
+```
 
-## 导出和迁移
+在对应操作系统构建安装包：
 
-- 学习页顶栏「导出」：讲义 Markdown（图单独放，压缩包）、讲义单文件 HTML（双击能翻图）、整个项目 zip。
-- 导出默认只带保留进学习树的内容，临时对话不带。
-- 项目 zip 解压到另一台电脑的 `data/` 下就能打开；模型密钥不跟着走，那台电脑要自己填一次接口。
+```sh
+npm run dist:mac
+npm run dist:win
+```
 
-## 数据
+构建产物默认在 `release/`。GitHub Actions 提供手动触发的两端构建工作流，见 [.github/workflows/build-desktop.yml](.github/workflows/build-desktop.yml)。
 
-学习记录存在本项目的 `data/`（`VIBE_LEARNING_HOME` 可改），只在你的电脑上。结构见 `schema.md`。
+## 版本状态
 
-AI 看不到也不需要看你的文件系统：它只收到拼好的文字（主题、底稿、材料、最近问答）。密钥只保存在本机。
+v0.2.2 的语法检查和 **33 项自动回归通过**。已在隔离的 macOS 原生窗口，用本机模拟 API 验证连接成功/401失败、Responses 参数、地图追问、摘要重写、侧栏恢复与图步恢复。
 
-## 代码来源
+当前 Mac 预览包未做开发者签名与公证；Windows 尚未实机验收。本轮未重新使用真实 K3 密钥测试，不把审计报告的真实模型结果当成本轮验证结果。
 
-基于 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning)（MIT），许可证见 `LICENSE`。学习页、分步图、备注树、复述、SVG 清理沿用原项目；多视角探讨、临时/保留/丢弃、双向互串与摘要、材料、导出与文件工厂是这一份加的。逐文件说明见 [`REUSE_MANIFEST.md`](REUSE_MANIFEST.md)。
+## 开发与文档
 
-原项目的 Mac 安装方式（`install.sh`、`mac/`、`SKILL.md`、`setup.mjs`）留着对照，Windows 版不使用。
+| 文件 | 说明 |
+| --- | --- |
+| [CHANGELOG.md](CHANGELOG.md) | 各版本的用户可见变化 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 窗口、引擎、API 与数据边界 |
+| [docs/RECHECK-v022.md](docs/RECHECK-v022.md) | 二次复核发现、修复与证据 |
+| [docs/INTEGRATION.md](docs/INTEGRATION.md) | 合作者新版的接入记录 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 后续开发顺序 |
+| [docs/GITHUB_AND_MARKDOWN.md](docs/GITHUB_AND_MARKDOWN.md) | 上传 GitHub、修改 Markdown 与协作步骤 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发和提交修改 |
+
+代码入口：`electron/` 为桌面层，`src/engine/` 为学习与讨论引擎，`src/core/` 为模型和数据适配，`src/desktop/` 为首页、浮窗与设置。
+
+## 原网页版
+
+合作者的原项目完整保留在 [`web/`](web/)，可单独运行：
+
+```sh
+cd web
+npm start
+```
+
+网页版的启动方式、API配置和数据目录见 [web/README.md](web/README.md)。桌面端与网页版分别维护，后续新增产品功能优先进入根目录主框架。
+
+## 来源与许可证
+
+学习底座来自 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning) 及合作者的扩展版本，保留 MIT 许可证和相关第三方声明。CodexControl 仅作为桌面软件形态参考。
+
+详见 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 和 [src/engine/REUSE_MANIFEST.md](src/engine/REUSE_MANIFEST.md)。

@@ -58,3 +58,8 @@ Windows：`%APPDATA%/CognitiveStudio/`
 - `prompt-overrides/`：本机提示词覆盖。
 
 菜单「文件 → 打开数据目录」可定位。项目迁移复制学习项目与关联讨论，导入时重新编号并修复来源；排除机器设置。API密钥不是项目的一部分。开发测试可用 `VIBE_STUDIO_DATA` 指向临时目录。
+
+
+## 仓库主框架与网页版
+
+main分支的根目录为Electron主框架：electron/、src/、tests/、package.json、docs/与.github/workflows/。合作者原网页版迁入web/，原有vendor、模板、脚本、Windows启动器和说明一并保留。两个入口的相对路径结构未改变，分别运行；根目录的npm命令只面向Electron。

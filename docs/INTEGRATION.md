@@ -26,3 +26,8 @@
 先将新包与本次基线比较；优先同步 `template.html`、`perspectives.mjs`、规范与新增业务接口。对上述五个已修改的引擎文件做三方合并，不直接覆盖桌面钩子。最后执行 `npm run check`、`npm test`，再跑桌面窗口和导出验收。
 
 `docs/upstream/` 保留的是合作者提供的设计、schema与开发记录，反映基线事实；当前桌面行为以本目录的 ARCHITECTURE 与 VALIDATION 为准。
+
+
+## 主框架归位
+
+按产品维护方向，Electron放在main分支根目录，原网页版放在web/。本次未删除原版本，原提交历史保留。根目录README与构建工作流指向Electron，web/README单独解释原版入口。
