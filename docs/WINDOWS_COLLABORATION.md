@@ -1,4 +1,4 @@
-# Windows 新手协作与调试
+# Windows 协作与调试
 
 你们共同维护的仓库是 [AI4Study/main](https://github.com/AI4Study/main)。`main` 既是这个仓库的名字，也是当前主分支的名字。
 
