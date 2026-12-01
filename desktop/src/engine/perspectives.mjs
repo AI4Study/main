@@ -1,0 +1,145 @@
+// 多视角探讨：三种提示词，同一套编排。角色都是 AI 模拟视角。
+
+export const MODES = {
+  cross: {
+    name: '文理交叉',
+    note: '同一问题，用意义、机制和落地决定三种论证方式各说一遍。',
+    roles: [
+      { id: 'humanities', name: '文科视角', care: '意义、规范、历史语境和谁承担后果', method: '概念辨析、规范论证、具体情境', ignore: '容易把可测量的机制说成无关紧要' },
+      { id: 'science', name: '理科视角', care: '机制、可测变量、模型和边界条件', method: '拆成变量、看因果关系、问怎样算被证伪', ignore: '容易把价值和情境当成噪声' },
+      { id: 'practice', name: '落地视角', care: '一个具体决定现在怎么做，两边的结论怎样落到行动', method: '选一个真实场景，列出可执行步骤和失败时谁受损', ignore: '容易为了能动手而把未决问题说成已经解决' },
+    ],
+  },
+  levels: {
+    name: '高低层次',
+    note: '同一现象，从原理、机制到做到具体对象上，各看一层。',
+    roles: [
+      { id: 'principle', name: '原理层', care: '这件事为什么会这样，哪条规律在起作用', method: '从基本约束推导，说明什么条件下规律成立', ignore: '容易停在理想情形，不提材料、噪声和做不到的地方' },
+      { id: 'mechanism', name: '机制层', care: '中间过程怎样一步步发生', method: '写出环节、每个环节的输入输出、哪里会断', ignore: '容易把模型当事实，不提测量和制造的限制' },
+      { id: 'making', name: '实现层', care: '做到一个具体对象上会碰到什么', method: '用一个具体器件、样本或流程，指出尺寸、工艺、成本和良率', ignore: '容易只堆经验，不说明它和上面两层的关系' },
+    ],
+  },
+  branches: {
+    name: '学科分支',
+    note: '同一事件，从制度、经济和社会文化三条文科分支来看。',
+    roles: [
+      { id: 'polity', name: '制度与权力', care: '谁有权决定，规则和强制怎样改变结果', method: '找出决策者、规则、执行和反抗', ignore: '容易把一切收成权力，看不见生计和日常' },
+      { id: 'economy', name: '经济与资源', care: '资源、激励和成本怎样推动或挡住这件事', method: '看谁付出、谁获得、约束是什么', ignore: '容易把动机都写成算计，忽略意义和身份' },
+      { id: 'society', name: '社会与文化', care: '人群怎样理解这件事，身份、习惯和叙事怎样起作用', method: '看群体、称呼、仪式和当时人的说法', ignore: '容易停在描述，不说明它怎样改变制度和资源' },
+    ],
+  },
+};
+
+const ROLE_SHAPE = `只输出一个 JSON 对象，不要markdown。字段：
+{"claim":"一句主张","premises":["前提"],"evidence":["依据，分清是题目材料还是你的既有知识"],"scope":"这话在什么范围内成立","uncertainty":"你还不确定什么"}
+主张必须能被题目里的事实约束。依据如果不是题目材料，写成「未独立核验：…」。你是 AI 模拟视角，不是该领域的独立专家。`;
+
+export function rolePrompt(mode, role, frozen) {
+  return `你只扮演「${role.name}」。这是 AI 模拟视角。
+你关心：${role.care}
+你的方法：${role.method}
+你容易忽略、这次必须自己点出的边界：${role.ignore}
+可以引用别的领域，但要写明连接是怎么来的。不要替其他视角下结论。
+
+${frozen}
+
+${ROLE_SHAPE}`;
+}
+
+export function mapPrompt(mode, statements) {
+  const body = statements.map((s) => `【${s.id} ${s.name}】\n主张：${s.claim}\n前提：${s.premises.join('；') || '（无）'}\n依据：${s.evidence.join('；') || '（无）'}\n范围：${s.scope}\n不确定：${s.uncertainty}`).join('\n\n');
+  return `你是整理者，不新增事实，不扮演新的专家。下面是同一题的几份 AI 模拟视角，它们互不可见。
+如果它们实质同意，就写出共识和适用边界，分歧数组留空。不要为了看起来全面而编造反对意见。
+每一项的 ids 只能从这些 id 里选：${statements.map((s) => s.id).join('、')}。一项至少引用一个真实 id。
+
+${body}
+
+只输出一个 JSON 对象：
+{"agreement":true或false,"consensus":[{"point":"","ids":[]}],"premise":[{"point":"前提哪里不同","ids":[]}],"evidence":[{"point":"依据哪里不同","ids":[]}],"terms":[{"point":"同一个词是否被用成不同意思","ids":[]}],"open":[{"point":"还没解决的问题","ids":[]}]}`;
+}
+
+// 探讨完的摘要：让他带回原来的学习页，作为一张卡片挂回去。
+// 只整理已经发生的发言和地图，不新增事实，不站边，不打分。
+export function summaryPrompt(d) {
+  const mode = MODES[d.mode];
+  const st = (d.statements || []).filter((s) => !s.absent).map((s) => `【${s.name}】主张：${s.claim}\n前提：${(s.premises || []).join('；') || '（无）'}\n范围：${s.scope || '（没写）'}\n不确定：${s.uncertainty || '（没写）'}`).join('\n\n');
+  const m = d.map;
+  const map = m ? [
+    '共识：' + (m.consensus || []).map((x) => x.point).join('；'),
+    '前提不同：' + (m.premise || []).map((x) => x.point).join('；'),
+    '依据不同：' + (m.evidence || []).map((x) => x.point).join('；'),
+    '用词不同：' + (m.terms || []).map((x) => x.point).join('；'),
+    '还没解决：' + (m.open || []).map((x) => x.point).join('；'),
+  ].join('\n') : '（没有整理出地图）';
+  return `你是整理者。下面是一场多视角探讨（模式：${mode ? mode.name : d.mode}）。学习者要把结论带回他原来的学习页，后面学同一个主题时会看到这张卡片。
+写一份摘要，150 到 300 字，用大白话，不要标题、不要列表、不要 JSON。开头一句说清这场探讨在问什么；然后分视角点名说各自的主张（一两句一个）；再说哪些地方一致、分歧出在前提还是依据还是用词；最后说还没解决什么。
+只写这场探讨里已经出现的内容，不新增事实，不替他们下结论，不站边，不打分。三个角色都是 AI 模拟视角，摘要里不要说成三位专家。
+
+【题目】
+${d.question}
+
+【材料】
+${String(d.material || '没有额外材料。').slice(0, 4000)}
+
+【各视角的发言】
+${st}
+
+【整理出的地图】
+${map}`;
+}
+
+export function parseObject(text) {
+  const t = String(text ?? '');
+  for (let i = t.indexOf('{'); i >= 0; i = t.indexOf('{', i + 1)) {
+    let depth = 0;
+    let inStr = false;
+    for (let j = i; j < t.length; j++) {
+      const c = t[j];
+      if (inStr) { if (c === '\\') j++; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) {
+        try {
+          const o = JSON.parse(t.slice(i, j + 1));
+          if (o && typeof o === 'object' && !Array.isArray(o)) return o;
+        } catch { /* 再找下一个 */ }
+        break;
+      }
+    }
+  }
+  return null;
+}
+
+const cut = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : '');
+const lines = (v) => (Array.isArray(v) ? v.map((x) => cut(x, 300)).filter(Boolean).slice(0, 6) : []);
+
+export function asStatement(role, obj) {
+  const claim = cut(obj?.claim, 400);
+  if (!claim) return null;
+  return {
+    id: role.id,
+    name: role.name,
+    claim,
+    premises: lines(obj.premises),
+    evidence: lines(obj.evidence),
+    scope: cut(obj.scope, 300),
+    uncertainty: cut(obj.uncertainty, 300),
+  };
+}
+
+export function asMap(obj, ids) {
+  const ok = new Set(ids);
+  const items = (v) => (Array.isArray(v) ? v : []).map((it) => {
+    const point = cut(it?.point, 400);
+    const refs = Array.isArray(it?.ids) ? [...new Set(it.ids.filter((id) => ok.has(id)))] : [];
+    return point && refs.length ? { point, ids: refs } : null;
+  }).filter(Boolean).slice(0, 8);
+  return {
+    agreement: obj?.agreement === true,
+    consensus: items(obj?.consensus),
+    premise: items(obj?.premise),
+    evidence: items(obj?.evidence),
+    terms: items(obj?.terms),
+    open: items(obj?.open),
+  };
+}

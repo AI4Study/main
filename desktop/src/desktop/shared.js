@@ -1,0 +1,62 @@
+window.VibeUI = {
+  connectionLabel: config => window.VibeConnection.label(config),
+  esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+  async request(url, body, method = 'POST') {
+    const res = await fetch(url, body === undefined ? { cache: 'no-store' } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await res.json();
+    if (!res.ok || j.ok === false) throw new Error(j.message || j.error || '请求失败');
+    return j;
+  },
+  async desktop(method, payload) {
+    if (!window.desktop) return null;
+    const r = await window.desktop.invoke(method, payload);
+    if (!r.ok) throw new Error(r.error);
+    return r.data ?? r;
+  },
+  async saveHTML(html, title) {
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = title.replace(/[\\/:*?"<>|]/g, '').slice(0, 60) + '.html';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  async settings() {
+    let overlay = document.getElementById('settings-panel');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'settings-panel';
+      document.body.append(overlay);
+    }
+    const cfg = await this.request('/api/provider');
+    const esc = this.esc;
+    overlay.className = 'settings-overlay';
+    overlay.hidden = false;
+    overlay.innerHTML = `<section class="settings-dialog" role="dialog" aria-modal="true" aria-label="模型设置">
+      <div class="row spread"><h2 style="margin:0">连接你的模型</h2><button class="small ghost" id="close-settings" type="button">关闭</button></div>
+      <p>两个工作区共享模型连接。密钥保存在当前机器，不随项目导出。</p>
+      <form id="provider-form">
+        <div class="field"><label for="base">接口地址 URL</label><input id="base" type="url" required value="${esc(cfg.baseUrl)}" placeholder="https://api.example.com/v1"><p>填写服务商提供的 Base URL（含所需版本，如 /v1），或完整接口地址。</p></div>
+        <div class="field"><label for="model">模型名</label><input id="model" required value="${esc(cfg.model)}" placeholder="例如 kimi-k3"></div>
+        <div class="field"><label for="key">API Key ${cfg.keySet ? '· 已保存' : ''}</label><input id="key" type="password" autocomplete="off" placeholder="${cfg.keySet ? '留空保留当前密钥' : '输入密钥'}"></div>
+        <details class="field"><summary>高级设置</summary>
+          <div class="field"><label for="protocol">协议</label><select id="protocol"><option value="chat">OpenAI 兼容 · Chat Completions</option><option value="responses">OpenAI Responses</option></select></div>
+          <div class="field"><label for="reasoning">推理档位</label><select id="reasoning"><option value="">服务商默认</option><option value="low">低（low）</option><option value="medium">中（medium）</option><option value="high">高（high）</option><option value="max">最高（max）</option></select></div>
+          <div class="field"><label for="timeout">超时时间（秒，30–900）</label><input id="timeout" type="number" min="30" max="900" step="1" required value="${esc(cfg.timeoutSeconds || 180)}"></div>
+        </details>
+        <p>${esc(cfg.keyStorage || '开发预览中密钥只保存在进程内存；请勿填写生产密钥用于自动测试。')}</p>
+        <div class="toolbar"><button type="button" id="provider-test" class="primary">连接模型</button><button type="submit" id="provider-save">仅保存</button><button type="button" id="provider-clear" class="small danger" ${cfg.keySet ? '' : 'hidden'}>移除密钥</button></div>
+        <p id="provider-note" role="status">填写 URL、模型名与 API Key 后，点击“连接模型”。连接会发送一次简短请求。</p>
+      </form>
+    </section>`;
+    document.getElementById('protocol').value = cfg.protocol || 'chat';
+    document.getElementById('reasoning').value = cfg.reasoningEffort || '';
+    document.getElementById('close-settings').onclick = () => { overlay.hidden = true; };
+    const form = document.getElementById('provider-form');
+    const controller = window.VibeConnection.mount({
+      form, fields:{baseUrl:'base',model:'model',apiKey:'key',protocol:'protocol',reasoningEffort:'reasoning',timeoutSeconds:'timeout'},
+      saveButton:document.getElementById('provider-save'), connectButton:document.getElementById('provider-test'), clearButton:document.getElementById('provider-clear'), note:document.getElementById('provider-note')
+    });
+    await controller.load();
+  }
+};

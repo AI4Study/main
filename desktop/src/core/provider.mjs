@@ -1,0 +1,38 @@
+export function endpoint(base,protocol='chat') {
+  const u=new URL(base);u.pathname=u.pathname.replace(/\/+$/,'');
+  const suffix=protocol==='responses'?'/responses':'/chat/completions';
+  if(/\/(chat\/completions|responses)$/.test(u.pathname))u.pathname=u.pathname.replace(/\/(chat\/completions|responses)$/,suffix);
+  else u.pathname+=suffix;return u.toString();
+}
+export function parseJSON(text){let s=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');try{return JSON.parse(s);}catch{throw new Error('模型返回的JSON格式不完整，请重试或调整Prompt；已有内容已保留');}}
+export function safeError(error,key=''){let s=String(error?.message||error);if(key)s=s.split(key).join('[已隐藏密钥]');return s.replace(/Bearer\s+[^\s"']+/gi,'Bearer [已隐藏]').slice(0,400);}
+export async function* sseData(body){const reader=body.getReader();const dec=new TextDecoder();let buffer='';try{while(true){const {done,value}=await reader.read();buffer+=dec.decode(value,{stream:!done});let at;while((at=buffer.search(/\r?\n\r?\n/))>=0){const m=buffer.slice(at).match(/^\r?\n\r?\n/)[0];const block=buffer.slice(0,at);buffer=buffer.slice(at+m.length);const data=block.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');if(data)yield data;}if(done){if(buffer.trim()){const data=buffer.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');if(data)yield data;}break;}if(buffer.length>2e6)throw new Error('API流式响应过大');}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}}
+export async function complete(config,{system,user,signal,onDelta=()=>{}},fetcher=fetch){
+  if(!config.apiKey||!config.model)throw new Error('请先在设置中填写模型名称和API密钥');
+  const protocol=config.protocol||'chat';const messages=[{role:'system',content:system},{role:'user',content:user}];
+  const body=protocol==='responses'?{model:config.model,instructions:system,input:user,stream:true}:{model:config.model,messages,stream:true};
+  if(['low','medium','high','max'].includes(config.reasoningEffort)){
+    if(protocol==='responses')body.reasoning={effort:config.reasoningEffort};
+    else body.reasoning_effort=config.reasoningEffort;
+  }
+  const timeoutSeconds=Number.isInteger(config.timeoutSeconds)&&config.timeoutSeconds>=30&&config.timeoutSeconds<=900?config.timeoutSeconds:180;
+  const timeoutSignal=AbortSignal.timeout(timeoutSeconds*1000);
+  try{
+    const res=await fetcher(endpoint(config.baseUrl,protocol),{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${config.apiKey}`},body:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeoutSignal]):timeoutSignal,redirect:'error'});
+    if(!res.ok){const label={400:'请求参数不被接口接受，请检查协议、模型名和推理档位',401:'密钥无效或已过期',403:'接口拒绝访问',404:'接口路径或模型不存在',429:'请求过多或额度不足'}[res.status]||'服务端请求失败';throw new Error(`${label}（HTTP ${res.status}）`);}
+    let text='';let ended=false;
+    if(!(res.headers.get('content-type')||'').includes('text/event-stream')){const j=await res.json();text=j.choices?.[0]?.message?.content??j.output?.flatMap(o=>o.content||[]).map(c=>c.text||'').join('')??'';if(typeof text!=='string')throw new Error('接口响应缺少文本');onDelta(text);}
+    else for await(const raw of sseData(res.body)){
+      if(raw==='[DONE]'){ended=true;break;}const j=JSON.parse(raw);
+      if(j.error||j.type==='error'||j.type==='response.failed')throw new Error('模型服务返回错误，请检查模型和额度');
+      if(j.type==='response.incomplete')throw new Error('模型输出达到限制，内容尚未完整，请减少步数后重试');
+      const choice=j.choices?.[0];if(choice?.finish_reason==='length')throw new Error('模型输出达到长度限制，请减少步数后重试');
+      if(choice?.finish_reason)ended=true;if(j.type==='response.completed')ended=true;
+      const delta=protocol==='responses'?(j.type==='response.output_text.delta'?j.delta:''):(choice?.delta?.content||'');
+      if(typeof delta==='string'&&delta){text+=delta;if(text.length>200000)throw new Error('模型输出过长');onDelta(delta);}
+    }
+    if(!text.trim())throw new Error('模型未返回可用文本');
+    if((res.headers.get('content-type')||'').includes('text/event-stream')&&!ended)throw new Error('连接提前断开，请重试；已有内容已保留');
+    return text;
+  }catch(e){if(signal?.aborted)throw new Error('已停止生成');if(timeoutSignal.aborted||e.name==='TimeoutError')throw new Error(`模型响应超过 ${timeoutSeconds} 秒，请检查网络，或在高级设置中延长超时时间`);throw new Error(safeError(e,config.apiKey));}
+}

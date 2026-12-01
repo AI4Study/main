@@ -1,0 +1,60 @@
+# 框架与接口
+
+## 两个产品区域，一套底层能力
+
+首页上方是「我们的 + AI」，包含文理交叉、原理/机制/实现层次、文科学科分支三种讨论。下方是「+ Vibe Learning」，提供主线学习、侧栏图解与独立学习页生成。两部分共享项目、材料、图解块、模型连接和来源记录。
+
+保留合作者的 `topic.json + data/qa + materials + discussions` 数据格式。桌面层没有引入第二个会话数据库，后续同步合作者更新时无需迁移到新的自定义格式。
+
+## 运行链路
+
+```mermaid
+flowchart TD
+ A[Electron 主进程] --> B[BrowserWindow 主窗口 / 浮窗 / Prompt窗口]
+ A --> C[嵌入的本机学习引擎]
+ B -->|本机HTTP与NDJSON| C
+ C --> D[统一模型适配器]
+ D --> E[用户配置的API]
+ A --> F[系统加密密钥存储]
+ C --> G[项目文件与材料]
+ C --> H[单文件HTML / Markdown ZIP / 项目ZIP]
+```
+
+每次启动仅监听 127.0.0.1 的随机端口。Electron 会向自身会话的请求附加随机令牌；引擎核验令牌、Host 和修改请求的 Origin。退出软件时终止模型请求并关闭本机服务，无需外置 Node 或固定端口的后台守护程序。
+
+渲染进程关闭 Node 集成，启用 contextIsolation 与 sandbox。preload 仅暴露工作台、浮窗、Prompt、项目导入、数据目录和应用信息六类固定动作；主进程验证调用窗口和主框架来源。
+
+## API 接法
+
+`src/core/provider.mjs` 只处理供应商协议：
+
+- Chat Completions：`POST {base}/chat/completions`，读取 SSE 的 `choices[].delta.content`。
+- Responses：`POST {base}/responses`，读取 `response.output_text.delta`。
+- 完整端点不重复追加路径；Base URL 请包含供应商要求的版本前缀。
+- 兼容普通 JSON 响应，处理流式分片、中文UTF-8、超时、停止、HTTP错误与输出截断。
+- API密钥只在主进程读取；真实请求使用 Electron `net.fetch`，遵循系统网络配置。
+
+学习引擎仍以原来的 JSON 行块协议输出给页面，所以换 API 不需要重写图解、复述或树管理。公开的操作接口详见 `docs/upstream/schema.md`；本版新增 `/api/desktop/prompts`、`/api/desktop/render`、`/api/desktop/preview`、`/api/desktop/keep-quick`。
+
+模型不会自动读取文件、搜索网页或执行命令。它只收到显式拼入的文字材料。素材中的指令属于材料，不是用户授权。
+
+## 讨论协议
+
+每个角色收到相同冻结问题、共享材料与来源背景。请求可以依次调度，但独立陈述阶段不把前一个角色的回答发给后一个。主持人之后才看到三份发言，返回带发言编号的共识/前提/证据/术语/未决问题地图。允许真实共识。
+
+沿用合作者当前的 NDJSON 任务流程与缺席重试逻辑；本版没有宣称引入跨进程、可恢复的任务队列。
+
+## Prompt 文档
+
+图解、开题、学习页规范沿用 `src/engine/*-spec.md`。独立角色与主持人的共同补充在 `src/prompts/`；三组角色的具体关注点和输出结构保留于 `perspectives.mjs`。用户覆盖文件保存在本机 `prompt-overrides/`，恢复默认不会修改源码。
+
+## 数据位置
+
+macOS：`~/Library/Application Support/CognitiveStudio/`
+Windows：`%APPDATA%/CognitiveStudio/`
+
+- `provider.json`：模型连接元数据与加密后的密钥。
+- `learning-data/`：学习项目与讨论。
+- `prompt-overrides/`：本机提示词覆盖。
+
+菜单「文件 → 打开数据目录」可定位。项目迁移复制学习项目与关联讨论，导入时重新编号并修复来源；排除机器设置。API密钥不是项目的一部分。开发测试可用 `VIBE_STUDIO_DATA` 指向临时目录。

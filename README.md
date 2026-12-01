@@ -1,5 +1,33 @@
 # 多元认知学习
 
+当前 Electron 桌面开发预览版为 **v0.2.2**，源码位于 [desktop/](desktop/)。
+
+| 入口 | 内容 |
+| --- | --- |
+| [桌面版使用说明](desktop/README.md) | 上方“我们的 + AI”、下方“+ Vibe Learning”，独立窗口和模型连接 |
+| [更新记录](desktop/CHANGELOG.md) | 0.2.0 至 0.2.2 的变化 |
+| [GitHub 与 Markdown 操作指南](desktop/docs/GITHUB_AND_MARKDOWN.md) | 拉取、提交、修改 README 和协作 |
+| [二次复核报告](desktop/docs/RECHECK-v022.md) | 33项回归及原生界面验收的证据和边界 |
+| 本仓库根目录 | 保留的网页版与上游协作基线 |
+
+从仓库根目录启动桌面版（Node.js 22.12 以上）：
+
+```sh
+cd desktop
+npm ci
+npm start
+```
+
+API 设置依次填写 **URL、模型名、API Key**，点击“连接模型”。只有测试成功才显示已连接。桌面版连接说明、加密存储和打包步骤以 [desktop/README.md](desktop/README.md) 为准。
+
+macOS arm64 已构建开发预览包；Windows未实机验证，Mac包未签名。内置三个角色是同一AI模拟视角。
+
+---
+
+## 原网页版使用说明（保留）
+
+# 多元认知学习
+
 一个在自己电脑上运行的学习小工具。写一句想学什么，AI 一边讲一边把背后的道理画成图；一个主题里有不懂的，选中它接着问。两个入口：
 
 - **循序渐进**：主对话一样一路学下去，每个回答配一张图；有先后的事，图分几页亮出来，边讲边画。追问挂在旁边的备注里，默认是临时的，觉得重要再保留进学习树。
