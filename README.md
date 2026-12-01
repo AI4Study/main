@@ -2,7 +2,7 @@
 
 一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
 
-当前版本：**v0.2.2 开发预览版**。`main` 以仓库根目录的 Electron 程序为主框架；合作者原网页版保留在 [`web/`](web/)。
+当前版本：**v0.2.2 开发预览版**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
 
 | 工作区 | 用途 |
 | --- | --- |
@@ -27,7 +27,7 @@
 
 需要 Node.js **22.12 或以上**和 npm。
 
-两人协作时建议统一使用 Node.js **24.x**。Windows 新手请先看 [Windows 协作与调试指南](docs/WINDOWS_COLLABORATION.md)，也可依次双击 `windows/setup.cmd`、`windows/start.cmd`。开发时可运行 `npm run doctor` 检查环境。
+两人协作时建议统一使用 Node.js **24.x**。Windows目前仍需调试！请先看 [Windows 协作与调试指南](docs/WINDOWS_COLLABORATION.md)，也可依次双击 `windows/setup.cmd`、`windows/start.cmd`。开发时可运行 `npm run doctor` 检查环境。
 
 ```sh
 npm ci
