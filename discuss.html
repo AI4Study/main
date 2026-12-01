@@ -7,29 +7,39 @@
 :root {
   color-scheme: light dark;
   --paper: #F2F4F7; --sheet: #FFFFFF; --ink: #16202B; --ink-2: #465363; --ink-3: #7A8491;
-  --rule: #DCE1E7; --accent: #2E44C6; --accent-ink: #FFFFFF; --shadow: 0 1px 2px rgba(22, 32, 43, .05), 0 8px 28px rgba(22, 32, 43, .07);
+  --rule: #DCE1E7; --accent: #2E44C6; --accent-ink: #FFFFFF; --accent-soft: #E8EBFB; --shadow: 0 1px 2px rgba(22, 32, 43, .05), 0 8px 28px rgba(22, 32, 43, .07);
   --f-display: "Noto Serif SC", "Songti SC", "STSong", serif;
   --f-body: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #0F141A; --sheet: #161C24; --ink: #E3E8EE; --ink-2: #A8B2BE; --ink-3: #737E8A; --rule: #27303B; --accent: #8D9CFF; --accent-ink: #0F141A; --shadow: 0 8px 28px rgba(0, 0, 0, .35); }
+  :root { --paper: #0F141A; --sheet: #161C24; --ink: #E3E8EE; --ink-2: #A8B2BE; --ink-3: #737E8A; --rule: #27303B; --accent: #8D9CFF; --accent-ink: #0F141A; --accent-soft: #222A4D; --shadow: 0 8px 28px rgba(0, 0, 0, .35); }
 }
 html, body { margin: 0; }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { background: var(--paper); color: var(--ink); font: 15px/1.65 var(--f-body); }
-button, textarea { font: inherit; color: inherit; }
+button, textarea, input { font: inherit; color: inherit; }
+a { color: var(--accent); }
 .page { max-width: 1080px; margin: 0 auto; padding: 28px 24px 80px; }
 .back { color: var(--ink-2); text-decoration: none; font-size: 14px; }
 h1 { margin: 14px 0 8px; font: 600 30px/1.3 var(--f-display); }
 .lead { margin: 0 0 18px; color: var(--ink-2); }
+/* 从学习页分叉过来的：写清是哪一段，能跳回去 */
+.origin { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--sheet); }
+.origin p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.origin .quote { margin: 6px 0 4px; color: var(--ink); font-size: 14px; }
+.origin a { font-size: 13px; }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 14px; }
 .modes button { text-align: left; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 12px; background: var(--sheet); cursor: pointer; }
 .modes button.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .modes b { display: block; margin-bottom: 4px; }
 .modes span { color: var(--ink-2); font-size: 13px; }
 textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 14px; background: var(--sheet); resize: vertical; }
-.row { display: flex; gap: 10px; align-items: center; margin: 12px 0; }
+label.lbl { display: block; margin: 14px 0 6px; font-size: 13.5px; color: var(--ink-2); }
+details.mat { margin: 0 0 10px; }
+details.mat summary { cursor: pointer; color: var(--ink-2); font-size: 13.5px; padding: 4px 0; }
+details.mat textarea { min-height: 120px; margin-top: 8px; }
+.row { display: flex; gap: 10px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
 .go { border: 0; border-radius: 999px; padding: 8px 16px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
 .go:disabled { opacity: .5; cursor: default; }
 .status { color: var(--ink-3); font-size: 13px; }
@@ -40,37 +50,98 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
   50% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px 3px color-mix(in srgb, var(--accent) 50%, transparent); }
 }
 .badge { display: inline-block; margin: 0 0 12px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, var(--sheet)); color: var(--ink-2); font-size: 12px; }
+.card .badge { margin: 0 0 0 6px; font-weight: 400; }
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .card, .map { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
+.card { scroll-margin-top: 16px; transition: box-shadow .15s, border-color .15s; }
+.card.flash { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .card h2, .map h2 { margin: 0 0 8px; font-size: 16px; }
 .card p, .map li { margin: 6px 0; }
 .card .wait { color: var(--ink-3); }
+.card .acts { margin-top: 10px; }
+.fup-list { margin-top: 10px; border-top: 1px dashed var(--rule); padding-top: 8px; }
+.fup { margin: 6px 0; font-size: 13.5px; }
+.fup-q { margin: 0 0 2px; color: var(--ink-3); }
+.fup p { margin: 0; color: var(--ink-2); }
+.fup-form { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.fup-form textarea { min-height: 56px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); }
+.fup-form .row { margin: 0; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 13px; }
 .map { margin-top: 14px; }
 .map h3 { margin: 14px 0 6px; font-size: 14px; color: var(--ink-2); }
-@media (max-width: 800px) { .modes, .grid { grid-template-columns: 1fr; } }
+.map ul { margin: 0; padding-left: 1.2em; }
+.map li[data-ids] { cursor: pointer; }
+.map li[data-ids]:hover { color: var(--accent); }
+.ids { margin-left: 6px; white-space: nowrap; }
+.idchip { border: 1px solid var(--rule); background: var(--paper); border-radius: 999px; padding: 0 7px; font-size: 11.5px; color: var(--ink-3); cursor: pointer; }
+.idchip:hover { border-color: var(--accent); color: var(--accent); }
+.bring { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.bring p { margin: 0 0 8px; color: var(--ink-2); font-size: 13.5px; }
+.summary-prev { margin: 8px 0; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); font-size: 14px; white-space: pre-wrap; }
+.done-line { color: var(--ink-2); font-size: 13.5px; }
+/* 侧栏里把一段讲懂：不离开这场探讨 */
+.quick { position: fixed; z-index: 60; top: 0; right: 0; bottom: 0; width: min(400px, 100vw); display: flex; flex-direction: column; background: var(--sheet); border-left: 1px solid var(--rule); box-shadow: -12px 0 40px rgba(0, 0, 0, .12); }
+.quick header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+.quick header b { flex: 1; font-size: 14.5px; }
+.quick .qb { flex: 1; overflow: auto; padding: 16px; }
+.quick .qf { padding: 12px 16px; border-top: 1px solid var(--rule); display: flex; gap: 10px; align-items: center; }
+.quick .md p { margin: 0 0 .6em; }
+.quick .md ul, .quick .md ol { margin: 0 0 .6em; padding-left: 1.3em; }
+.quick .md code { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--paper); padding: .1em .35em; border-radius: 4px; }
+.quick .dw { border: 1px solid var(--rule); border-radius: 10px; padding: 10px; overflow-x: auto; margin: 10px 0; }
+.quick .dw svg { display: block; width: 100%; height: auto; max-width: 100%; fill: var(--ink); font-family: var(--f-body); font-size: 14px; overflow: visible; }
+.quick .st { display: grid; gap: 8px; }
+.quick .st-frame { grid-area: 1/1; }
+.quick .st-frame:not(.on) { visibility: hidden; }
+.quick .st.layer .st-pic { grid-area: 2/1; }
+.quick .st-pic [data-step] { transition: opacity .35s; }
+.quick .st-pic .st-off { opacity: 0; visibility: hidden; transition: none; }
+.quick .st-bar { display: flex; align-items: center; gap: 8px; }
+.quick .st-dots { display: flex; gap: 5px; flex: 1; justify-content: center; }
+.quick .st-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--rule); cursor: pointer; }
+.quick .st-dot.on { background: var(--accent); }
+.quick button.btn { border: 1px solid var(--rule); background: var(--sheet); border-radius: 8px; padding: 5px 11px; cursor: pointer; font-size: 13px; }
+.quick button.btn:disabled { opacity: .5; cursor: default; }
+.quick button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.quick .hint { color: var(--ink-3); font-size: 12.5px; }
+@media (max-width: 800px) { .modes, .grid { grid-template-columns: 1fr; } .quick { top: auto; height: 70vh; width: 100vw; border-left: 0; border-top: 1px solid var(--rule); } }
 </style>
 <main class="page">
   <a class="back" href="/">回到首页</a>
   <h1>多视角探讨</h1>
   <p class="lead">三个视角先各自说明，互相看不见。整理时允许他们达成共识，不硬编一个反方。每条发言都是 AI 模拟视角。</p>
+  <section class="origin" id="origin" hidden></section>
   <div class="modes" id="modes"></div>
-  <label for="q">想探讨的问题</label>
+  <label class="lbl" for="q">想探讨的问题</label>
   <textarea id="q" placeholder="写下要放在一起看的问题"></textarea>
+  <details class="mat" id="mat-box">
+    <summary>材料（可选）</summary>
+    <textarea id="material" placeholder="要放在一起看的材料。从学习页分叉过来的，那一段已经写在这里了。"></textarea>
+  </details>
   <div class="row">
     <button type="button" class="go" id="go">开始探讨</button>
+    <button type="button" class="go" id="stop" hidden>停止</button>
     <span class="status" id="status"></span>
   </div>
-  <span class="badge">AI 模拟视角</span>
   <div class="grid" id="grid"></div>
   <section class="map" id="map" hidden></section>
+  <aside class="quick" id="quick" hidden>
+    <header><b id="quick-h">讲懂这个</b><button type="button" class="btn" id="quick-x">关闭</button></header>
+    <div class="qb" id="quick-b"></div>
+    <div class="qf" id="quick-f"></div>
+  </aside>
 </main>
 <script src="/shell.js"></script>
+<script src="/_vendor/marked.min.js"></script>
+<script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="discuss-data">__DISCUSS_JSON__</script>
 <script>
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
   let saved = {};
   try { saved = JSON.parse($('discuss-data').textContent); } catch { saved = {}; }
   const MODES = [
@@ -78,7 +149,15 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
     ['levels', '高低层次', '原理、机制、具体实现'],
     ['branches', '学科分支', '制度、经济、社会文化'],
   ];
+  const names = Object.fromEntries(MODES.map(([id, name]) => [id, name]));
   let mode = saved.mode || 'cross';
+  let currentId = saved.id || '';
+  let followups = arr(saved.followups);
+  let followArm = '';
+  const P = new URLSearchParams(location.search);
+  // 从学习页分叉过来的：地址里带着项目、那一页、选中的那段
+  const fromUrl = P.get('from') ? { slug: P.get('from'), project: P.get('project') || '', qa: P.get('qa') || '', thread: P.get('t') || '', quote: P.get('quote') || '' } : null;
+  let origin = saved.origin || fromUrl;
   $('modes').innerHTML = MODES.map(([id, name, note]) => '<button type="button" data-mode="' + id + '"><b>' + name + '</b><span>' + note + '</span></button>').join('');
   const mark = () => $('modes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
   mark();
@@ -89,33 +168,340 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
     mark();
   });
   if (saved.question) $('q').value = saved.question;
+  if (saved.material) $('material').value = saved.material;
+  if (origin) {
+    const quote = str(origin.quote);
+    const back = origin.slug ? '/' + encodeURIComponent(origin.slug) + '/' +
+      ((origin.thread || origin.qa) ? '#' + [origin.thread ? 't=' + encodeURIComponent(origin.thread) : '', origin.qa ? 'q=' + encodeURIComponent(origin.qa) : ''].filter(Boolean).join('&') : '') : '';
+    $('origin').hidden = false;
+    $('origin').innerHTML = '<p>从「' + esc(origin.project || origin.slug || '学习页') + '」的一段回答分叉出来' +
+      (back ? ' · <a href="' + esc(back) + '">回到原来那段</a>' : '') + '</p>' +
+      (quote ? '<p class="quote">「' + esc(quote) + '」</p>' : '') + '<p>这里先让几种看法各自说明；谈完可以生成摘要，带回原来的学习页。</p>';
+    if (!$('material').value.trim()) $('material').value = (quote ? '要放在一起看的那一段：\n「' + quote + '」\n\n' : '') + '它出自「' + (origin.project || origin.slug || '学习页') + '」里的一段回答。';
+    if (!$('q').value.trim() && quote) $('q').value = '围绕「' + quote.slice(0, 80) + '」，不同视角会怎么看？';
+  }
+  if (fromUrl && !saved.id) {
+    // 地址里带着来源，还没开始：先记着，跑完存进讨论
+    origin = origin || fromUrl;
+  }
 
-  const names = Object.fromEntries(MODES.map(([id, name]) => [id, name]));
+  // ---------- 画发言和地图 ----------
   function card(s) {
     if (!s) return '';
     if (s.absent) return '<article class="card"><h2>' + esc(s.name) + '</h2><p class="wait">这次没有拿到发言。</p></article>';
-    const list = (title, arr) => arr && arr.length ? '<p><b>' + title + '</b> ' + arr.map(esc).join('；') + '</p>' : '';
-    return '<article class="card"><h2>' + esc(s.name) + '</h2><p>' + esc(s.claim) + '</p>' + list('前提', s.premises) + list('依据', s.evidence) + (s.scope ? '<p><b>范围</b> ' + esc(s.scope) + '</p>' : '') + (s.uncertainty ? '<p><b>不确定</b> ' + esc(s.uncertainty) + '</p>' : '') + '</article>';
+    const list = (title, arrv) => arrv && arrv.length ? '<p><b>' + title + '</b> ' + arrv.map(esc).join('；') + '</p>' : '';
+    const mine = followups.filter((f) => f.role === s.id);
+    const fupList = mine.length ? '<div class="fup-list">' + mine.map((f) => '<div class="fup"><p class="fup-q">追问：' + esc(f.question) + '</p><p>' + esc(f.text || '正在回答…') + '</p></div>').join('') + '</div>' : '';
+    const fupForm = followArm === s.id ? '<div class="fup-form"><textarea class="fup-in" rows="2" placeholder="追问这个视角"></textarea><div class="row"><button type="button" class="btn" data-fsend="' + esc(s.id) + '">问</button><button type="button" class="linkish" data-fcancel>取消</button></div></div>' : '';
+    return '<article class="card" id="s-' + esc(s.id) + '" data-role="' + esc(s.id) + '"><h2>' + esc(s.name) + '<span class="badge">AI 模拟视角</span></h2>' +
+      '<p class="claim">' + esc(s.claim) + '</p>' + list('前提', s.premises) + list('依据', s.evidence) +
+      (s.scope ? '<p><b>范围</b> ' + esc(s.scope) + '</p>' : '') + (s.uncertainty ? '<p><b>不确定</b> ' + esc(s.uncertainty) + '</p>' : '') +
+      '<div class="acts"><button type="button" class="linkish" data-quick="' + esc(s.id) + '">讲懂这个</button> · <button type="button" class="linkish" data-follow="' + esc(s.id) + '">追问</button></div>' + fupList + fupForm + '</article>';
   }
   function showStatements(list) {
     $('grid').innerHTML = (list || []).map(card).join('');
+    if (followArm) { const el = document.querySelector('.fup-in'); if (el) el.focus({ preventScroll: true }); }
+    if (!$('quick').hidden) fixQuick();
   }
+  const nameOf = (id) => (arr(window.__statements).find((s) => s.id === id) || {}).name || id;
   function showMap(map, note) {
     if (!map) {
       $('map').hidden = false;
       $('map').innerHTML = '<h2>整理</h2><p>' + esc(note || '有效发言不足两份，不整理成多视角结论。') + '</p>';
       return;
     }
-    const block = (title, items) => '<h3>' + title + '</h3>' + (items.length ? '<ul>' + items.map((it) => '<li>' + esc(it.point) + '</li>').join('') + '</ul>' : '<p>没有。</p>');
+    const block = (title, items) => '<h3>' + title + '</h3>' + (items.length
+      ? '<ul>' + items.map((it) => '<li data-ids="' + esc((it.ids || []).join(',')) + '">' + esc(it.point) +
+        '<span class="ids">' + (it.ids || []).map((id) => '<button type="button" class="idchip" data-jump="' + esc(id) + '" title="' + esc(id) + '">' + esc(nameOf(id)) + '</button>').join('') + '</span></li>').join('') + '</ul>'
+      : '<p>没有。</p>');
     $('map').hidden = false;
-    $('map').innerHTML = '<h2>' + (map.agreement ? '他们大体同意' : '还有没对齐的地方') + '</h2>' + block('共识', map.consensus) + block('前提不同', map.premise) + block('依据不同', map.evidence) + block('用词不同', map.terms) + block('还没解决', map.open);
+    $('map').innerHTML = '<h2>' + (map.agreement ? '他们大体同意' : '还有没对齐的地方') + '</h2>' + block('共识', map.consensus) + block('前提不同', map.premise) +
+      block('依据不同', map.evidence) + block('用词不同', map.terms) + block('还没解决', map.open) + '<div class="bring" id="bring"></div>';
+    renderBring();
   }
-  if (saved.statements) {
-    document.title = (names[saved.mode] || '探讨') + ' · 多元认知学习';
-    showStatements(saved.statements);
-    showMap(saved.map, saved.note);
+  function jump(ids) {
+    const first = document.getElementById('s-' + ids[0]);
+    if (!first) return;
+    first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    for (const id of ids) {
+      const el = document.getElementById('s-' + id);
+      if (!el) continue;
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1600);
+    }
+  }
+  $('map').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-jump]');
+    if (chip) { jump([chip.dataset.jump]); return; }
+    const li = e.target.closest('li[data-ids]');
+    if (li) jump(li.dataset.ids.split(',').filter(Boolean));
+  });
+
+  // ---------- 把一段讲懂：侧栏，不离开这场探讨 ----------
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  if (window.DOMPurify) {
+    DOMPurify.addHook('uponSanitizeAttribute', (node, d) => {
+      if (node.namespaceURI !== SVG_NS) return;
+      const v = String(d.attrValue || '');
+      if ((d.attrName === 'href' || d.attrName === 'xlink:href') && !v.startsWith('#')) d.keepAttr = false;
+      else if (/url\(\s*['"]?(?!#)/i.test(v)) d.keepAttr = false;
+    });
+  }
+  const md = (src) => {
+    const text = String(src ?? '');
+    if (window.marked && window.DOMPurify) {
+      try { return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true })); } catch { /* 退回纯文本 */ }
+    }
+    return '<p>' + esc(text) + '</p>';
+  };
+  const draw = (v) => {
+    const src = String(v && v.svg || '');
+    if (!window.DOMPurify || !/^\s*<svg[\s>]/i.test(src)) return '';
+    return '<div class="dw">' + DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] }) + '</div>';
+  };
+  function steps(v) {
+    const ss = arr(v.steps).filter((x) => x && (x.md || x.say || x.svg)).slice(0, 16);
+    const layer = !!v.svg || !ss.some((x) => x && x.svg);
+    if (!ss.length) return draw(v);
+    const frames = ss.map((x, i) => '<div class="st-frame' + (i ? '' : ' on') + '">' + (x.md ? '<div class="md">' + md(x.md) + '</div>' : '') + (layer ? '' : draw(x)) + '</div>').join('');
+    const dots = ss.map((_, i) => '<button type="button" class="st-dot' + (i ? '' : ' on') + '" data-go="' + i + '" aria-label="第 ' + (i + 1) + ' 步"></button>').join('');
+    return '<div class="st' + (layer ? ' layer' : '') + '">' + frames + (layer ? '<div class="st-pic">' + draw(v) + '</div>' : '') +
+      '<div class="st-bar"><button type="button" class="btn" data-move="-1" disabled>上一步</button><span class="st-dots">' + dots + '</span><button type="button" class="btn" data-move="1"' + (ss.length > 1 ? '' : ' disabled') + '>下一步</button></div></div>';
+  }
+  function blockHTML(b) {
+    if (!b || typeof b !== 'object') return '';
+    if (b.t === 'text') return '<div class="md">' + md(b.md) + '</div>';
+    if (b.t === 'view') {
+      let inner = '';
+      try { inner = b.kind === 'draw' ? draw(b) : b.kind === 'steps' ? steps(b) : ''; } catch { inner = ''; }
+      return inner ? '<figure class="view-fig">' + (b.title ? '<figcaption class="hint">' + esc(b.title) + '</figcaption>' : '') + inner + '</figure>' : '';
+    }
+    return '';
+  }
+  let idn = 0;
+  function fixQuick() {
+    $('quick-b').querySelectorAll('.dw svg').forEach((s) => {
+      if (s.dataset.fixed) return;
+      s.dataset.fixed = '1';
+      s.removeAttribute('width'); s.removeAttribute('height');
+      const pre = 'q' + (++idn) + '-';
+      const map = {};
+      s.querySelectorAll('[id]').forEach((el) => { map[el.id] = pre + el.id; el.id = pre + el.id; });
+      if (!Object.keys(map).length) return;
+      const fixv = (v) => v.replace(/url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/g, (m, id) => (map[id] ? 'url(#' + map[id] + ')' : m)).replace(/^#(.+)$/, (m, id) => (map[id] ? '#' + map[id] : m));
+      s.querySelectorAll('*').forEach((el) => { for (const a of [...el.attributes]) { const v = fixv(a.value); if (v !== a.value) el.setAttribute(a.name, v); } });
+    });
+    $('quick-b').querySelectorAll('.st').forEach((st) => setStep(st, 0));
+  }
+  function setStep(st, k) {
+    const frames = st.querySelectorAll('.st-frame');
+    k = Math.max(0, Math.min(frames.length - 1, k));
+    frames.forEach((f, i) => f.classList.toggle('on', i === k));
+    st.querySelectorAll('.st-dot').forEach((d, i) => d.classList.toggle('on', i === k));
+    st.querySelectorAll('.st-pic [data-step]').forEach((el) => {
+      const m = /^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$/.exec(el.getAttribute('data-step'));
+      if (m) el.classList.toggle('st-off', k + 1 < +m[1] || (m[2] != null && k + 1 > +m[2]));
+    });
+    const prev = st.querySelector('[data-move="-1"]'), next = st.querySelector('[data-move="1"]');
+    if (prev) prev.disabled = k === 0;
+    if (next) next.disabled = k === frames.length - 1;
+    st.dataset.k = String(k);
+  }
+  $('quick-b').addEventListener('click', (e) => {
+    const st = e.target.closest('.st');
+    if (!st) return;
+    const dot = e.target.closest('[data-go]');
+    const mv = e.target.closest('[data-move]');
+    if (dot) setStep(st, +dot.dataset.go);
+    else if (mv) setStep(st, (+st.dataset.k || 0) + +mv.dataset.move);
+  });
+  let quickCtx = null; // {text, role, blocks}
+  function selectedIn(role) {
+    const sel = window.getSelection();
+    const t = sel && sel.toString().trim();
+    if (!t) return '';
+    const node = sel.anchorNode;
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return el && el.closest('#s-' + role) ? t : '';
+  }
+  function closeQuick() { $('quick').hidden = true; quickCtx = null; }
+  $('quick-x').addEventListener('click', closeQuick);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeQuick(); });
+  async function quickFor(role) {
+    if (!currentId) { $('status').textContent = '等这场探讨写完，再从这里分出去学习。'; return; }
+    const s = arr(window.__statements).find((x) => x.id === role) || arr(saved.statements).find((x) => x.id === role);
+    if (!s) return;
+    const text = selectedIn(role) || s.claim;
+    quickCtx = { text, role, blocks: [] };
+    $('quick-h').textContent = '讲懂：' + text.slice(0, 30);
+    $('quick-b').innerHTML = '<p class="hint">正在讲这个点…</p>';
+    $('quick-f').innerHTML = '';
+    $('quick').hidden = false;
+    try {
+      const r = await fetch('/api/quicklearn', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: '把这一段讲懂：' + text, slug: origin && origin.slug ? origin.slug : '' }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || '没有讲出来');
+      const blocks = arr(j.blocks);
+      quickCtx.blocks = blocks;
+      $('quick-b').innerHTML = blocks.length ? blocks.map(blockHTML).join('') : '<p class="hint">没有拿到可用的内容。</p>';
+      fixQuick();
+      if (origin && origin.slug) {
+        $('quick-f').innerHTML = '<button type="button" class="btn primary" id="quick-keep">保留进学习树</button><span class="hint">问完可以丢掉</span>';
+        $('quick-keep').addEventListener('click', keepQuick);
+      } else {
+        $('quick-f').innerHTML = '<span class="hint">这场探讨没有来源项目，只能看，不能收进学习树。</span>';
+      }
+    } catch (e) {
+      $('quick-b').innerHTML = '<p class="hint">' + esc(e.message || '没有讲出来。') + '</p>';
+    }
+  }
+  async function keepQuick() {
+    if (!quickCtx || !origin || !origin.slug) return;
+    const btn = $('quick-keep');
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch('/api/branch/keep', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug: origin.slug, discussionId: currentId, role: quickCtx.role, quote: quickCtx.text,
+          question: '讲懂「' + quickCtx.text.slice(0, 60) + '」', blocks: quickCtx.blocks,
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || '没有存上');
+      const url = '/' + encodeURIComponent(j.slug) + '/#t=' + encodeURIComponent(j.thread) + '&from=' + encodeURIComponent(currentId) +
+        '&s=' + encodeURIComponent(quickCtx.role) + '&quote=' + encodeURIComponent(quickCtx.text);
+      $('quick-f').innerHTML = '<a class="linkish" href="' + esc(url) + '">去学习页看，接着问</a> <span class="hint">这是一条临时备注，在学习页里可以保留进学习树。</span>';
+    } catch (e) {
+      const el = $('quick-f').querySelector('.hint'); if (el) el.textContent = e.message || '没有存上。';
+      if (btn) btn.disabled = false;
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-quick]');
+    if (b) { e.preventDefault(); quickFor(b.dataset.quick); }
+  });
+  // 追问某一个视角：还在那张卡片里问，回答附在下面
+  async function askFollow(role, question) {
+    if (!currentId) { $('status').textContent = '等这场探讨写完再追问。'; return; }
+    followArm = '';
+    const item = { role, question, text: '', pending: true };
+    followups.push(item);
+    showStatements(window.__statements);
+    try {
+      const r = await fetch('/api/followup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: currentId, role, question }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || '没答上来');
+      item.text = j.text;
+    } catch (e) {
+      item.text = '没答上来：' + (e.message || '再试一次');
+    }
+    delete item.pending;
+    if (saved.statements) saved.followups = followups;
+    showStatements(window.__statements);
+  }
+  document.addEventListener('click', (e) => {
+    const f = e.target.closest('[data-follow]');
+    if (f) {
+      if (!currentId) { $('status').textContent = '等这场探讨写完再追问。'; return; }
+      followArm = f.dataset.follow;
+      showStatements(window.__statements);
+      return;
+    }
+    if (e.target.closest('[data-fcancel]')) { followArm = ''; showStatements(window.__statements); return; }
+    const s = e.target.closest('[data-fsend]');
+    if (s) {
+      const ta = s.closest('.card') && s.closest('.card').querySelector('.fup-in');
+      const q = ta ? ta.value.trim() : '';
+      if (q) askFollow(s.dataset.fsend, q);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.classList && e.target.classList.contains('fup-in')) {
+      e.preventDefault();
+      const q = e.target.value.trim();
+      if (q) askFollow(e.target.closest('.card').dataset.role, q);
+    }
+  });
+
+  // ---------- 摘要：带回原来的学习页 ----------
+  function renderBring() {
+    const box = $('bring');
+    if (!box) return;
+    if (!currentId) { box.innerHTML = ''; return; }
+    if (saved.accepted) {
+      box.innerHTML = '<p class="done-line">已带回「' + esc(saved.accepted.project || (origin && origin.project) || saved.accepted.slug || '') + '」：' +
+        '<a href="/' + encodeURIComponent(saved.accepted.slug || '') + '/#t=' + encodeURIComponent(saved.accepted.thread || '') + '">去学习页看这张卡片</a></p>';
+      return;
+    }
+    if (!origin || !origin.slug) {
+      box.innerHTML = '<p class="hint">这场探讨不是从学习页分叉出来的，没有可以带回去的地方。想让结论进学习树，从学习页选中一段开始探讨。</p>';
+      return;
+    }
+    if (saved.summary) {
+      box.innerHTML = '<p>摘要写好了。接收后，它会作为一张卡片挂回「' + esc(origin.project || origin.slug) + '」。</p>' +
+        '<div class="summary-prev">' + esc(saved.summary) + '</div>' +
+        '<div class="row"><button type="button" class="go" id="accept">接收</button><button type="button" class="btn" id="regen">重写</button></div>';
+      $('accept').addEventListener('click', acceptSummary);
+      $('regen').addEventListener('click', () => { saved.summary = ''; generateSummary(); });
+      return;
+    }
+    box.innerHTML = '<button type="button" class="go" id="sum">生成摘要带回学习页</button><span class="status" id="sum-s"></span>';
+    $('sum').addEventListener('click', generateSummary);
+  }
+  async function generateSummary() {
+    if (!currentId) return;
+    const btn = $('sum') || $('regen');
+    if (btn) btn.disabled = true;
+    const st = $('sum-s') || (() => { const s = document.createElement('span'); s.id = 'sum-s'; s.className = 'status wait'; s.textContent = '正在写摘要'; $('map').appendChild(s); return s; })();
+    st.classList.add('wait'); st.textContent = waitLine('summary');
+    try {
+      const r = await fetch('/api/discuss/summary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: currentId }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || '没有拿到摘要');
+      saved.summary = j.text;
+      renderBring();
+    } catch (e) {
+      st.classList.remove('wait');
+      st.textContent = e.message || '没有拿到摘要。';
+      if (btn) btn.disabled = false;
+    }
+  }
+  async function acceptSummary() {
+    const btn = $('accept');
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch('/api/artifacts/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: currentId }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.message || '没有带回');
+      saved.accepted = { slug: j.slug, qa: j.qa, thread: j.thread, project: origin && origin.project ? origin.project : '' };
+      renderBring();
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      const note = document.createElement('p');
+      note.className = 'hint'; note.textContent = e.message || '没有带回。';
+      $('bring').appendChild(note);
+    }
   }
 
+  // ---------- 跑一场 ----------
+  if (saved.statements) {
+    document.title = (names[saved.mode] || '探讨') + ' · 多元认知学习';
+    window.__statements = saved.statements;
+    showStatements(saved.statements);
+    showMap(saved.map, saved.note);
+  } else {
+    window.__statements = [];
+  }
   $('go').addEventListener('click', async () => {
     const question = $('q').value.trim();
     if (!question) { $('status').textContent = '先写下问题。'; return; }
@@ -124,6 +510,9 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
       window.appOpenSettings?.();
       return;
     }
+    const ctl = new AbortController();
+    $('stop').onclick = () => { ctl.abort(); };
+    $('stop').hidden = false;
     $('go').disabled = true;
     $('status').classList.add('wait');
     const paint = () => { if ($('status').classList.contains('wait')) $('status').textContent = waitLine('discuss'); };
@@ -131,12 +520,14 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
     const timer = setInterval(paint, 1000);
     $('grid').innerHTML = '';
     $('map').hidden = true;
+    const statements = [];
     const stopWait = () => { clearInterval(timer); $('status').classList.remove('wait'); };
     try {
       const r = await fetch('/api/discuss', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, mode }),
+        body: JSON.stringify({ question, mode, material: $('material').value.trim(), origin: origin && origin.slug ? origin : null }),
+        signal: ctl.signal,
       });
       if (!r.ok || !r.body) {
         const j = await r.json().catch(() => ({}));
@@ -145,7 +536,6 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
       const reader = r.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
-      const statements = [];
       while (true) {
         const chunk = await reader.read();
         if (chunk.done) break;
@@ -157,9 +547,13 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
           const o = JSON.parse(line);
           if (o.statement) {
             statements.push(o.statement);
+            window.__statements = statements;
             showStatements(statements);
           } else if (o.done) {
-            if (o.id) history.replaceState(null, '', '/discuss/' + o.id + '/');
+            if (o.id) {
+              currentId = o.id;
+              history.replaceState(null, '', '/discuss/' + encodeURIComponent(o.id) + '/');
+            }
             showMap(o.map, o.note);
             stopWait();
             $('status').textContent = '写完了';
@@ -168,9 +562,10 @@ textarea { width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid 
       }
     } catch (e) {
       stopWait();
-      $('status').textContent = e.message || '没有完成';
+      $('status').textContent = e.name === 'AbortError' ? '已停止。' : (e.message || '没有完成');
     }
     stopWait();
+    $('stop').hidden = true;
     $('go').disabled = false;
   });
 })();

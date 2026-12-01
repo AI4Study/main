@@ -52,6 +52,7 @@ window.waitLine = function (slot) {
     #app-side label { display: block; margin: 8px 4px 0; color: var(--ink-3, #7a8491); font-size: 12px; }
     #app-side input { width: 100%; margin-top: 4px; padding: 7px 8px; border: 1px solid var(--rule, #dce1e7); border-radius: 8px; background: var(--paper, #f2f4f7); color: var(--ink, #16202b); font: inherit; font-size: 13px; }
     #app-side .save { margin: 10px 4px 0; border: 0; border-radius: 8px; padding: 7px 12px; background: var(--accent, #2e44c6); color: var(--accent-ink, #fff); font: inherit; font-size: 13px; cursor: pointer; }
+    #app-side .save.test { margin-top: 6px; background: transparent; border: 1px solid var(--rule, #dce1e7); color: var(--ink-2, #465363); }
     #app-side .note { margin: 8px 4px 0; color: var(--ink-3, #7a8491); font-size: 12px; }
   `;
   document.head.appendChild(style);
@@ -69,6 +70,7 @@ window.waitLine = function (slot) {
       <label>模型<input id="app-model" placeholder="模型名" autocomplete="off" spellcheck="false"></label>
       <label>密钥<input id="app-key" type="password" placeholder="留空表示不改已保存的密钥" autocomplete="off"></label>
       <button type="button" class="save" id="app-save">保存</button>
+      <button type="button" class="save test" id="app-test">测试连接</button>
       <p class="note" id="app-note"></p>
     </div>`;
   document.body.prepend(side);
@@ -117,6 +119,16 @@ window.waitLine = function (slot) {
       note.textContent = '已保存。密钥只留在这台电脑上。';
     } catch {
       note.textContent = '没保存。地址要带 http 或 https，模型名不能空；第一次还要填写密钥。';
+    }
+  });
+  document.getElementById('app-test').addEventListener('click', async () => {
+    note.textContent = '正在测试接口…';
+    try {
+      const r = await fetch('/api/provider/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json();
+      note.textContent = j.ok ? ('通了。' + (j.message || '')) : ('没通：' + (j.message || '接口没有回应'));
+    } catch {
+      note.textContent = '没连上本机服务。双击 start.bat 打开页面再试。';
     }
   });
   fetch('/api/provider', { cache: 'no-store' }).then((r) => r.json()).then((j) => {

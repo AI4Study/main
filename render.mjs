@@ -47,7 +47,7 @@ export function listTopics(root) {
     qas.sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
     // 复述页里说的话不算问题；什么时候用过，复述也算。课程项目里预先放好的笔记（带 lesson）不算问题
     const retold = new Set(qas.filter((q) => q.retell && q.thread).map((q) => q.thread));
-    const asked = qas.filter((q) => !retold.has(q.thread) && !q.lesson);
+    const asked = qas.filter((q) => !retold.has(q.thread) && !q.lesson && q.kind !== 'summary');
     const last = asked[asked.length - 1];
     return {
       slug,

@@ -669,6 +669,26 @@ const runner = `<script>
       if (!document.querySelector('#main .qa[data-qa="zz-check"]')) out.push({ where: '删除备注', kind: '删了备注，原来的回答也不见了', detail: '' });
       checkStream('删除备注以后');
     },
+    () => {
+      // 顶栏新加的三样：讲解顺序四档、材料面板、三种导出
+      const o = document.querySelector('#btn-order');
+      if (!o || o.options.length !== 4) out.push({ where: '顶栏', kind: '讲解顺序不是四个选项', detail: o ? String(o.options.length) : '' });
+      const m = document.querySelector('#btn-mats');
+      if (!m) out.push({ where: '顶栏', kind: '没有「材料」', detail: '' });
+      else {
+        m.click();
+        if (document.querySelector('#modal').hidden || !document.querySelector('#mat-form')) out.push({ where: '材料', kind: '点「材料」没打开材料面板', detail: '' });
+        document.querySelector('#modal-close').click();
+      }
+      const e = document.querySelector('#btn-export');
+      if (!e) out.push({ where: '顶栏', kind: '没有「导出」', detail: '' });
+      else {
+        e.click();
+        const links = document.querySelectorAll('#modal-body a[download]');
+        if (document.querySelector('#modal').hidden || links.length !== 3) out.push({ where: '导出', kind: '点「导出」没给出三种导出', detail: String(links.length) });
+        document.querySelector('#modal-close').click();
+      }
+    },
   ];
   let i = 0;
   function next() {
@@ -707,7 +727,7 @@ for (const [label, size] of [['宽屏', '1500,900'], ['中等窗口', '1143,1000
   const issues = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
   const seen = new Set();
   const uniq = issues.filter((x) => { const k = x.where + x.kind + x.detail; if (seen.has(k)) return false; seen.add(k); return true; });
-  if (!uniq.length) { console.log(`${label}（${size.replace(',', '×')}）：没问题。自己画的图和现成格式都画出来了，边讲边画的图话在图里、翻过去变淡；备注对齐、能点开、单击能展开成整页、能标颜色；左边的目录只列页、一页一行、备注页缩进、不贴正文；没有备注的页在窗口正中，大窗口里跟着放大；能标记、能取消标记、问题里也能标记、能加新备注；地图一页一块、能跳，标记在地图里、点了能跳到那处标记，按住右键能拖动地图；「返回」能一步步退回去，往上走不多记步，直接打开的备注页一层层往上，退到头带人出项目；复述图标、复述页、收进思维模型、复述合集、新开复述都对；备注能删，点两下才删，连同下面挂着的一起删。`); continue; }
+  if (!uniq.length) { console.log(`${label}（${size.replace(',', '×')}）：没问题。自己画的图和现成格式都画出来了，边讲边画的图话在图里、翻过去变淡；备注对齐、能点开、单击能展开成整页、能标颜色；左边的目录只列页、一页一行、备注页缩进、不贴正文；没有备注的页在窗口正中，大窗口里跟着放大；能标记、能取消标记、问题里也能标记、能加新备注；地图一页一块、能跳，标记在地图里、点了能跳到那处标记，按住右键能拖动地图；「返回」能一步步退回去，往上走不多记步，直接打开的备注页一层层往上，退到头带人出项目；复述图标、复述页、收进思维模型、复述合集、新开复述都对；备注能删，点两下才删，连同下面挂着的一起删；顶栏有讲解顺序四档、材料面板和三种导出。`); continue; }
   total += uniq.length;
   console.log(`${label}（${size.replace(',', '×')}）：${uniq.length} 处问题`);
   for (const x of uniq) console.log(`- [${x.where}] ${x.kind}${x.detail ? '：' + x.detail : ''}`);
