@@ -2,7 +2,16 @@
 
 一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
 
-当前版本：**v0.2.2**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。Windows x64 安装包见 [Releases](https://github.com/AI4Study/main/releases)，尚未签名，首次运行会有 SmartScreen 提示。
+当前版本：**v0.2.3**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
+
+## 直接下载安装
+
+打开 [v0.2.3 发布页](https://github.com/AI4Study/main/releases/tag/v0.2.3)，无需安装 Node.js：
+
+- **Apple 芯片 Mac**：下载 `Cognitive-Learning-0.2.3-mac-arm64.dmg`，打开后将应用拖进 Applications。
+- **Windows x64**：下载 `Cognitive-Learning-Setup-0.2.3-x64.exe`，双击一键安装；免安装使用 `Cognitive-Learning-Portable-0.2.3-x64.exe`。
+
+升级保留本机学习记录和模型设置。当前安装包尚未配置开发者签名与公证，首次下载运行可能出现系统来源提示。完整说明见 [发布说明](docs/releases/v0.2.3.md)。
 
 | 工作区 | 用途 |
 | --- | --- |

@@ -1,6 +1,6 @@
 {
   "name": "vibe-learning-desktop",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "循序渐进学习、小工具与跨学科讨论的本地桌面工作台",
   "author": "Vibe Learning contributors",
@@ -13,8 +13,8 @@
     "test": "node scripts/test.mjs",
     "check": "node scripts/check.mjs",
     "pack": "electron-builder --dir",
-    "dist:mac": "electron-builder --mac dmg zip --publish never",
-    "dist:win": "electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "node scripts/dist-mac.mjs",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
     "postinstall": "node node_modules/electron/install.js",
     "pack:local": "electron-builder --dir --mac --arm64 -c.electronDist=node_modules/electron/dist --publish never",
     "doctor": "node scripts/doctor.mjs"
@@ -47,18 +47,28 @@
         "dmg",
         "zip"
       ],
-      "icon": "assets/icon.icns"
+      "icon": "assets/icon.icns",
+      "artifactName": "Cognitive-Learning-${version}-mac-${arch}.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false
     },
     "win": {
       "target": [
-        "nsis"
+        "nsis",
+        "portable"
       ],
       "icon": "assets/icon.ico"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "oneClick": true,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "artifactName": "Cognitive-Learning-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Cognitive-Learning-Portable-${version}-${arch}.${ext}"
     }
   },
   "dependencies": {

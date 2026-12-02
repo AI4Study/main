@@ -1,0 +1,63 @@
+name: Release Windows installers
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          $tag = 'v' + (node -p "require('./package.json').version")
+          if ($env:GITHUB_REF.StartsWith('refs/tags/') -and $env:GITHUB_REF_NAME -ne $tag) {
+            throw 'The tag must match package.json version.'
+          }
+          git rev-parse --verify "refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) { throw 'Create and push the release tag first.' }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run doctor
+      - run: npm run check
+      - run: npm test
+      - run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-installers
+          path: release/*.exe
+          if-no-files-found: error
+      - name: Publish Windows installers
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'v' + (node -p "require('./package.json').version")
+          $notes = "docs/releases/$tag.md"
+          if (!(Test-Path $notes)) { throw "Missing release notes: $notes" }
+          $installers = @(Get-ChildItem release -Filter '*.exe')
+          if ($installers.Count -ne 2) { throw 'Expected Setup and Portable EXE files.' }
+          $checksums = $installers | ForEach-Object {
+            (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name
+          }
+          $checksums | Set-Content release/SHA256SUMS-windows.txt -Encoding utf8NoBOM
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --verify-tag --title "多元认知学习 $tag" --notes-file $notes --repo $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the release.' }
+          }
+          $assets = @($installers.FullName) + @('release/SHA256SUMS-windows.txt')
+          gh release upload $tag @assets --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw 'Could not upload release assets.' }

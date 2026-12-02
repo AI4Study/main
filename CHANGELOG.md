@@ -1,5 +1,12 @@
 # 更新记录
 
+## 0.2.3 · 2026-12-02
+
+- 集成学习提问和多轮追问的 flatten 修复，整理为可安装发布版本。
+- Mac 提供 Apple 芯片 DMG；Windows 提供当前用户一键安装 EXE 和免安装 EXE。
+- 保持应用标识和数据目录，升级保留学习记录和模型连接配置。
+- 新增标签触发的 Windows 发布构建；先完成检查再上传 Release 附件。
+
 ## 未发布 · Windows 协作适配
 
 - 修复桌面引擎移植遗漏：`src/engine/serve.mjs` 缺少 `flatten()`，导致学习页每次提问都报 `flatten is not defined`；网页版 `web/serve.mjs` 原本有该函数。
