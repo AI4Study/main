@@ -1114,6 +1114,15 @@ function startAgent({ prompt, onDelta = () => {}, onStatus = () => {} }) {
   return { done, kill: () => ctrl.abort() };
 }
 
+// 页面发来的是多轮对话；接口只收一段文字，拼起来
+function flatten(turns) {
+  if (turns.length === 1) return turns[0].content;
+  const [first, ...rest] = turns;
+  const last = rest.pop();
+  const history = rest.map((t) => (t.role === 'assistant' ? '导师（你）：' : '学习者：') + t.content).join('\n\n');
+  return first.content + (history ? '\n\n【之前的对话】\n' + history : '') + '\n\n【学习者现在说】\n' + last.content;
+}
+
 // ---------- 小工具 ----------
 function readBody(req, res) {
   return new Promise((resolve) => {
