@@ -2,6 +2,10 @@
 
 ## 未发布 · Windows 协作适配
 
+- 修复桌面引擎移植遗漏：`src/engine/serve.mjs` 缺少 `flatten()`，导致学习页每次提问都报 `flatten is not defined`；网页版 `web/serve.mjs` 原本有该函数。
+- 新增覆盖 `api/ask` 多轮对话的回归用例（共 35 项）。此前该路径无测试，上述缺失能通过全部自动检查和 GitHub Actions 绿灯。
+- `windows/setup.cmd` 在 Electron 官方源失败时自动改用 npmmirror 镜像重试一次。
+- README 分开给出 macOS/Linux 与 Windows PowerShell 两种镜像写法，并说明 `TypeError: fetch failed` 的判断方法。
 - 新增 Windows 新手协作指南、依赖安装/启动/检查/打包脚本和环境诊断命令。
 - 补齐 Windows ICO 与跨平台 PNG 运行时图标、应用标识和开发者工具菜单。
 - 初始窗口尺寸适配可用屏幕，避免高缩放或小屏幕下窗口超过工作区。

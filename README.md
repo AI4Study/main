@@ -34,11 +34,22 @@ npm ci
 npm start
 ```
 
-若 Electron 官方下载网络不可达，可使用镜像；下载器仍核对 Electron npm 包提供的校验值：
+若 Electron 官方下载网络不可达，可使用镜像；下载器仍核对 Electron npm 包提供的校验值。**注意两种终端的写法不同**，照抄下面第一行会在 PowerShell 里报错：
 
 ```sh
+# macOS / Linux 终端
 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_CUSTOM_DIR=45.5.0 npm ci
 ```
+
+```powershell
+# Windows PowerShell：先设变量，再安装，装完清掉
+$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
+$env:ELECTRON_CUSTOM_DIR='45.5.0'
+npm.cmd ci
+Remove-Item Env:ELECTRON_MIRROR, Env:ELECTRON_CUSTOM_DIR
+```
+
+`npm ci` 停在 `TypeError: fetch failed` 且 `node_modules/electron/dist/electron.exe` 不存在，就是这一步没装上，按上面设镜像后重跑。Windows 用户可双击 `windows/setup.cmd`，它会在官方源失败时自动改用上面的镜像重试一次。
 
 浏览器开发预览：
 
