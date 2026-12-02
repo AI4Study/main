@@ -69,7 +69,8 @@
     },
     "portable": {
       "artifactName": "Cognitive-Learning-Portable-${version}-${arch}.${ext}"
-    }
+    },
+    "afterPack": "scripts/mac-after-pack.cjs"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.12"
