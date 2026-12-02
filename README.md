@@ -102,13 +102,17 @@ npm run dist:mac
 npm run dist:win
 ```
 
-构建产物默认在 `release/`。GitHub Actions 提供手动触发的两端构建工作流，见 [.github/workflows/build-desktop.yml](.github/workflows/build-desktop.yml)。
+构建产物默认在 `release/`。GitHub Actions 提供手动触发的两端构建工作流，见 [.github/workflows/build-desktop.yml](.github/workflows/build-desktop.yml)。已发布的安装包见 [Releases](https://github.com/AI4Study/main/releases)。
 
 ## 版本状态
 
-v0.2.2 基础复核及 Windows 协作适配后的语法检查和 **34 项自动回归通过**（本机 macOS）。已在隔离的 macOS 原生窗口，用本机模拟 API 验证连接成功/401失败、Responses 参数、地图追问、摘要重写、侧栏恢复与图步恢复。Windows 的云端检查见仓库 Actions，实机验收按协作指南逐项完成。
+v0.2.2 基础复核及 Windows 协作适配后的语法检查和 **35 项自动回归通过**（本机 macOS 与 Windows 各一次）。已在隔离的 macOS 原生窗口，用本机模拟 API 验证连接成功/401失败、Responses 参数、地图追问、摘要重写、侧栏恢复与图步恢复。Windows 已用安装包完成安装、启动与卸载验收。
 
-当前 Mac 预览包未做开发者签名与公证；Windows 尚未实机验收。本轮未重新使用真实 K3 密钥测试，不把审计报告的真实模型结果当成本轮验证结果。
+第 35 项是为 `api/ask` 多轮对话补的用例：桌面引擎移植时漏搬了 `flatten()`，导致学习页每次提问都报 `flatten is not defined`，而原有 34 项全部通过——因为没有任何用例走这条路径。改动后端后请确认该项仍覆盖到位。
+
+Windows 安装依赖若停在 `TypeError: fetch failed`，是 Electron 官方源不可达；双击 `windows/setup.cmd` 会自动改用 npmmirror 重试，手动方式见上文两种镜像写法。
+
+当前 Mac 预览包未做开发者签名与公证；Windows 安装包同样未配置发布者签名，首次运行会有 SmartScreen 提示。界面缩放、托盘快捷键、中文路径导出等人工验收项仍需逐项确认。本轮未重新使用真实 K3 密钥测试，不把审计报告的真实模型结果当成本轮验证结果。
 
 ## 开发与文档
 
