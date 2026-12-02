@@ -1101,7 +1101,9 @@ function runAgent(opts) {
 }
 function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, fast = false }) {
   const ctrl = new AbortController();
-  const cfg = providerConfig();
+  let cfg;
+  try { cfg = providerConfig(); }
+  catch { return {done:Promise.resolve({error:'credentials_unavailable',message:'无法读取本机密钥。macOS升级应用后可能需要重新授权或填写 API Key；请打开模型设置重新连接。',text:''}),kill:()=>ctrl.abort()}; }
   let text = '';
   const done = (async () => {
     if (!cfg) return { error: 'no_provider', message: '请先在模型设置中填写接口、模型和密钥。', text };

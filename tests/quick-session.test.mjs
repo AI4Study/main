@@ -74,3 +74,12 @@ test('quick conversation streams before completion, follows history, and carries
   assert.equal((await post('/api/quicklearn/carry',{transferId:'bad',slug:'../escape',mode:'main',turns})).status,400);
   const rendered=await (await post('/api/desktop/render',{turns})).json();assert.match(rendered.html,/第一问/);assert.match(rendered.html,/第三轮/);
 });
+
+test('locked system credentials return an actionable streaming error instead of an empty successful response',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'vibe-key-error-'));
+  const engine=await startLearningEngine({root,port:0,provider:{config:()=>{throw Error('private keychain error');}}});
+  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
+  const res=await fetch(engine.origin+'/api/quicklearn',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'测试',stream:true})});
+  const text=await res.text();const result=JSON.parse(text.trim());
+  assert.equal(result.error,'credentials_unavailable');assert.match(result.message,/重新连接/);assert.ok(!text.includes('private keychain error'));
+});
