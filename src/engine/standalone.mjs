@@ -193,9 +193,9 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
     '<title>' + escapeHtml(title || '学习页') + '</title>\n<style>' + STYLE + '</style>\n</head>\n<body>\n<div class="wrap">\n' +
     '<header class="top"><h1>' + escapeHtml(title || '学习页') + '</h1>' +
     (subtitle ? '<p>' + escapeHtml(subtitle) + '</p>' : '') +
-    '<p class="meta">' + escapeHtml(date) + ' · 由多元认知学习生成，双击就能看，不用联网</p></header>\n' +
+    '<p class="meta">' + escapeHtml(date) + ' · 由一问生枝生成，双击就能看，不用联网</p></header>\n' +
     '<nav class="toc" id="toc" hidden></nav>\n<div id="doc"></div>\n' +
-    '<footer>这个文件里只能看，不能现场提问；要接着学，回到多元认知学习里的这个主题。</footer>\n</div>\n' +
+    '<footer>这个文件里只能看，不能现场提问；要接着学，回到一问生枝里的这个主题。</footer>\n</div>\n' +
     '<script id="doc-data" type="application/json">' + embed(data) + '</script>\n' +
     '<script>' + read('marked.min.js') + '</script>\n' +
     '<script>' + read('purify.min.js') + '</script>\n' +

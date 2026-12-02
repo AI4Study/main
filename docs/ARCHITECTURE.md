@@ -63,3 +63,7 @@ Windows：`%APPDATA%/CognitiveStudio/`
 ## 仓库主框架与网页版
 
 main分支的根目录为Electron主框架：electron/、src/、tests/、package.json、docs/与.github/workflows/。合作者原网页版迁入web/，原有vendor、模板、脚本、Windows启动器和说明一并保留。两个入口的相对路径结构未改变，分别运行；根目录的npm命令只面向Electron。
+
+## Mac本机交付
+
+`update:mac`串联打包与安装，`install:mac`校验发布ZIP中的App版本、Bundle ID及签名，等待旧App退出后先复制验证，再替换并打开指定路径的新App。替换失败恢复旧App，旧App按正常废纸篓机制移除，不改用户数据目录。App简称为一问生枝，产品全称为一问生枝｜探索式学习工作台；技术package名称和Bundle ID保持兼容。

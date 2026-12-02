@@ -10,7 +10,7 @@ function report(ok,label,detail){
   console.log(`${ok?'OK':'FAIL'} ${label}: ${detail}`);
   if(!ok)failed=true;
 }
-console.log(`Cognitive Studio ${pkg.version} - environment check`);
+console.log(`一问生枝 ${pkg.version} - environment check`);
 console.log(`OS: ${process.platform} ${os.release()} / ${process.arch}`);
 report(major>22||(major===22&&minor>=12),'Node.js',process.versions.node+' (requires >=22.12; team uses 24)');
 for(const name of ['electron','@xmldom/xmldom']){

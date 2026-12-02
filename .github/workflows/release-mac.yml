@@ -57,5 +57,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$(node -p "require('./package.json').version")"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --verify-tag --title "多元认知学习 $tag" --notes-file "docs/releases/$tag.md" || gh release view "$tag"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --verify-tag --title "一问生枝 $tag" --notes-file "docs/releases/$tag.md" || gh release view "$tag"
           gh release upload "$tag" release/*.dmg release/*.zip release/SHA256SUMS-mac.txt --clobber

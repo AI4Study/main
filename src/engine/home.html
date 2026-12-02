@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<title>多元认知学习</title>
+<title>一问生枝｜探索式学习工作台</title>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -253,7 +253,7 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
   function renderCourse(ts) {
     const ls = ts.filter((t) => t.course && t.course.id === data.course).sort((a, b) => (a.course.no || 0) - (b.course.no || 0));
     const c = ls[0] ? ls[0].course : { name: data.course, teacher: '' };
-    document.title = c.name + ' · 多元认知学习';
+    document.title = c.name + ' · 一问生枝';
     $('home').classList.add('course-view');
     $('home-title').hidden = true;
     $('new').hidden = true;

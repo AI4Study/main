@@ -1,0 +1,11 @@
+---
+description: 一问生枝命名与本机Mac更新交付流程
+alwaysApply: true
+---
+
+- 产品全称：一问生枝｜探索式学习工作台；App名称：一问生枝。
+- 本机Mac功能更新完成后，验证构建，再执行npm run install:mac，替换旧版并打开最新版。npm run update:mac会先打包再执行同一流程。
+- Applications中只留一个正式App。旧版通过正常废纸篓机制移除，不清空废纸篓。
+- 保持org.vibelearning.studio、技术package名称和CognitiveStudio数据目录兼容，保留用户记录与模型设置。
+- 安装器校验App身份、版本和签名；验证通过后才替换。失败时恢复旧版，不删除用户数据。
+- 仅构建CI安装包时使用dist:mac，不在CI中安装或自动启动。

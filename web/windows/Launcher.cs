@@ -13,7 +13,7 @@ static class Program {
       if (!Up(url)) {
         string node = FindNode();
         if (node == null) {
-          MessageBox.Show("这台电脑还没有 Node.js。\n请先安装 Node.js 22 或更新的版本，再双击本程序。", "多元认知学习", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          MessageBox.Show("这台电脑还没有 Node.js。\n请先安装 Node.js 22 或更新的版本，再双击本程序。", "一问生枝", MessageBoxButtons.OK, MessageBoxIcon.Warning);
           return;
         }
         var start = new ProcessStartInfo();
@@ -26,7 +26,7 @@ static class Program {
         Process.Start(start);
         for (int i = 0; i < 50 && !Up(url); i++) System.Threading.Thread.Sleep(200);
         if (!Up(url)) {
-          MessageBox.Show("服务没有启动。\n如果 4178 端口被别的程序占用，先关掉那个程序再双击一次。", "多元认知学习", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+          MessageBox.Show("服务没有启动。\n如果 4178 端口被别的程序占用，先关掉那个程序再双击一次。", "一问生枝", MessageBoxButtons.OK, MessageBoxIcon.Warning);
           return;
         }
       }
@@ -41,7 +41,7 @@ static class Program {
         Process.Start(url);
       }
     } catch (Exception e) {
-      MessageBox.Show(e.Message, "多元认知学习", MessageBoxButtons.OK, MessageBoxIcon.Error);
+      MessageBox.Show(e.Message, "一问生枝", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
   }
 

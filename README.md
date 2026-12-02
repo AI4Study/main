@@ -1,17 +1,17 @@
-# 多元认知学习
+# 一问生枝｜探索式学习工作台
 
-一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
+App 名称：**一问生枝**。一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
 
-当前版本：**v0.2.7**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
+当前版本：**v0.2.8**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
 
 ## 直接下载安装
 
-打开 [v0.2.7 发布页](https://github.com/AI4Study/main/releases/tag/v0.2.7)，无需安装 Node.js：
+打开 [v0.2.8 发布页](https://github.com/AI4Study/main/releases/tag/v0.2.8)，无需安装 Node.js：
 
-- **Apple 芯片 Mac**：下载 `Cognitive-Learning-0.2.7-mac-arm64.dmg`，打开后将应用拖进 Applications。
-- **Windows x64**：下载 `Cognitive-Learning-Setup-0.2.7-x64.exe`，双击一键安装；免安装使用 `Cognitive-Learning-Portable-0.2.7-x64.exe`。
+- **Apple 芯片 Mac**：下载 `Yiwen-Shengzhi-0.2.8-mac-arm64.dmg`，打开后将应用拖进 Applications。
+- **Windows x64**：下载 `Yiwen-Shengzhi-Setup-0.2.8-x64.exe`，双击一键安装；免安装使用 `Yiwen-Shengzhi-Portable-0.2.8-x64.exe`。
 
-升级保留本机学习记录和模型设置；macOS若无法解密原密钥，需要重新填写API Key。当前安装包尚未配置开发者签名与公证，首次下载运行可能出现系统来源提示。完整说明见 [发布说明](docs/releases/v0.2.7.md)。
+升级保留本机学习记录和模型设置；macOS若无法解密原密钥，需要重新填写API Key。当前安装包尚未配置开发者签名与公证，首次下载运行可能出现系统来源提示。完整说明见 [发布说明](docs/releases/v0.2.8.md)。
 
 | 工作区 | 用途 |
 | --- | --- |
@@ -96,6 +96,18 @@ npm run dev
 - macOS：`~/Library/Application Support/CognitiveStudio/`
 - Windows：`%APPDATA%/CognitiveStudio/`
 
+## Mac 本机更新
+
+在Mac完成开发与验证后执行：
+
+```sh
+npm run update:mac
+```
+
+自动打包、校验、退出旧App、替换安装并打开新版「一问生枝」。旧名称「多元认知学习.app」及旧的「一问生枝.app」会移入废纸篓，Applications只保留最新版；学习记录与模型设置沿用CognitiveStudio目录。已完成打包时可用`npm run install:mac`。如果旧版未响应退出，安装器会停止替换，提示先从App菜单退出后重试。
+
+CI构建使用`npm run dist:mac`，只生成安装包。此流程不会定时下载更新；由维护者执行本机更新时自动完成安装与启动。
+
 ## 检查与打包
 
 ```sh
@@ -114,6 +126,8 @@ npm run dist:win
 构建产物默认在 `release/`。GitHub Actions 提供手动触发的两端构建工作流，见 [.github/workflows/build-desktop.yml](.github/workflows/build-desktop.yml)。已发布的安装包见 [Releases](https://github.com/AI4Study/main/releases)。
 
 ## 版本状态
+
+v0.2.8正式更名为「一问生枝｜探索式学习工作台」，App为「一问生枝」。新增Mac本机更新安装与自动启动流程，安装替换及失败恢复有回归验证。
 
 v0.2.7在生成接口中明确报告本机密钥解密失败，避免显示笼统的连接提前结束；含0.2.6全部快速讲解优化，41项回归通过。
 

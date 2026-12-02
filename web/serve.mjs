@@ -117,7 +117,7 @@ function serve() {
     console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 被占用了` : e);
     process.exit(1);
   });
-  server.listen(PORT, HOST, () => console.log(`${new Date().toISOString()} 多元认知学习 已启动：${BASE}/（数据目录 ${ROOT}）`));
+  server.listen(PORT, HOST, () => console.log(`${new Date().toISOString()} 一问生枝 已启动：${BASE}/（数据目录 ${ROOT}）`));
 }
 
 async function handle(req, res) {
@@ -811,7 +811,7 @@ function zipProject(res, slug) {
   if (!dir) return json(res, 404, { error: 'not_found' });
   const base = path.basename(dir);
   const files = readTree(dir).map((f) => ({ name: base + '/' + f.name, data: f.data }));
-  files.push({ name: base + '/迁移说明.txt', data: Buffer.from('这是「多元认知学习」的一个学习项目。\n解压后把 ' + base + ' 文件夹放进另一台电脑的数据目录（默认是本软件文件夹下的 data\\），再打开首页就能看到它。\n模型密钥不在这里：那台电脑要自己填一次接口。\n', 'utf8') });
+  files.push({ name: base + '/迁移说明.txt', data: Buffer.from('这是「一问生枝」的一个学习项目。\n解压后把 ' + base + ' 文件夹放进另一台电脑的数据目录（默认是本软件文件夹下的 data\\），再打开首页就能看到它。\n模型密钥不在这里：那台电脑要自己填一次接口。\n', 'utf8') });
   return download(res, base + '.zip', zipFiles(files), 'application/zip');
 }
 

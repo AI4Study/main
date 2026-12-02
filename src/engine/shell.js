@@ -56,7 +56,7 @@ window.waitLine = function (slot) {
   const side = document.createElement('aside');
   side.id = 'app-side';
   side.innerHTML = `
-    <a class="brand" href="/">多元认知学习</a>
+    <a class="brand" href="/">一问生枝</a>
     <a class="mode" href="/">工作台</a>
     <a class="mode ${learnOn ? 'on' : ''}" href="/learn/">+ Vibe Learning</a>
     <a class="mode ${discussOn ? 'on' : ''}" href="/discuss/">我们的 + AI</a>

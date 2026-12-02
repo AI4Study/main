@@ -57,7 +57,7 @@ jobs:
           $checksums | Set-Content release/SHA256SUMS-windows.txt -Encoding utf8NoBOM
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --verify-tag --title "多元认知学习 $tag" --notes-file $notes --repo $env:GITHUB_REPOSITORY
+            gh release create $tag --verify-tag --title "一问生枝 $tag" --notes-file $notes --repo $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE -ne 0) {
               gh release view $tag --repo $env:GITHUB_REPOSITORY
               if ($LASTEXITCODE -ne 0) { throw 'Could not create the release.' }

@@ -71,7 +71,7 @@ function serve(port = PORT) {
       PORT = server.address().port;
       BASE = `http://${HOST}:${PORT}`;
       ALLOWED_HOSTS = [`${HOST}:${PORT}`, `localhost:${PORT}`];
-      console.log(`多元认知学习 已启动：${BASE}/`);
+      console.log(`一问生枝 已启动：${BASE}/`);
       resolve({ origin: BASE, server, root: ROOT, async close() {
         for (const runs of RUNS.values()) for (const run of runs) run.kill();
         server.closeAllConnections();
@@ -831,7 +831,7 @@ function zipProject(res, slug) {
     const d = readJson(path.join(ROOT, 'discussions', name));
     if (d && (d.origin?.slug === base || refs.has(name.slice(0, -5)))) files.push({ name: base + '/discussions/' + name, data: Buffer.from(JSON.stringify(d, null, 2)) });
   }
-  files.push({ name: base + '/迁移说明.txt', data: Buffer.from('这是「多元认知学习」的一个学习项目。\n解压后在另一台电脑的软件中使用“导入项目”，选择 ' + base + ' 文件夹。也可在“文件→打开数据目录”的 learning-data 内管理项目。\n模型密钥不在这里：那台电脑要自己填一次接口。\n', 'utf8') });
+  files.push({ name: base + '/迁移说明.txt', data: Buffer.from('这是「一问生枝」的一个学习项目。\n解压后在另一台电脑的软件中使用“导入项目”，选择 ' + base + ' 文件夹。也可在“文件→打开数据目录”的 learning-data 内管理项目。\n模型密钥不在这里：那台电脑要自己填一次接口。\n', 'utf8') });
   return download(res, base + '.zip', zipFiles(files), 'application/zip');
 }
 
