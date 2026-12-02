@@ -2,16 +2,16 @@
 
 一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
 
-当前版本：**v0.2.4**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
+当前版本：**v0.2.5**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
 
 ## 直接下载安装
 
-打开 [v0.2.4 发布页](https://github.com/AI4Study/main/releases/tag/v0.2.4)，无需安装 Node.js：
+打开 [v0.2.5 发布页](https://github.com/AI4Study/main/releases/tag/v0.2.5)，无需安装 Node.js：
 
-- **Apple 芯片 Mac**：下载 `Cognitive-Learning-0.2.4-mac-arm64.dmg`，打开后将应用拖进 Applications。
-- **Windows x64**：下载 `Cognitive-Learning-Setup-0.2.4-x64.exe`，双击一键安装；免安装使用 `Cognitive-Learning-Portable-0.2.4-x64.exe`。
+- **Apple 芯片 Mac**：下载 `Cognitive-Learning-0.2.5-mac-arm64.dmg`，打开后将应用拖进 Applications。
+- **Windows x64**：下载 `Cognitive-Learning-Setup-0.2.5-x64.exe`，双击一键安装；免安装使用 `Cognitive-Learning-Portable-0.2.5-x64.exe`。
 
-升级保留本机学习记录和模型设置。当前安装包尚未配置开发者签名与公证，首次下载运行可能出现系统来源提示。完整说明见 [发布说明](docs/releases/v0.2.4.md)。
+升级保留本机学习记录和模型设置。当前安装包尚未配置开发者签名与公证，首次下载运行可能出现系统来源提示。完整说明见 [发布说明](docs/releases/v0.2.5.md)。
 
 | 工作区 | 用途 |
 | --- | --- |
@@ -115,7 +115,7 @@ npm run dist:win
 
 ## 版本状态
 
-v0.2.4已整合UI优化，35项核心回归、桌面及原网页版的四尺寸交互检查通过。已用本机模拟模型完成连接、学习提问、三视角与主持人地图、图步切换和侧栏讲解操作，详见[UI整合验证](docs/UI-v024.md)。Windows新UI仍需实机验收。
+v0.2.5已整合UI优化及退出流程修复，37项核心回归、桌面及原网页版的四尺寸交互检查通过。已用本机模拟模型完成连接、学习提问、三视角与主持人地图、图步切换和侧栏讲解操作，详见[UI整合验证](docs/UI-v024.md)。Windows新UI仍需实机验收。
 
 v0.2.2 基础复核及 Windows 协作适配后的语法检查和 **35 项自动回归通过**（本机 macOS 与 Windows 各一次）。已在隔离的 macOS 原生窗口，用本机模拟 API 验证连接成功/401失败、Responses 参数、地图追问、摘要重写、侧栏恢复与图步恢复。Windows 已用安装包完成安装、启动与卸载验收。
 
