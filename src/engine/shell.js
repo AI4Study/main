@@ -39,6 +39,18 @@ window.waitLine = function (slot) {
     #app-side .save { margin: 10px 4px 0; border: 0; border-radius: 8px; padding: 7px 12px; background: var(--accent, #2e44c6); color: var(--accent-ink, #fff); font: inherit; font-size: 13px; cursor: pointer; }
     #app-side .save.test { margin-top: 6px; background: transparent; border: 1px solid var(--rule, #dce1e7); color: var(--ink-2, #465363); }
     #app-side .note { margin: 8px 4px 0; color: var(--ink-3, #7a8491); font-size: 12px; }
+    #app-side .brand { display: flex; align-items: center; gap: 9px; padding: 8px; border-radius: 10px; }
+    #app-side .brand::before { content: '◈'; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--accent, #5548b4); color: var(--accent-ink, #fff); font-size: 18px; }
+    #app-side a.mode, #app-side button.set { padding: 10px; border-radius: 9px; }
+    #app-side a.mode:hover, #app-side button.set:hover { background: color-mix(in srgb, var(--accent-soft, #ece9fa) 60%, transparent); }
+    #app-side a.mode.on, #app-side button.set.on { box-shadow: inset 2px 0 0 var(--accent, #5548b4); }
+    @media (max-width: 760px) {
+      #app-side { position: relative; top: auto; bottom: auto; width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--rule, #dce1e7); }
+      #app-side .brand, #app-side .form, #app-side .need { grid-column: 1 / -1; }
+      #app-side .brand { margin: 0; }
+      #app-side .spacer { display: none; }
+      body.has-app-side { padding-left: 0; }
+    }
   `;
   document.head.appendChild(style);
   const side = document.createElement('aside');

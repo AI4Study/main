@@ -30,6 +30,7 @@ window.VibeUI = {
     }
     const cfg = await this.request('/api/provider');
     const esc = this.esc;
+    const previousFocus = document.activeElement;
     overlay.className = 'settings-overlay';
     overlay.hidden = false;
     overlay.innerHTML = `<section class="settings-dialog" role="dialog" aria-modal="true" aria-label="模型设置">
@@ -51,12 +52,23 @@ window.VibeUI = {
     </section>`;
     document.getElementById('protocol').value = cfg.protocol || 'chat';
     document.getElementById('reasoning').value = cfg.reasoningEffort || '';
-    document.getElementById('close-settings').onclick = () => { overlay.hidden = true; };
+    const close = () => { overlay.hidden = true; previousFocus?.focus(); };
+    document.getElementById('close-settings').onclick = close;
+    overlay.onkeydown = event => {
+      if (event.key === 'Escape') { event.preventDefault(); close(); }
+      if (event.key !== 'Tab') return;
+      const controls = [...overlay.querySelectorAll('button, input, select, summary, a[href]')]
+        .filter(element => !element.disabled && element.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
     const form = document.getElementById('provider-form');
     const controller = window.VibeConnection.mount({
       form, fields:{baseUrl:'base',model:'model',apiKey:'key',protocol:'protocol',reasoningEffort:'reasoning',timeoutSeconds:'timeout'},
       saveButton:document.getElementById('provider-save'), connectButton:document.getElementById('provider-test'), clearButton:document.getElementById('provider-clear'), note:document.getElementById('provider-note')
     });
     await controller.load();
+    if (!overlay.hidden) document.getElementById('base').focus({preventScroll:true});
   }
 };

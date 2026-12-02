@@ -29,6 +29,8 @@ jobs:
           }
           git rev-parse --verify "refs/tags/$tag"
           if ($LASTEXITCODE -ne 0) { throw 'Create and push the release tag first.' }
+          git diff --exit-code $tag -- electron src assets package.json package-lock.json scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Source must match the release tag.' }
       - run: npm ci --no-audit --no-fund
       - run: npm run doctor
       - run: npm run check
@@ -56,7 +58,10 @@ jobs:
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --verify-tag --title "多元认知学习 $tag" --notes-file $notes --repo $env:GITHUB_REPOSITORY
-            if ($LASTEXITCODE -ne 0) { throw 'Could not create the release.' }
+            if ($LASTEXITCODE -ne 0) {
+              gh release view $tag --repo $env:GITHUB_REPOSITORY
+              if ($LASTEXITCODE -ne 0) { throw 'Could not create the release.' }
+            }
           }
           $assets = @($installers.FullName) + @('release/SHA256SUMS-windows.txt')
           gh release upload $tag @assets --clobber --repo $env:GITHUB_REPOSITORY

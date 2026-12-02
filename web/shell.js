@@ -1,24 +1,7 @@
 window.WAIT_LINES = [
-  '正在生成可视化图例',
-  '正在检索相关材料',
-  '正在整理核心内容',
-  '正在组织说明结构',
-  '正在核对关键信息',
-  '正在归纳主要关系',
-  '正在补充必要背景',
-  '正在梳理论述脉络',
-  '正在形成初步图示',
-  '正在完善图示内容',
-  '正在对应材料与观点',
-  '正在提炼关键要点',
-  '正在安排内容层次',
-  '正在统一术语表述',
-  '正在检查逻辑衔接',
-  '正在收敛当前说明',
-  '正在生成配套图解',
-  '正在整合文字与图示',
-  '正在复核内容完整性',
-  '正在准备呈现结果',
+  '正在等待模型响应',
+  '正在接收模型生成的内容',
+  '正在生成图解与说明'
 ];
 window.waitLine = function (slot) {
   const lines = window.WAIT_LINES;
@@ -54,6 +37,18 @@ window.waitLine = function (slot) {
     #app-side .save { margin: 10px 4px 0; border: 0; border-radius: 8px; padding: 7px 12px; background: var(--accent, #2e44c6); color: var(--accent-ink, #fff); font: inherit; font-size: 13px; cursor: pointer; }
     #app-side .save.test { margin-top: 6px; background: transparent; border: 1px solid var(--rule, #dce1e7); color: var(--ink-2, #465363); }
     #app-side .note { margin: 8px 4px 0; color: var(--ink-3, #7a8491); font-size: 12px; }
+    #app-side .brand { display: flex; align-items: center; gap: 9px; padding: 8px; border-radius: 10px; }
+    #app-side .brand::before { content: '◈'; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--accent, #5548b4); color: var(--accent-ink, #fff); font-size: 18px; }
+    #app-side a.mode, #app-side button.set { padding: 10px; border-radius: 9px; }
+    #app-side a.mode:hover, #app-side button.set:hover { background: color-mix(in srgb, var(--accent-soft, #ece9fa) 60%, transparent); }
+    #app-side a.mode.on, #app-side button.set.on { box-shadow: inset 2px 0 0 var(--accent, #5548b4); }
+    @media (max-width: 760px) {
+      #app-side { position: relative; top: auto; bottom: auto; width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--rule, #dce1e7); }
+      #app-side .brand, #app-side .form, #app-side .need { grid-column: 1 / -1; }
+      #app-side .brand { margin: 0; }
+      #app-side .spacer { display: none; }
+      body.has-app-side { padding-left: 0; }
+    }
   `;
   document.head.appendChild(style);
   const side = document.createElement('aside');

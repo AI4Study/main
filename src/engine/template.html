@@ -574,6 +574,43 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* UI refinement: quieter chrome, clearer reading hierarchy and touch-friendly controls. */
+:root { --accent: #5548B4; --accent-soft: #ECE9FA; }
+@media (prefers-color-scheme: dark) { :root { --accent: #A79FF2; --accent-soft: #29264A; } }
+.top {
+  background: color-mix(in srgb, var(--sheet) 92%, transparent);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--rule) 75%, transparent);
+  padding-block: 12px;
+}
+.btn { border-radius: 9px; transition: border-color .16s, background .16s, box-shadow .16s, transform .16s; }
+.btn:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-soft) 48%, var(--sheet)); border-color: color-mix(in srgb, var(--accent) 32%, var(--rule)); }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+.grid { column-gap: 28px; }
+.grid > .toc { top: 28px; }
+.toc-title, .toc-sub { letter-spacing: .04em; }
+.toc-i { padding: 6px 9px; border-radius: 8px; }
+.toc-i.now { box-shadow: inset 2px 0 0 var(--accent); }
+.empty h1 { letter-spacing: -.025em; }
+.fq { border-radius: 12px; padding: 12px 15px; transition: border-color .16s, background .16s, transform .16s; }
+.fq:hover { background: color-mix(in srgb, var(--accent-soft) 32%, var(--sheet)); transform: translateX(2px); }
+.q { letter-spacing: -.015em; }
+.a { border-radius: 16px; padding: 24px 26px; box-shadow: 0 1px 2px rgba(22, 32, 43, .035), 0 14px 38px rgba(22, 32, 43, .055); }
+.a > .a-text:first-child { line-height: 1.85; }
+.rail .card { border-radius: 14px; }
+.composer { background: color-mix(in srgb, var(--sheet) 95%, transparent); box-shadow: 0 -10px 32px color-mix(in srgb, var(--ink) 4%, transparent); }
+.composer .grid { padding-top: 12px; padding-bottom: 14px; }
+.ask-row { border-radius: 18px; background: color-mix(in srgb, var(--paper) 70%, var(--sheet)); box-shadow: 0 3px 14px color-mix(in srgb, var(--ink) 4%, transparent); }
+.ask-row:focus-within { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent), 0 5px 18px color-mix(in srgb, var(--ink) 5%, transparent); }
+.send { width: 36px; height: 36px; }
+.selbar { box-shadow: 0 12px 32px color-mix(in srgb, var(--ink) 22%, transparent); }
+@media (max-width: 899px) {
+  .grid { padding-inline: 14px; }
+  .a { padding: 20px; }
+  .top { gap: 8px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .fq:hover { transform: none; } }
 </style>
 
 <div class="app" id="app">

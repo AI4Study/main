@@ -105,24 +105,71 @@ details.mat textarea { min-height: 120px; margin-top: 8px; }
 .quick button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .quick .hint { color: var(--ink-3); font-size: 12.5px; }
 @media (max-width: 800px) { .modes, .grid { grid-template-columns: 1fr; } .quick { top: auto; height: 70vh; width: 100vw; border-left: 0; border-top: 1px solid var(--rule); } }
+
+/* UI refinement: separate the question setup from the generated perspectives. */
+:root { --accent: #5548B4; --accent-soft: #ECE9FA; }
+@media (prefers-color-scheme: dark) { :root { --accent: #A79FF2; --accent-soft: #29264A; } }
+body { -webkit-font-smoothing: antialiased; }
+.page { max-width: 1160px; padding-top: 34px; }
+.discussion-hero { margin-bottom: 24px; }
+.back { display: inline-flex; align-items: center; gap: 6px; padding: 5px 0; }
+.back:hover { color: var(--accent); }
+.discussion-hero h1 { margin-top: 18px; letter-spacing: -.025em; }
+.discussion-hero .lead { max-width: 760px; line-height: 1.8; }
+.discussion-setup { padding: 22px; border: 1px solid var(--rule); border-radius: 18px; background: var(--sheet); box-shadow: var(--shadow); }
+.modes { gap: 12px; margin-bottom: 20px; }
+.modes button { border-radius: 12px; transition: border-color .16s, background .16s, box-shadow .16s, transform .16s; }
+.modes button:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--rule)); transform: translateY(-1px); }
+.modes button.on { background: color-mix(in srgb, var(--accent-soft) 60%, var(--sheet)); }
+.modes button.on b { color: var(--accent); }
+textarea { transition: border-color .16s, box-shadow .16s; }
+textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 55%, var(--rule)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent); }
+.go { min-height: 40px; border-radius: 10px; padding: 9px 20px; transition: background .16s, transform .16s; }
+.go:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); transform: translateY(-1px); }
+.grid { gap: 16px; align-items: start; margin-top: 22px; }
+.card { --role: var(--accent); position: relative; border-radius: 16px; padding: 20px; border-top: 3px solid var(--role); }
+.card:nth-child(3n+2) { --role: #2B7A9B; }
+.card:nth-child(3n+3) { --role: #29816C; }
+.card h2 { color: var(--role); line-height: 1.6; }
+.card .claim { font-size: 16px; line-height: 1.8; }
+.card .acts { padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--rule) 70%, transparent); }
+.linkish { border-radius: 4px; }
+.linkish:hover { text-decoration: underline; text-underline-offset: 3px; }
+.map { margin-top: 20px; padding: 22px; border-radius: 16px; }
+.map h3 { padding-bottom: 5px; border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent); }
+.idchip { padding: 2px 8px; }
+.quick { width: min(440px, 100vw); box-shadow: -20px 0 60px rgba(20, 28, 45, .16); }
+.quick header { padding: 14px 18px; }
+.quick .qb { padding: 20px; }
+.origin { border-radius: 12px; }
+@media (max-width: 800px) {
+  .page { padding: 24px 16px 64px; }
+  .discussion-setup { padding: 18px; }
+  .modes button:hover, .go:hover:not(:disabled) { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .modes button:hover, .go:hover:not(:disabled) { transform: none; } }
 </style>
 <main class="page">
-  <a class="back" href="/">回到首页</a>
-  <h1>多视角探讨</h1>
-  <p class="lead">三个视角先各自说明，互相看不见。整理时允许他们达成共识，不硬编一个反方。每条发言都是 AI 模拟视角。</p>
+  <header class="discussion-hero">
+    <a class="back" href="/">← 返回工作台</a>
+    <h1>多视角探讨</h1>
+    <p class="lead">三个视角先各自说明，互相看不见。整理时允许他们达成共识，不硬编一个反方。每条发言都是 AI 模拟视角。</p>
+  </header>
   <section class="origin" id="origin" hidden></section>
-  <div class="modes" id="modes"></div>
-  <label class="lbl" for="q">想探讨的问题</label>
-  <textarea id="q" placeholder="写下要放在一起看的问题"></textarea>
-  <details class="mat" id="mat-box">
-    <summary>材料（可选）</summary>
-    <textarea id="material" placeholder="要放在一起看的材料。从学习页分叉过来的，那一段已经写在这里了。"></textarea>
-  </details>
-  <div class="row">
-    <button type="button" class="go" id="go">开始探讨</button>
-    <button type="button" class="go" id="stop" hidden>停止</button>
-    <span class="status" id="status"></span>
-  </div>
+  <section class="discussion-setup" aria-label="设置探讨问题">
+    <div class="modes" id="modes"></div>
+    <label class="lbl" for="q">想探讨的问题</label>
+    <textarea id="q" placeholder="写下要放在一起看的问题"></textarea>
+    <details class="mat" id="mat-box">
+      <summary>材料（可选）</summary>
+      <textarea id="material" placeholder="要放在一起看的材料。从学习页分叉过来的，那一段已经写在这里了。"></textarea>
+    </details>
+    <div class="row">
+      <button type="button" class="go" id="go">开始探讨</button>
+      <button type="button" class="go" id="stop" hidden>停止</button>
+      <span class="status" id="status"></span>
+    </div>
+  </section>
   <div class="grid" id="grid"></div>
   <section class="map" id="map" hidden></section>
   <aside class="quick" id="quick" hidden>
