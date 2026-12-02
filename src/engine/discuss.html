@@ -150,6 +150,8 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   .modes button:hover, .go:hover:not(:disabled) { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .modes button:hover, .go:hover:not(:disabled) { transform: none; } }
+
+.quick .qf textarea,.quick .qf select{box-sizing:border-box;width:100%;margin:6px 0 10px;padding:8px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink);font:inherit}.quick .qf input[type="checkbox"]{width:auto}.quick .qf label{display:block;font-size:13px;margin:8px 0}.quick .qf{display:block;max-height:55%;overflow:auto;flex-shrink:0}.quick .qb{min-height:100px}.quick .qf details{margin-top:12px}.quick .qf form{display:block}.quick hr{border:0;border-top:1px solid var(--rule);margin:20px 0}
 </style>
 <main class="page">
   <header class="discussion-hero">
@@ -181,6 +183,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   </aside>
 </main>
 <script src="/shell.js"></script>
+<script src="/desktop-assets/stream.js"></script>
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="discuss-data">__DISCUSS_JSON__</script>
@@ -379,83 +382,58 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     if (dot) setStep(st, +dot.dataset.go);
     else if (mv) setStep(st, (+st.dataset.k || 0) + +mv.dataset.move);
   });
-  let quickCtx = null; // {text, role, blocks}
+  let quickCtx = null;
   function selectedIn(role) {
-    const sel = window.getSelection();
-    const t = sel && sel.toString().trim();
-    if (!t) return '';
-    const node = sel.anchorNode;
-    const el = node && (node.nodeType === 1 ? node : node.parentElement);
-    return el && el.closest('#s-' + role) ? t : '';
+    const sel=window.getSelection(),text=sel?.toString().trim();const node=sel?.anchorNode;
+    const el=node&&(node.nodeType===1?node:node.parentElement);
+    return text&&el?.closest('#s-'+role)?text:'';
   }
   function closeQuick() { $('quick').hidden = true; }
-  function discardQuick() { $('quick').hidden = true; quickCtx = null; $('quick-b').innerHTML = ''; $('quick-f').innerHTML = ''; }
-  $('quick-x').addEventListener('click', closeQuick);
-  $('quick-discard').addEventListener('click', discardQuick);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeQuick(); });
-  async function quickFor(role) {
-    if (!currentId) { $('status').textContent = '等这场探讨写完，再从这里分出去学习。'; return; }
-    const s = arr(window.__statements).find((x) => x.id === role) || arr(saved.statements).find((x) => x.id === role);
-    if (!s) return;
-    const selected = selectedIn(role);
-    // 没有新选文时，同一角色的“讲懂这个”只是重新打开原侧栏，不重新请求模型。
-    if (quickCtx?.role === role && (!selected || selected === quickCtx.text)) { $('quick').hidden = false; return; }
-    const text = selected || s.claim;
-    const ctx = { text, role, blocks: [] };
-    quickCtx = ctx;
-    $('quick-h').textContent = '讲懂：' + text.slice(0, 30);
-    $('quick-b').innerHTML = '<p class="hint">正在讲这个点…</p>';
-    $('quick-f').innerHTML = '';
-    $('quick').hidden = false;
-    try {
-      const r = await fetch('/api/quicklearn', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: '把这一段讲懂：' + text, slug: origin && origin.slug ? origin.slug : '' }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.message || '没有讲出来');
-      const blocks = arr(j.blocks);
-      if (quickCtx !== ctx) return;
-      ctx.blocks = blocks;
-      $('quick-b').innerHTML = blocks.length ? blocks.map(blockHTML).join('') : '<p class="hint">没有拿到可用的内容。</p>';
-      fixQuick();
-      if (origin && origin.slug) {
-        $('quick-f').innerHTML = '<button type="button" class="btn primary" id="quick-keep">保留进学习树</button><span class="hint">关闭会保留；点上方“丢弃”才清空。</span>';
-        $('quick-keep').addEventListener('click', keepQuick);
-      } else {
-        $('quick-f').innerHTML = '<span class="hint">这场探讨没有来源项目，只能看，不能收进学习树。</span>';
-      }
-    } catch (e) {
-      if (quickCtx !== ctx) return;
-      $('quick-b').innerHTML = '<p class="hint">' + esc(e.message || '没有讲出来。') + '</p>';
-    }
+  function discardQuick(){quickCtx?.ctrl?.abort();quickCtx = null;$('quick').hidden=true;$('quick-b').innerHTML='';$('quick-f').innerHTML='';}
+  $('quick-x').addEventListener('click',closeQuick);$('quick-discard').addEventListener('click',discardQuick);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeQuick();});
+  function quickHistoryHTML(ctx){return ctx.turns.map(t=>'<section><p><b>'+esc(t.question)+'</b></p>'+t.blocks.map(blockHTML).join('')+'</section>').join('<hr>');}
+  async function quickFooter(ctx){
+    if(quickCtx!==ctx)return;
+    $('quick-f').innerHTML='<form id="quick-follow-form"><label for="quick-follow">继续追问</label><textarea id="quick-follow" rows="2" placeholder="换个例子，或接着问刚才的解释…"></textarea><label><input type="checkbox" id="quick-fast" checked>优先快速响应</label><button class="btn primary" id="quick-send">继续追问</button><button type="button" class="btn" id="quick-stop" hidden>停止</button></form><details><summary>主对话与学习树</summary><label for="quick-project">目标学习项目</label><select id="quick-project"><option value="">新建学习项目</option></select><label><input type="checkbox" id="quick-context">携带来源页面上下文</label><label for="quick-mode">讲解保存方式</label><select id="quick-mode"><option value="independent">保持独立，不进入主对话</option><option value="branch">保留进学习树，参与后续上下文</option><option value="temporary">仅存临时分支，不参与后续上下文</option><option value="main">追加到主对话</option></select><button type="button" class="btn primary" id="quick-keep" disabled>保存当前讲解对话</button><p id="quick-saved" class="hint"></p></details><p id="quick-progress" class="hint" role="status"></p>';
+    $('quick-follow-form').onsubmit=e=>{e.preventDefault();const q=$('quick-follow').value.trim();if(q)quickAsk(ctx,q);};
+    $('quick-stop').onclick=()=>ctx.ctrl?.abort();
+    $('quick-mode').onchange=()=>{$('quick-keep').disabled=ctx.busy||!ctx.turns.length||$('quick-mode').value==='independent';};
+    $('quick-keep').onclick=()=>keepQuick(ctx);$('quick-context').disabled=!origin?.slug;
+    try{const r=await fetch('/api/projects'),j=await r.json();if(quickCtx!==ctx)return;for(const t of j.topics||[])$('quick-project').add(new Option(t.title,t.slug));if(origin?.slug)$('quick-project').value=origin.slug;}catch{}
   }
-  async function keepQuick() {
-    if (!quickCtx || !origin || !origin.slug) return;
-    const ctx = quickCtx;
-    const btn = $('quick-keep');
-    if (btn) btn.disabled = true;
-    try {
-      const r = await fetch('/api/branch/keep', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          slug: origin.slug, discussionId: currentId, role: ctx.role, quote: ctx.text,
-          question: '讲懂「' + ctx.text.slice(0, 60) + '」', blocks: ctx.blocks,
-        }),
-      });
-      const j = await r.json();
-      if (quickCtx !== ctx) return;
-      if (!r.ok) throw new Error(j.message || '没有存上');
-      const url = '/' + encodeURIComponent(j.slug) + '/#t=' + encodeURIComponent(j.thread) + '&from=' + encodeURIComponent(currentId) +
-        '&s=' + encodeURIComponent(ctx.role) + '&quote=' + encodeURIComponent(ctx.text);
-      $('quick-f').innerHTML = '<a class="linkish" href="' + esc(url) + '">去学习页看，接着问</a> <span class="hint">这是一条临时备注，在学习页里可以保留进学习树。</span>';
-    } catch (e) {
-      if (quickCtx !== ctx) return;
-      const el = $('quick-f').querySelector('.hint'); if (el) el.textContent = e.message || '没有存上。';
-      if (btn) btn.disabled = false;
-    }
+  async function quickAsk(ctx,question){
+    if(ctx.busy||quickCtx!==ctx)return;
+    if(ctx.turns.length>=24){$('quick-progress').textContent='这段对话已满24轮，请先保存，再打开新的快速讲解。';return;}
+    ctx.busy=true;ctx.ctrl=new AbortController();$('quick-send').disabled=true;$('quick-keep').disabled=true;$('quick-stop').hidden=false;
+    const earlier=quickHistoryHTML(ctx);$('quick-b').innerHTML=earlier+'<p><b>'+esc(question)+'</b></p><p id="quick-live" style="white-space:pre-wrap"></p>';
+    try{
+      const result=await window.VibeStream.quick({question,history:ctx.turns,slug:origin?.slug||'',sourceThread:origin?.thread||'',includeContext:$('quick-context').checked,fast:$('quick-fast').checked},
+        {signal:ctx.ctrl.signal,onProgress:p=>{if(quickCtx!==ctx)return;$('quick-live').textContent=p.text;$('quick-progress').textContent=p.status+' · '+Math.floor(p.elapsedMs/1000)+' 秒';}});
+      if(quickCtx!==ctx)return;
+      ctx.turns.push({question,blocks:arr(result.blocks)});ctx.blocks=ctx.turns.flatMap(t=>t.blocks);$('quick-follow').value='';
+      $('quick-b').innerHTML=quickHistoryHTML(ctx);fixQuick();$('quick-progress').textContent='讲解完成，可以继续追问。'+(result.firstTextMs!==null?'首段 '+(result.firstTextMs/1000).toFixed(1)+' 秒。':'');
+    }catch(e){if(quickCtx===ctx){$('quick-progress').textContent=e.name==='AbortError'?'已停止，之前的讲解仍保留。':e.message;}}
+    finally{ctx.busy=false;if(quickCtx===ctx){$('quick-send').disabled=false;$('quick-stop').hidden=true;$('quick-mode').onchange();}}
+  }
+  async function quickFor(role){
+    if(!currentId){$('status').textContent='等这场探讨写完，再从这里分出去学习。';return;}
+    const s=arr(window.__statements).find(x=>x.id===role)||arr(saved.statements).find(x=>x.id===role);if(!s)return;
+    const selected=selectedIn(role);
+    if (quickCtx?.role === role && (!selected || selected === quickCtx.text)){$('quick').hidden=false;return;}
+    quickCtx?.ctrl?.abort();const text=selected||s.claim,ctx={text,role,turns:[],blocks:[],transfers:new Map()};quickCtx=ctx;
+    $('quick-h').textContent='讲懂：'+text.slice(0,30);$('quick-b').innerHTML='';$('quick').hidden=false;
+    await quickFooter(ctx);if(quickCtx===ctx)await quickAsk(ctx,'把这一段讲懂：'+text);
+  }
+  async function keepQuick(ctx){
+    if(ctx.busy||!ctx.turns.length||$('quick-mode').value==='independent')return;
+    const slug=$('quick-project').value,mode=$('quick-mode').value,sourceThread=slug===origin?.slug?(origin?.thread||''):'';
+    const target=[slug,sourceThread,mode].join('|');if(!ctx.transfers.has(target))ctx.transfers.set(target,crypto.randomUUID());
+    $('quick-keep').disabled=true;
+    try{const r=await fetch('/api/quicklearn/carry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,sourceThread,sourceQa:slug===origin?.slug?origin?.qa:'',transferId:ctx.transfers.get(target),turns:ctx.turns,mode})});const j=await r.json();if(!r.ok)throw Error(j.message||'没有存上');if(quickCtx!==ctx)return;
+      $('quick-saved').innerHTML='<a href="/'+encodeURIComponent(j.slug)+'/#t='+encodeURIComponent(j.thread)+'">已保存，打开学习树</a>';
+    }catch(e){if(quickCtx===ctx)$('quick-saved').textContent=e.message;}
+    finally{if(quickCtx===ctx)$('quick-mode').onchange();}
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-quick]');
@@ -595,7 +573,8 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     $('stop').hidden = false;
     $('go').disabled = true;
     $('status').classList.add('wait');
-    const paint = () => { if ($('status').classList.contains('wait')) $('status').textContent = waitLine('discuss'); };
+    let phaseText='正在等待模型响应';const started=Date.now();
+    const paint = () => { if ($('status').classList.contains('wait')) $('status').textContent = phaseText+' · 已等待 '+Math.floor((Date.now()-started)/1000)+' 秒'; };
     paint();
     const timer = setInterval(paint, 1000);
     $('grid').innerHTML = '';
@@ -625,6 +604,8 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
         for (const line of lines) {
           if (!line.trim()) continue;
           const o = JSON.parse(line);
+          if(o.phase){phaseText=o.phase==='role'?(o.name+'正在独立陈述'):'主持人正在整理共识与分歧';paint();}
+          if(o.status){phaseText=o.status;paint();}
           if (o.statement) {
             statements.push(o.statement);
             window.__statements = statements;

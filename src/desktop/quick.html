@@ -1,1 +1,20 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vibe Learning · 快速讲解</title><link rel="stylesheet" href="/desktop-assets/styles.css"><body><main class="quick-body"><div class="row spread"><span class="mode-label teal">+ Vibe Learning</span><a class="action-link" href="/">工作台</a></div><h1 style="margin-top:14px">先把这里讲懂。</h1><p class="muted" style="line-height:1.8">随手提问，用同一套图解能力展开说明。</p><textarea id="question" aria-label="要讲懂的问题" rows="4" placeholder="粘贴一个概念、一段话，或者写下一个问题…"></textarea><div class="quick-row"><button class="teal" id="generate">讲懂这个</button><button id="stop" hidden>停止</button><button id="settings">模型设置</button></div><p id="status" role="status" class="notification"></p><section id="result" class="quick-output" hidden><iframe title="快速图解" id="preview" sandbox="allow-scripts"></iframe></section><div class="toolbar" id="actions" hidden style="margin-top:18px"><button id="keep">保留为学习项目</button><button id="save">保存为离线 HTML</button></div></main><script src="/desktop-assets/provider-form.js"></script><script src="/desktop-assets/shared.js"></script><script src="/desktop-assets/quick.js"></script></body></html>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vibe Learning · 快速讲解</title><link rel="stylesheet" href="/desktop-assets/styles.css"><body>
+<main class="quick-body">
+  <div class="row spread"><span class="mode-label teal">+ Vibe Learning</span><a class="action-link" href="/">工作台</a></div>
+  <h1 style="margin-top:14px">先把这里讲懂。</h1>
+  <section id="result" class="quick-output" hidden><iframe title="快速讲解对话" id="preview" sandbox="allow-scripts"></iframe></section>
+  <p id="live" class="quick-live" hidden></p>
+  <label for="question">要讲懂的问题</label>
+  <textarea id="question" aria-label="要讲懂的问题" rows="3" placeholder="问一个概念，或沿着刚才的解释继续追问…"></textarea>
+  <label class="check-row"><input type="checkbox" id="fast" checked>优先快速响应</label>
+  <div class="quick-row"><button class="teal" id="generate">讲懂这个</button><button id="stop" hidden>停止</button><button id="new">新对话</button><button id="settings">模型设置</button></div>
+  <p id="status" role="status" class="notification"></p>
+  <details class="quick-context"><summary>主对话与学习树</summary>
+    <div class="field"><label for="project">目标学习项目</label><select id="project"><option value="">新建学习项目</option></select></div>
+    <div class="field"><label for="parent">来源页面</label><select id="parent"><option value="">主对话</option></select></div>
+    <label class="check-row"><input type="checkbox" id="include-context">追问时携带所选页面的上下文</label>
+    <div class="field"><label for="integration">讲解保存方式</label><select id="integration"><option value="independent">保持独立，不进入主对话</option><option value="branch">保留进学习树，参与后续上下文</option><option value="temporary">仅存临时分支，不参与后续上下文</option><option value="main">追加到主对话</option></select></div>
+    <button id="attach" disabled>保存当前讲解对话</button><p id="attached" role="status"></p>
+  </details>
+  <div class="toolbar" id="actions" hidden><button id="save">保存为离线 HTML</button></div>
+</main><script src="/desktop-assets/provider-form.js"></script><script src="/desktop-assets/shared.js"></script><script src="/desktop-assets/stream.js"></script><script src="/desktop-assets/quick.js"></script></body></html>

@@ -1230,7 +1230,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       courseBrief(t, near),
       retell ? retellBrief(t) : '',
       inRetell ? '【这一页在一页复述里】他在复述「' + pageLabel(inRetell) + '」那个回答时，选中一段接着问。' : '',
-      o ? '【这一页是从多视角探讨分出来的】他在探讨里选中了「' + o.quote + '」，要先把这一段讲懂。' : '',
+      o ? (o.quick ? '【这一页来自快速讲解】围绕「' + o.quote + '」继续学习。' : '【这一页是从多视角探讨分出来的】他在探讨里选中了「' + o.quote + '」，要先把这一段讲懂。') : '',
       isTemp(t) ? '【这一页是临时对话】还没保留进学习树：讲清这个点就好，不用往整个主题上铺。' : keptBrief(t),
       chain.length ? '【这一页是怎么来的】这是一条备注，他选中一段文字问出来的，围绕那一段回答：\n' + chain.join('\n接着，') : '',
       '【这一页最近的问答】\n' + recent,
@@ -1455,7 +1455,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const o = originOf(t);
     if (o) {
       return '<section class="thread-head"' + tagAttr(t) + '><div class="q-quote">' + esc(o.quote || '从多视角探讨分出来的一段') + '</div><p class="hint">' +
-        '来自多视角探讨' + (o.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(o.discussionId) + '/">看原来的探讨</a>' : '') +
+        (o.quick ? '来自快速讲解' : '来自多视角探讨') + (o.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(o.discussionId) + '/">看原来的探讨</a>' : '') +
         (isTemp(t) ? ' · ' + keepHTML(t) : '') + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + delHTML(t, ' · ') : '') + '</p></section>';
     }
     const an = anchorOf(t);
@@ -1495,8 +1495,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     return h + '<div class="status" id="pending-status">' + esc(statusText()) + '</div>';
   }
   function statusText() {
-    if (!S.pending || typeof waitLine !== 'function') return '';
-    return waitLine('learn');
+    if (!S.pending) return '';
+    const p=S.pending;
+    return (p.status || (p.text ? '正在接收正文与图解' : '正在等待模型响应')) + ' · 已等待 ' + Math.floor((Date.now()-p.started)/1000) + ' 秒';
   }
   function renderStream(scroll) {
     const t = S.page;
