@@ -2,7 +2,7 @@
 
 一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
 
-当前版本：**v0.2.2 开发预览版**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
+当前版本：**v0.2.2**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。Windows x64 安装包见 [Releases](https://github.com/AI4Study/main/releases)，尚未签名，首次运行会有 SmartScreen 提示。
 
 | 工作区 | 用途 |
 | --- | --- |
