@@ -52,7 +52,7 @@ button.teal:hover:not(:disabled) { background: #1d6d61; }
 .desktop-home .mode-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .desktop-home .mode-panel { min-height: 0; margin: 0; padding: 24px; border-radius: 18px; box-shadow: var(--shadow-sm); }
 .desktop-home .mode-panel:hover { border-color: #d5dbe7; box-shadow: 0 12px 32px rgba(28, 38, 61, .07); }
-.desktop-home .mode-body { display: grid; grid-template-columns: minmax(0, 1fr) 260px; align-items: center; gap: 24px; height: 100%; }
+.desktop-home .mode-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 24px; height: 100%; }
 .desktop-home .mode-main { min-width: 0; display: flex; flex: 1; flex-direction: column; }
 .mode-label { letter-spacing: .03em; }
 .desktop-home .mode-panel h2 { margin-bottom: 8px; letter-spacing: -.02em; }
@@ -121,3 +121,7 @@ button.teal:hover:not(:disabled) { background: #1d6d61; }
   .desktop-home .topbar { height: auto; min-height: 68px; }
   .desktop-home .topbar > .row { flex-wrap: wrap; justify-content: flex-end; }
 }
+
+.desktop-home .mini-box { white-space: nowrap; padding: 10px 8px; font-size: 12px; }
+.desktop-home .mini-steps { gap: 6px; }
+.desktop-home .mini-line { width: 14px; flex: 0 0 14px; }
