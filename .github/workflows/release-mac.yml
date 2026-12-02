@@ -1,0 +1,61 @@
+name: Release Mac installer
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths: ['.github/workflows/release-mac.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, for example v0.2.3; leave blank for the current version'
+        required: false
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: release-mac-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  mac:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || startsWith(github.event.head_commit.message, 'Publish Mac installer for ')
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Validate source matches the release
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          git rev-parse --verify "refs/tags/$tag"
+          git diff --exit-code "$tag" -- electron src assets package.json package-lock.json scripts
+      - run: npm ci --no-audit --no-fund
+      - run: npm run doctor
+      - run: npm run check
+      - run: npm test
+      - run: npm run dist:mac -- --arm64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Checksums
+        working-directory: release
+        run: shasum -a 256 *.dmg *.zip > SHA256SUMS-mac.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mac-installers
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/SHA256SUMS-mac.txt
+          if-no-files-found: error
+      - name: Publish Mac assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --verify-tag --title "多元认知学习 $tag" --notes-file "docs/releases/$tag.md" || gh release view "$tag"
+          gh release upload "$tag" release/*.dmg release/*.zip release/SHA256SUMS-mac.txt --clobber
