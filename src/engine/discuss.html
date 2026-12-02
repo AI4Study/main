@@ -152,6 +152,8 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 @media (prefers-reduced-motion: reduce) { .modes button:hover, .go:hover:not(:disabled) { transform: none; } }
 
 .quick .qf textarea,.quick .qf select{box-sizing:border-box;width:100%;margin:6px 0 10px;padding:8px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink);font:inherit}.quick .qf input[type="checkbox"]{width:auto}.quick .qf label{display:block;font-size:13px;margin:8px 0}.quick .qf{display:block;max-height:55%;overflow:auto;flex-shrink:0}.quick .qb{min-height:100px}.quick .qf details{margin-top:12px}.quick .qf form{display:block}.quick hr{border:0;border-top:1px solid var(--rule);margin:20px 0}
+
+.bring label{display:block;margin:12px 0 5px;font-size:13px;color:var(--ink-2)}.bring select,.bring input{display:block;width:100%;max-width:620px;margin-top:5px;padding:9px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit}.bring .row{margin:12px 0}.bring h3{margin:10px 0}.bring [hidden]{display:none}
 </style>
 <main class="page">
   <header class="discussion-hero">
@@ -266,8 +268,8 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   function showMap(map, note) {
     if (!map) {
       $('map').hidden = false;
-      $('map').innerHTML = '<h2>整理</h2><p>' + esc(note || '有效发言不足两份，不整理成多视角结论。') + '</p>';
-      return;
+      $('map').innerHTML = '<h2>整理</h2><p>' + esc(note || '尚未整理出多视角结论，已保存的发言仍可用于学习。') + '</p><div class="bring" id="bring"></div>';
+      renderBring();return;
     }
     const block = (title, items) => '<h3>' + title + '</h3>' + (items.length
       ? '<ul>' + items.map((it) => '<li data-ids="' + esc((it.ids || []).join(',')) + '" data-point="' + esc(it.point) + '">' + esc(it.point) +
@@ -496,29 +498,49 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   });
 
   // ---------- 摘要：带回原来的学习页 ----------
+  let integrationTarget=origin?.slug||'_new',integrationTitle='',integrationRole='',integrationBusy=false,integrationNotice='';
+  function integrationFields(){
+    const target=$('integration-target');if(target)integrationTarget=target.value;
+    if($('integration-title'))integrationTitle=$('integration-title').value;
+    if($('integration-role'))integrationRole=$('integration-role').value;
+  }
   function renderBring() {
-    const box = $('bring');
-    if (!box) return;
-    if (!currentId) { box.innerHTML = ''; return; }
-    if (saved.accepted) {
-      box.innerHTML = '<p class="done-line">已带回「' + esc(saved.accepted.project || (origin && origin.project) || saved.accepted.slug || '') + '」：' +
-        '<a href="/' + encodeURIComponent(saved.accepted.slug || '') + '/#t=' + encodeURIComponent(saved.accepted.thread || '') + '">去学习页看这张卡片</a></p>';
-      return;
-    }
-    if (!origin || !origin.slug) {
-      box.innerHTML = '<p class="hint">这场探讨不是从学习页分叉出来的，没有可以带回去的地方。想让结论进学习树，从学习页选中一段开始探讨。</p>';
-      return;
-    }
-    if (saved.summary) {
-      box.innerHTML = '<p>摘要写好了。接收后，它会作为一张卡片挂回「' + esc(origin.project || origin.slug) + '」。</p>' +
-        '<div class="summary-prev">' + esc(saved.summary) + '</div>' +
-        '<div class="row"><button type="button" class="go" id="accept">接收</button><button type="button" class="btn" id="regen">重写</button></div>';
-      $('accept').addEventListener('click', acceptSummary);
-      $('regen').addEventListener('click', () => { saved.summary = ''; generateSummary(true); });
-      return;
-    }
-    box.innerHTML = '<button type="button" class="go" id="sum">生成摘要带回学习页</button><span class="status" id="sum-s"></span>';
-    $('sum').addEventListener('click', () => generateSummary(false));
+    const box=$('bring');if(!box)return;
+    if(!currentId){box.innerHTML='';return;}
+    const session=epoch,id=currentId;
+    const links=arr(saved.integrations).slice();if(saved.accepted&&!links.some(l=>l.qa===saved.accepted.qa))links.push({...saved.accepted,kind:'summary'});
+    box.innerHTML='<h3>收进学习项目</h3><p class="hint">把这场讨论保存为摘要，或创建一条可以继续提问的学习分支。来源讨论始终保留。</p>'+
+      links.map(l=>'<p class="done-line">已保存到「'+esc(l.project||l.slug)+'」 · '+(l.kind==='branch'?'学习分支':'摘要卡片')+'：<a href="/'+encodeURIComponent(l.slug)+'/#'+(l.thread?'t='+encodeURIComponent(l.thread)+'&':'')+'q='+encodeURIComponent(l.qa)+'">打开继续学习</a></p>').join('')+
+      '<label for="integration-target">目标学习项目</label><select id="integration-target"><option value="_new">新建学习项目</option></select>'+
+      '<label for="integration-title" id="integration-title-label">新项目名称<input id="integration-title" maxlength="80" placeholder="'+esc($('q').value.trim().slice(0,80))+'" value="'+esc(integrationTitle)+'"></label>'+
+      '<label for="integration-role">学习分支内容</label><select id="integration-role"><option value="">整场讨论</option>'+arr(window.__statements).filter(s=>!s.absent).map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select>'+
+      '<div class="row"><button type="button" class="go" id="save-discussion-branch" '+(integrationBusy||discussionRunning?'disabled':'')+'>创建可继续学习的分支</button></div>'+
+      (saved.summary?'<div class="summary-prev">'+esc(saved.summary)+'</div><div class="row"><button type="button" class="go" id="accept" '+(integrationBusy||discussionRunning?'disabled':'')+'>将摘要保存到项目</button><button type="button" class="btn" id="regen">重写摘要</button></div>':'<button type="button" class="go" id="sum" '+(discussionRunning?'disabled':'')+'>生成讨论摘要</button>')+
+      '<p class="status" id="sum-s"></p><p class="hint" id="integration-note" role="status">'+esc(integrationNotice)+'</p>';
+    const target=$('integration-target');if(integrationTarget!=='_new')target.add(new Option(origin?.project||integrationTarget,integrationTarget));target.value=integrationTarget;
+    const toggle=()=>{$('integration-title-label').hidden=target.value!=='_new';};toggle();
+    target.onchange=()=>{integrationFields();toggle();};$('integration-title').oninput=integrationFields;
+    $('integration-role').value=integrationRole;$('integration-role').onchange=integrationFields;
+    $('save-discussion-branch').onclick=()=>saveIntegration('branch');
+    if($('accept'))$('accept').onclick=acceptSummary;if($('regen'))$('regen').onclick=()=>{integrationFields();generateSummary(true);};if($('sum'))$('sum').onclick=()=>{integrationFields();generateSummary(false);};
+    fetch('/api/projects').then(r=>r.json()).then(j=>{
+      if(session!==epoch||id!==currentId||target!==$('integration-target'))return;
+      for(const t of arr(j.topics))if(![...target.options].some(o=>o.value===t.slug))target.add(new Option(t.title,t.slug));
+      for(const t of arr(j.topics)){const o=[...target.options].find(o=>o.value===t.slug);if(o)o.textContent=t.title;}
+    }).catch(()=>{});
+  }
+  async function saveIntegration(kind){
+    if(discussionRunning||integrationBusy||!currentId)return;
+    integrationFields();const requestId=currentId,requestEpoch=epoch;
+    const payload={id:requestId,kind,role:kind==='branch'?integrationRole:'',...(integrationTarget==='_new'?{newProject:true,title:integrationTitle||$('q').value.trim()}:{slug:integrationTarget})};
+    integrationBusy=true;integrationNotice='正在保存到学习项目…';renderBring();
+    try{
+      const r=await fetch('/api/discuss/integrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(!r.ok)throw Error(j.message||'没有保存成功');
+      if(requestEpoch!==epoch||requestId!==currentId)return;
+      saved.integrations=arr(saved.integrations).filter(l=>l.key!==j.key).concat(j);
+      integrationTarget=j.slug;integrationNotice=(j.reused?'这份内容已保存，已定位到原记录。':'已保存，可以打开学习页继续追问。')+(j.warnings?.length?' '+j.warnings.join('；'):'');
+    }catch(e){if(requestEpoch===epoch)integrationNotice=e.message||'没有保存成功';}
+    finally{if(requestEpoch===epoch&&requestId===currentId){integrationBusy=false;renderBring();}}
   }
   async function generateSummary(regenerate = false) {
     if (!currentId||discussionRunning) return;
@@ -541,26 +563,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
       if (btn) btn.disabled = false;
     }
   }
-  async function acceptSummary() {
-    if(discussionRunning)return;
-    const requestId=currentId,requestEpoch=epoch;
-    const btn = $('accept');
-    if (btn) btn.disabled = true;
-    try {
-      const r = await fetch('/api/artifacts/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: requestId }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.message || '没有带回');
-      if(requestEpoch!==epoch||requestId!==currentId)return;
-      saved.accepted = { slug: j.slug, qa: j.qa, thread: j.thread, project: origin && origin.project ? origin.project : '' };
-      renderBring();
-    } catch (e) {
-      if(requestEpoch!==epoch||requestId!==currentId)return;
-      if (btn) btn.disabled = false;
-      const note = document.createElement('p');
-      note.className = 'hint'; note.textContent = e.message || '没有带回。';
-      $('bring').appendChild(note);
-    }
-  }
+  async function acceptSummary(){return saveIntegration('summary');}
 
   // ---------- 跑一场 ----------
   if (saved.statements) {
@@ -601,13 +604,13 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
           if(o.status){phaseText=o.status;paint();}
           if(o.stages){Object.assign(previews,o.stages);phaseText='已保存 '+statements.length+'/3 个视角'+(o.phase==='map'?'，主持人整理中':'，其余视角独立生成中');renderStages(previews);paint();}
           if(o.statement){const i=statements.findIndex(s=>s.id===o.statement.id);if(i>=0)statements[i]=o.statement;else statements.push(o.statement);window.__statements=statements;saved.statements=statements;renderStages(previews);}
-          if(o.done){ended=true;showMap(o.map,o.note);$('status').textContent='讨论已完成 · 已保存';}
+          if(o.done){ended=true;discussionRunning=false;showMap(o.map,o.note);$('status').textContent='讨论已完成 · 已保存';}
           if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
         }
       }
       if(!ended)throw Error('页面连接已断开；后台任务仍可在任务面板查看。');
     }catch(e){if(session===epoch)$('status').textContent=e.message||'讨论未完成，进度已保存';}
-    finally{clearInterval(timer);if(session===epoch){discussionRunning=false;$('status').classList.remove('wait');$('stop').hidden=true;$('go').disabled=false;}}
+    finally{clearInterval(timer);if(session===epoch){discussionRunning=false;$('status').classList.remove('wait');$('stop').hidden=true;$('go').disabled=false;renderBring();}}
   }
   $('go').addEventListener('click',async()=>{
     if(discussionRunning)return;
@@ -616,7 +619,8 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     await window.FileUI?.ready;
     let selectedFiles;try{selectedFiles=window.FileUI?.selection()||[];}catch(e){$('status').textContent=e.message;return;}
     epoch++;currentId='';taskId='';discussionRunning=true;followups=[];followArm='';followContext='';followDraft='';
-    for(const key of ['id','statements','followups','summary','accepted','map','note','taskId'])delete saved[key];
+    for(const key of ['id','statements','followups','summary','accepted','integrations','map','note','taskId'])delete saved[key];
+    integrationTarget=origin?.slug||'_new';integrationTitle='';integrationRole='';integrationBusy=false;integrationNotice='';
     window.__statements=[];$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
     if(quickCtx){quickCtx.ctrl?.abort();quickCtx=null;}$('quick').hidden=true;
     watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,files:selectedFiles,material:$('material').value.trim(),origin:origin?.slug?origin:null})}),epoch);

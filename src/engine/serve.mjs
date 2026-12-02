@@ -17,6 +17,7 @@ import { MODES, rolePrompt, mapPrompt, summaryPrompt, parseObject as parseModelO
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
 import { complete, safeError } from '../core/provider.mjs';
+import {discussionLinks,discussionRevision,integrateDiscussion} from '../core/discussion-links.mjs';
 import {FileStore} from '../core/files.mjs';
 import {EXTENSIONS,MAX_UPLOAD} from '../core/file-parser.mjs';
 import {TaskStore} from '../core/tasks.mjs';
@@ -155,6 +156,7 @@ async function handle(req, res) {
       if (req.method === 'DELETE') return deleteMaterial(res, url.searchParams.get('slug'), url.searchParams.get('id'));
     }
     if (req.method === 'GET' && parts[1] === 'material') return getMaterial(res, url.searchParams.get('slug'), url.searchParams.get('id'));
+    if(req.method==='POST'&&parts[1]==='discuss'&&parts[2]==='integrate')return integrateRequest(req,res);
     if (req.method === 'POST' && parts[1] === 'discuss' && parts[2] === 'summary') return discussSummary(req, res);
     if (req.method === 'POST' && parts[1] === 'discuss') return discuss(req, res);
     if (req.method === 'POST' && parts[1] === 'artifacts' && parts[2] === 'accept') return acceptArtifact(req, res);
@@ -180,7 +182,7 @@ async function handle(req, res) {
       res.writeHead(302, { Location: '/' + slug + '/' + url.search });
       return res.end();
     }
-    return html(res, renderTopic(dir));
+    return html(res, renderTopic(dir,{discussions:discussionLinks(ROOT,slug)}));
   }
   // 课程项目：截图在项目的 media/ 里；视频是 topic.json 里 course.video 写的那一个文件
   if (req.method === 'GET' && parts[1] === 'media' && parts.length === 3) return sendMedia(req, res, dir, parts[2]);
@@ -190,6 +192,8 @@ async function handle(req, res) {
   const data = path.join(dir, 'data');
   const p = url.searchParams;
   switch (`${req.method} ${parts[2]}`) {
+    case 'GET discussions':
+      return json(res,200,{discussions:discussionLinks(ROOT,slug)});
     case 'GET rev':
       return json(res, 200, rev(dir));
     case 'GET topic':
@@ -486,7 +490,7 @@ function pageParent(qa, byId) {
     let sourceQa = qa.origin.sourceQa || '';
     let sourceThread = qa.origin.sourceThread || '';
     // 兼容旧分支：当时只存了讨论 ID，原问答信息在讨论 JSON 里。
-    if (!sourceQa && ID.test(qa.origin.discussionId || '')) {
+    if (qa.origin.sourceQa===undefined && !sourceQa && ID.test(qa.origin.discussionId || '')) {
       const d = readJson(path.join(ROOT, 'discussions', qa.origin.discussionId + '.json'));
       sourceQa = d?.origin?.qa || '';
       sourceThread = sourceThread || d?.origin?.thread || '';
@@ -752,37 +756,12 @@ async function discussSummary(req, res) {
   return t.status==='completed'?json(res,200,t.result):json(res,502,t.error);
 
 }
-async function acceptArtifact(req, res) {
-  const body = await readBody(req, res);
-  if (body === undefined) return;
-  const id = String(body?.id ?? '');
-  const f = ID.test(id) ? path.join(ROOT, 'discussions', id + '.json') : '';
-  const d = f ? readJson(f) : null;
-  if (!d) return json(res, 404, { error: 'not_found' });
-  if (!str(d.summary)) return json(res, 400, { error: 'summary' });
-  const slug = d.origin?.slug;
-  const dir = projectDir(slug);
-  if (!dir) return json(res, 400, { error: 'origin', message: '这场探讨不是从学习页分叉出来的，没有可以带回去的项目。' });
-  // 点过「接收」了：再点一次不重复写卡片
-  if (d.accepted?.qa && fs.existsSync(path.join(dir, 'data', 'qa', d.accepted.qa + '.json'))) {
-    return json(res, 200, { slug: d.accepted.slug || slug, qa: d.accepted.qa, thread: d.accepted.thread || '' });
-  }
-  // 带回到分叉时的那一页；那一页不在了就放回开头
-  let thread = d.origin.thread || '';
-  if (thread && !qasOf(dir).some((q) => (q.thread || '') === thread)) thread = '';
-  const qa = {
-    id: newId(), at: new Date().toISOString(),
-    q: '多视角探讨：' + short(d.question, 60),
-    ...(thread ? { thread } : {}),
-    kind: 'summary',
-    origin: { discussionId: id, quote: d.origin.quote || '', qa: d.origin.qa || '', role: d.origin.role || '' },
-    blocks: [{ t: 'text', md: d.summary }],
-  };
-  writeJson(path.join(dir, 'data', 'qa', qa.id + '.json'), qa);
-  d.accepted = { slug, qa: qa.id, thread, at: qa.at };
-  writeJson(f, d);
-  return json(res, 200, { slug, qa: qa.id, thread });
+async function integrateRequest(req,res,legacy=false){
+ const body=await readBody(req,res);if(body===undefined)return;
+ try{return json(res,200,integrateDiscussion(ROOT,{...body,...(legacy?{kind:'summary'}:{})},{learner:learner()}));}
+ catch(e){return json(res,e.status||400,{error:'integration',message:safeError(e)});}
 }
+async function acceptArtifact(req,res){return integrateRequest(req,res,true);}
 
 // ---------- 导出：讲义（Markdown 资源包 / 单文件 HTML）和整个项目 ----------
 const KINDS_CN = { draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
@@ -882,7 +861,7 @@ function zipProject(res, slug) {
   for (const name of discussionFiles) {
     if (!/^[A-Za-z0-9_-]{1,80}\.json$/.test(name)) continue;
     const d = readJson(path.join(ROOT, 'discussions', name));
-    if (d && (d.origin?.slug === base || refs.has(name.slice(0, -5)))) files.push({ name: base + '/discussions/' + name, data: Buffer.from(JSON.stringify(d, null, 2)) });
+    if (d && (d.origin?.slug === base || arr(d.integrations).some(x=>x.slug===base) || refs.has(name.slice(0, -5)))) files.push({ name: base + '/discussions/' + name, data: Buffer.from(JSON.stringify(d, null, 2)) });
   }
   files.push({ name: base + '/迁移说明.txt', data: Buffer.from('这是「一问生枝」的一个学习项目。\n解压后在另一台电脑的软件中使用“导入项目”，选择 ' + base + ' 文件夹。也可在“文件→打开数据目录”的 learning-data 内管理项目。\n模型密钥不在这里：那台电脑要自己填一次接口。\n', 'utf8') });
   return download(res, base + '.zip', zipFiles(files), 'application/zip');
@@ -994,7 +973,7 @@ function resolvedQAOrigin(qa, byId) {
   if (!qa?.origin || qa.kind === 'summary') return qa;
   const o = qa.origin;
   const d = ID.test(o.discussionId || '') ? readJson(path.join(ROOT, 'discussions', o.discussionId + '.json')) : null;
-  let sourceQa = o.sourceQa || o.qa || d?.origin?.qa || '';
+  let sourceQa = typeof o.sourceQa==='string'?o.sourceQa:o.qa || d?.origin?.qa || '';
   const sourceThread = o.sourceThread ?? o.thread ?? d?.origin?.thread ?? '';
   if (!sourceQa && byId) sourceQa = [...byId.values()].find(q => q.id !== qa.id && (q.thread || '') === sourceThread)?.id || '';
   return { ...qa, origin:{ ...o, sourceQa, sourceThread, figure:o.figure ?? d?.origin?.figure ?? null, step:o.step ?? d?.origin?.step ?? null } };
@@ -1086,7 +1065,7 @@ function sendVideo(req, res, dir) {
 function rev(dir) {
   const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
   const files = listFiles(dir);
-  const out = { page: codeRev(), topic: mtime(path.join(dir, 'topic.json')), files: files.length + ':' + (files[0]?.mtime ?? 0), docs: {} };
+  const out = { discussions:discussionRevision(ROOT,path.basename(dir)), page: codeRev(), topic: mtime(path.join(dir, 'topic.json')), files: files.length + ':' + (files[0]?.mtime ?? 0), docs: {} };
   for (const col of COLS) {
     let names = [];
     try { names = fs.readdirSync(path.join(dir, 'data', col)); } catch { continue; }

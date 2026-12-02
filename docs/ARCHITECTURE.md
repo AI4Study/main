@@ -75,3 +75,9 @@ main分支的根目录为Electron主框架：electron/、src/、tests/、package
 `FileStore` 保存原件与结构化来源；`file-worker.mjs` 在受限工作线程中调用 PDF.js、图片解码、Office XML 和旧 Office 适配器。解析与模型 OCR 复用持久任务服务。文件选择按资料库/主题保存在本机浏览器存储，发送时服务端根据来源范围和当前问题选段，附带文件/页码/幻灯片标签。文字与图片分别通过模型的文本和视觉输入发送，Chat 与 Responses 共用同一上下文。
 
 原件与解析属于项目 `source/`，不进入模型设置。独立资料库属于 `learning-data/_library/`，新建项目复制所选文件，不移动原件。解析不启动外部程序，也不执行文件宏或下载链接。详见 FILES-v1.md。
+
+## 1.0.1 讨论关系
+
+学习页按讨论 `origin.slug/qa` 派生重开入口，不改写原问答，也不要求先生成摘要。项目 revision 包含讨论关系签名，打开着的学习页会更新节点；旧讨论在读取时自动补出。
+
+`POST /api/discuss/integrate` 接收 `id`、`kind: summary|branch`、已有 `slug` 或 `newProject/title`，可选 `role`。保存后在讨论的 `integrations` 记录目标项目、问答及分支。确定性编号使重复提交幂等，新建项目无需模型调用。归属项目与原始来源分别保存，跨项目空来源不回退成原项目的问答。项目 ZIP 和导入器保留并修复关系。

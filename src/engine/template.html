@@ -611,6 +611,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   .top { gap: 8px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .fq:hover { transform: none; } }
+
+.qa-discussions{display:grid;gap:8px;margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:7px}.qa-discussions a{display:block;font-size:13px;line-height:1.7;overflow-wrap:anywhere}.qa-discussions small{display:block;color:var(--ink-3)}.discussion-map-node{display:block;text-decoration:none;line-height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:0 8px;box-sizing:border-box}
 </style>
 
 <div class="app" id="app">
@@ -661,6 +663,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <script src="/_vendor/katex/katex.min.js"></script>
 <script type="application/json" id="topic-data">__TOPIC_JSON__</script>
 <script type="application/json" id="spec-data">__SPEC_JSON__</script>
+<script type="application/json" id="discussion-links-data">__DISCUSSIONS_JSON__</script>
 <script>
 (() => {
   'use strict';
@@ -720,6 +723,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     sample: undefined, // undefined：连接中；null：用不了
     db: null,
     qas: [],
+    discussions: JSON.parse($('discussion-links-data').textContent),
     pending: null,
     page: '', // 现在打开的是哪一页：'' 是开头那一页，否则是某条备注
     draft: null, // 刚选中、还没问出去的备注 { t, anchor }
@@ -1335,6 +1339,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   // class 后面跟什么都认（layer、says……）：以前只认 layer，话画在图里的一步步的图一重画（比如点「接着问」）就跳回第一页
   const keySteps = (h, key) => h.replace(/<div class="st(?: [^"]*)?">/, (m) => m.slice(0, -1) + ' data-key="' + esc(key) + '">');
   const keyedBlockHTML = (b, key) => (b && b.t === 'view' && b.kind === 'steps' ? keySteps(blockHTML(b, key), key) : blockHTML(b, key));
+  const discussionState = status => ({running:'生成中',queued:'等待中',completed:'已完成',failed:'未完成',cancelled:'已停止',interrupted:'可继续'})[status]||'已保存';
+  function discussionNodes(qa) {
+    const links=arr(S.discussions).filter(d=>d.qa===qa.id);
+    return links.length?'<nav class="qa-discussions" aria-label="从这条问答分叉的讨论">'+links.map(d=>'<a href="/discuss/'+encodeURIComponent(d.id)+'/">◇ 分叉讨论：'+esc(d.question)+' <small>'+esc(discussionState(d.status))+' · 重开讨论</small></a>').join('')+'</nav>':'';
+  }
   function qaHTML(qa) {
     // 旧数据里「换个角度」加上的图，接在原回答后面
     const blocks = arr(qa.blocks).concat(...arr(qa.extra).map((ex) => arr(ex.blocks)));
@@ -1353,12 +1362,12 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     if (qa.kind === 'summary') {
       return '<article class="qa summary" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><p class="summary-src">从多视角探讨带回' +
         (qa.origin?.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(qa.origin.discussionId) + '/">看原来的探讨</a>' : '') + '</p>' +
-        '<div class="a">' + inner + '</div></article>';
+        '<div class="a">' + inner + '</div>'+discussionNodes(qa)+'</article>';
     }
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + (qa.sources?.length?'<p class="file-source-note">本次资料：'+qa.sources.map(s=>esc(s.name)+' · '+esc(arr(s.units).map(u=>u.label).join('、'))+(arr(s.images).length?' · '+arr(s.images).length+' 张原图':'')+(s.truncated?'（部分未带上）':'')).join('；')+'</p>':'') + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div></article>';
+      '<div class="a">' + inner + (qa.sources?.length?'<p class="file-source-note">本次资料：'+qa.sources.map(s=>esc(s.name)+' · '+esc(arr(s.units).map(u=>u.label).join('、'))+(arr(s.images).length?' · '+arr(s.images).length+' 张原图':'')+(s.truncated?'（部分未带上）':'')).join('；')+'</p>':'') + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div>'+discussionNodes(qa)+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -1847,6 +1856,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
           .concat(arr(q.marks).map((m, j) => ({ at: m.start, mark: m, i: j, w: 'a' }))
             .concat(notesOn(q.id).filter((n) => pageQAs(n.t).length).map((n) => ({ at: n.anchor.start, t: n.t })))
             .concat(originChildrenOn(q.id).filter((n) => pageQAs(n.t).length).map((n) => ({ at: Number.MAX_SAFE_INTEGER, t: n.t })))
+            .concat(arr(S.discussions).filter(d=>d.qa===q.id).map(d=>({at:Number.MAX_SAFE_INTEGER,discussion:d})))
             .sort((p1, p2) => p1.at - p2.at));
         if (!kids.length) return;
         const mid = top + HH + i * RH + RH / 2;
@@ -1854,10 +1864,13 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
         const tx = x + BW + GX / 2;
         const ys = [];
         for (const k of kids) {
-          const off = k.mark ? MH / 2 : HH / 2;
+          const off = k.mark||k.discussion ? MH / 2 : HH / 2;
           const kt = Math.max(cursor, mid - off);
           let bottom;
-          if (k.mark) {
+          if(k.discussion){
+            html+='<a class="mn mmark discussion-map-node" href="/discuss/'+encodeURIComponent(k.discussion.id)+'/" title="'+esc(k.discussion.question)+'" style="left:'+kx+'px;top:'+kt+'px;width:'+MW+'px;height:'+MH+'px">◇ 讨论：'+esc(short(k.discussion.question,24))+'</a>';
+            width=Math.max(width,kx+MW);bottom=kt+MH;
+          }else if (k.mark) {
             html += '<button type="button" class="mn mmark" data-go="' + esc(t) + '" data-qa="' + esc(q.id) + '" data-mark="' + k.i + '" data-in="' + k.w + '" title="' + esc(k.mark.text) + '" style="left:' + kx + 'px;top:' + kt + 'px;width:' + MW + 'px;height:' + MH + 'px"><span>' + esc(short(k.mark.text, 40)) + '</span></button>';
             width = Math.max(width, kx + MW);
             bottom = kt + MH;
@@ -2579,6 +2592,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     let revs = first.docs;
     let page = first.page;
     let topicRev = first.topic;
+    let discussRev = first.discussions;
     const subs = new Set();
     const sigOf = (s) => Object.keys(revs).filter((k) => k.startsWith(s.key + '/')).sort().map((k) => k + ':' + revs[k]).join(',');
     async function fire(s) {
@@ -2597,6 +2611,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
         const r = await call('api/rev');
         revs = r.docs || {};
         if (r.page !== page) { page = r.page; pageChanged(); }
+        if(r.discussions!==discussRev){discussRev=r.discussions;const d=await call('api/discussions');S.discussions=arr(d.discussions);renderStream();}
         if (r.topic !== topicRev) { topicRev = r.topic; topicChanged(); }
         for (const s of subs) if (sigOf(s) !== s.sig) fire(s);
       } catch { /* 服务暂时连不上，下一轮再试 */ } finally { polling = false; }

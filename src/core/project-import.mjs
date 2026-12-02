@@ -38,8 +38,9 @@ export async function importProject(source, root) {
       const id='d'+randomBytes(12).toString('hex');mapping.set(name.slice(0,-5),id);
       item.id=id;
       for(const src of Array.isArray(item.sources)?item.sources:[])if(src.scope===previousSlug)src.scope=slug;
-      if(item.origin)item.origin.slug=slug;
-      if(item.accepted)item.accepted.slug=slug;
+      if(item.origin?.slug===previousSlug)item.origin.slug=slug;
+      if(item.accepted?.slug===previousSlug)item.accepted.slug=slug;
+      item.integrations=(Array.isArray(item.integrations)?item.integrations:[]).filter(x=>x.slug===previousSlug).map(x=>({...x,slug,key:[slug,x.kind,x.role||'',x.kind==='summary'?x.thread||'':''].join('|')}));
       discussions.push({id,item});
     }
     const qaDir=path.join(dest,'data','qa');
