@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
+// v0.2.8 had no way to distinguish its 180s default from an explicit value.
+// Migrate that legacy value once; subsequent explicit 180s choices are retained.
+const timeoutFor = s => !s.timeoutPolicy && (!s.timeoutSeconds || s.timeoutSeconds === 180) ? 600 : s.timeoutSeconds || 600;
 export class ProviderVault {
   constructor(root, vault) {
     this.root = root; this.vault = vault; this.file = path.join(root, 'provider.json');
@@ -19,15 +22,15 @@ export class ProviderVault {
     fs.renameSync(temp, this.file);
   }
   revision(s = this.raw()) {
-    return createHash('sha256').update(JSON.stringify([s.baseUrl,s.model,s.protocol || 'chat',s.reasoningEffort || '',s.timeoutSeconds || 180,s.encryptedKey || ''])).digest('hex');
+    return createHash('sha256').update(JSON.stringify([s.baseUrl,s.model,s.protocol || 'chat',s.reasoningEffort || '',timeoutFor(s),s.encryptedKey || ''])).digest('hex');
   }
   config() {
     const s = this.raw();
-    return { baseUrl:s.baseUrl, model:s.model, protocol:s.protocol || 'chat', reasoningEffort:s.reasoningEffort || '', timeoutSeconds:s.timeoutSeconds || 180, apiKey:s.encryptedKey ? this.vault.decrypt(s.encryptedKey) : '' };
+    return { baseUrl:s.baseUrl, model:s.model, protocol:s.protocol || 'chat', reasoningEffort:s.reasoningEffort || '', timeoutSeconds:timeoutFor(s), apiKey:s.encryptedKey ? this.vault.decrypt(s.encryptedKey) : '' };
   }
   public() {
     const s = this.raw();
-    return { baseUrl:s.baseUrl, model:s.model, protocol:s.protocol || 'chat', reasoningEffort:s.reasoningEffort || '', timeoutSeconds:s.timeoutSeconds || 180, keySet:!!s.encryptedKey, keyStorage:this.vault.description, connection:s.connection || { status:'untested' } };
+    return { baseUrl:s.baseUrl, model:s.model, protocol:s.protocol || 'chat', reasoningEffort:s.reasoningEffort || '', timeoutSeconds:timeoutFor(s), keySet:!!s.encryptedKey, keyStorage:this.vault.description, connection:s.connection || { status:'untested' } };
   }
   save(input) {
     const s = this.raw(), previous = this.revision(s);
@@ -42,8 +45,9 @@ export class ProviderVault {
     if (!['chat','responses'].includes(s.protocol)) throw new Error('不支持的协议');
     s.reasoningEffort = input.reasoningEffort ?? s.reasoningEffort ?? '';
     if (!['','low','medium','high','max'].includes(s.reasoningEffort)) throw new Error('不支持的推理档位');
-    s.timeoutSeconds = Number(input.timeoutSeconds ?? s.timeoutSeconds ?? 180);
+    s.timeoutSeconds = Number(input.timeoutSeconds ?? timeoutFor(s));
     if (!Number.isInteger(s.timeoutSeconds) || s.timeoutSeconds < 30 || s.timeoutSeconds > 900) throw new Error('超时时间需为30到900秒的整数');
+    s.timeoutPolicy = 2;
     if (input.clearKey) delete s.encryptedKey;
     if (input.apiKey !== undefined && typeof input.apiKey !== 'string') throw new Error('API Key 格式无效');
     if (input.apiKey?.trim()) s.encryptedKey = this.vault.encrypt(input.apiKey.trim());

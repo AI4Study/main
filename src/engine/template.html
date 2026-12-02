@@ -1254,7 +1254,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     question = String(question || '').trim();
     if (!question || !ready()) return;
     const draft = S.draft && S.draft.t === t ? S.draft : null;
-    const p = { q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), ctl: new AbortController() };
+    const p = { id: newId(), at: now(), q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), ctl: new AbortController() };
+    if(opt.recover){Object.assign(p,opt.recover.meta.qa,{t:opt.recover.meta.qa.thread||'',taskId:opt.recover.id,started:opt.recover.startedAt||Date.now()});S.qas=S.qas.filter(q=>q.id!==p.id);}
     S.pending = p;
     if (p.card) { delete S.inputs[t]; S.active = t; } else { $('ask-input').value = ''; autosize(); }
     renderStream(!p.card && !p.near);
@@ -1264,7 +1265,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const tick = setInterval(renderPendingStatus, 1000);
     try {
       const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near) }], {
-        signal: p.ctl.signal,
+        signal: p.ctl.signal, taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
+        onTask:id=>{p.taskId=id;},
         onText: ({ text }) => {
           p.text = text;
           p.status = ''; // 查完资料开始写了
@@ -1281,7 +1283,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
       const blocks = toBlocks(parseObjects((e && e.text) || p.text), '');
-      if (blocks.length && code !== 'cancelled') await settle(p, blocks, true);
+      if (blocks.length) await settle(p, blocks, true);
       else {
         S.pending = null;
         if (p.card) S.inputs[t] = question;
@@ -1299,11 +1301,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   async function settle(p, blocks, interrupted) {
     S.pending = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { id: newId(), at: now(), q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { id: p.id, at: p.at, taskId:p.taskId, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
     for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
-    S.qas.push(qa);
+    S.qas = S.qas.filter(q=>q.id!==qa.id).concat(qa);
     if (S.draft && S.draft.t === p.t) S.draft = null;
     renderStream();
     await saveQA(qa);
@@ -2546,7 +2548,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
           const qa = hashParam('q'), fig = hashParam('i'), step = Number(hashParam('step'));
           if (qa && /^\d+$/.test(fig) && Number.isInteger(step) && step >= 1 && step <= 16) S.stepAt[qa + ':' + fig] = step - 1;
           show({ qa: qa || undefined, fig: fig || undefined });
-          askFromHome();
+          recoverLearning().then(found=>{if(!found)askFromHome();});
         } else renderStream();
       });
       loadMaterials();
@@ -2611,11 +2613,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     async function sample(turns, opts) {
       opts = opts || {};
       const aborted = () => !!(opts.signal && opts.signal.aborted);
+      let taskId=opts.taskId||'';
+      const cancel=()=>{if(taskId)fetch('/api/tasks/'+taskId+'/cancel',body('POST',{})).catch(()=>{});};
+      opts.signal?.addEventListener('abort',cancel,{once:true});
       let text = '';
       let end = null;
       let r;
       try {
-        r = await fetch('api/ask', Object.assign(body('POST', { turns }), { signal: opts.signal }));
+        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { turns,qa:opts.qa }), { signal: opts.signal }));
       } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
       if (!r.ok || !r.body) throw fail('upstream_error', { text });
       const reader = r.body.getReader();
@@ -2632,6 +2637,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
             buf = buf.slice(i + 1);
             let m;
             try { m = JSON.parse(line); } catch { continue; }
+            if(m.taskId){taskId=m.taskId;opts.onTask?.(taskId);if(aborted())cancel();continue;}
             if (typeof m.delta === 'string') {
               text += m.delta;
               if (opts.onText) opts.onText({ text, delta: m.delta });
@@ -2644,12 +2650,21 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       } catch { throw fail(aborted() ? 'cancelled' : 'upstream_error', { text }); }
       if (!end) throw fail('upstream_error', { text });
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
+      opts.signal?.removeEventListener('abort',cancel);
       return { text: end.text || text };
     }
     return { db, sample, files };
   }
   // 页面代码改过了：手上没事就直接刷新，有没发出去的字就先提醒
   // 首页上写的那句话带在地址里（?ask=）：项目还是空的，就直接问它
+  async function recoverLearning() {
+    try {
+      const r=await fetch('/api/tasks?slug='+encodeURIComponent(TOPIC.slug));const j=await r.json();
+      const t=arr(j.tasks).find(t=>t.kind==='ask'&&t.status==='running'&&(t.meta.qa.thread||'')===S.page);
+      if(!t)return false;
+      ask(t.meta.qa.q,{t:S.page,recover:t});return true;
+    }catch{return false;}
+  }
   function askFromHome() {
     const q = new URLSearchParams(location.search).get('ask');
     if (!q) return;

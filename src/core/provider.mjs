@@ -16,13 +16,13 @@ export async function complete(config,{system,user,signal,onDelta=()=>{},onStatu
     else body.reasoning_effort=config.reasoningEffort;
   }
   // Only the official K3.1 Chat endpoint has a documented low-effort fast path.
-  if(fast&&protocol==='chat'&&['api.moonshot.cn','api.moonshot.ai'].includes(new URL(config.baseUrl).hostname)&&/^kimi-k3\.1-pro(?:-highspeed)?$/.test(config.model))body.reasoning_effort='low';
-  const timeoutSeconds=Number.isInteger(config.timeoutSeconds)&&config.timeoutSeconds>=30&&config.timeoutSeconds<=900?config.timeoutSeconds:180;
+  if((fast||!config.reasoningEffort)&&protocol==='chat'&&['api.moonshot.cn','api.moonshot.ai'].includes(new URL(config.baseUrl).hostname)&&/^kimi-k3\.1-pro(?:-highspeed)?$/.test(config.model))body.reasoning_effort='low';
+  const timeoutSeconds=Number.isInteger(config.timeoutSeconds)&&config.timeoutSeconds>=30&&config.timeoutSeconds<=900?config.timeoutSeconds:600;
   const timeoutSignal=AbortSignal.timeout(timeoutSeconds*1000);
   try{
     onStatus('正在连接模型服务');
     const res=await fetcher(endpoint(config.baseUrl,protocol),{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${config.apiKey}`},body:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeoutSignal]):timeoutSignal,redirect:'error'});
-    if(!res.ok){const label={400:'请求参数不被接口接受，请检查协议、模型名和推理档位',401:'密钥无效或已过期',403:'接口拒绝访问',404:'接口路径或模型不存在',429:'请求过多或额度不足'}[res.status]||'服务端请求失败';throw new Error(`${label}（HTTP ${res.status}）`);}
+    if(!res.ok){const label={400:'请求参数不被接口接受，请检查协议、模型名和推理档位',401:'密钥无效或已过期',403:'接口拒绝访问',404:'接口路径或模型不存在',429:'请求过多或额度不足'}[res.status]||'服务端请求失败';throw Object.assign(new Error(`${label}（HTTP ${res.status}）`),{httpStatus:res.status,retryable:res.status===429||res.status>=500});}
     onStatus('服务已响应，等待正文');
     let text='';let ended=false;
     let thinking=false,writing=false;
@@ -40,5 +40,5 @@ export async function complete(config,{system,user,signal,onDelta=()=>{},onStatu
     if(!text.trim())throw new Error('模型未返回可用文本');
     if((res.headers.get('content-type')||'').includes('text/event-stream')&&!ended)throw new Error('连接提前断开，请重试；已有内容已保留');
     return text;
-  }catch(e){if(signal?.aborted)throw new Error('已停止生成');if(timeoutSignal.aborted||e.name==='TimeoutError')throw new Error(`模型响应超过 ${timeoutSeconds} 秒，请检查网络，或在高级设置中延长超时时间`);throw new Error(safeError(e,config.apiKey));}
+  }catch(e){if(signal?.aborted)throw new Error('已停止生成');if(timeoutSignal.aborted||e.name==='TimeoutError')throw new Error(`模型响应超过 ${timeoutSeconds} 秒，请检查网络，或在高级设置中延长超时时间`);throw Object.assign(new Error(safeError(e,config.apiKey)),{httpStatus:e.httpStatus,retryable:e.retryable});}
 }

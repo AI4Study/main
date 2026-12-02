@@ -80,6 +80,6 @@ test('locked system credentials return an actionable streaming error instead of 
   const engine=await startLearningEngine({root,port:0,provider:{config:()=>{throw Error('private keychain error');}}});
   t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
   const res=await fetch(engine.origin+'/api/quicklearn',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'测试',stream:true})});
-  const text=await res.text();const result=JSON.parse(text.trim());
+  const text=await res.text();const result=text.trim().split('\n').map(JSON.parse).find(r=>r.error);
   assert.equal(result.error,'credentials_unavailable');assert.match(result.message,/重新连接/);assert.ok(!text.includes('private keychain error'));
 });

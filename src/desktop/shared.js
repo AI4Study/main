@@ -42,8 +42,8 @@ window.VibeUI = {
         <div class="field"><label for="key">API Key ${cfg.keySet ? '· 已保存' : ''}</label><input id="key" type="password" autocomplete="off" placeholder="${cfg.keySet ? '留空保留当前密钥' : '输入密钥'}"></div>
         <details class="field"><summary>高级设置</summary>
           <div class="field"><label for="protocol">协议</label><select id="protocol"><option value="chat">OpenAI 兼容 · Chat Completions</option><option value="responses">OpenAI Responses</option></select></div>
-          <div class="field"><label for="reasoning">推理档位</label><select id="reasoning"><option value="">服务商默认</option><option value="low">低（low，更快）</option><option value="medium">中（medium）</option><option value="high">高（high）</option><option value="max">最高（max，更深入）</option></select></div>
-          <div class="field"><label for="timeout">超时时间（秒，30–900）</label><input id="timeout" type="number" min="30" max="900" step="1" required value="${esc(cfg.timeoutSeconds || 180)}"></div>
+          <div class="field"><label for="reasoning">推理档位</label><select id="reasoning"><option value="">自动（Kimi 更快，其余默认）</option><option value="low">低（low，更快）</option><option value="medium">中（medium）</option><option value="high">高（high）</option><option value="max">最高（max，更深入）</option></select></div>
+          <div class="field"><label for="timeout">超时时间（秒，30–900）</label><input id="timeout" type="number" min="30" max="900" step="1" required value="${esc(cfg.timeoutSeconds || 600)}"></div>
         </details>
         <p>${esc(cfg.keyStorage || '开发预览中密钥只保存在进程内存；请勿填写生产密钥用于自动测试。')}</p>
         <div class="toolbar"><button type="button" id="provider-test" class="primary">连接模型</button><button type="submit" id="provider-save">仅保存</button><button type="button" id="provider-clear" class="small danger" ${cfg.keySet ? '' : 'hidden'}>移除密钥</button></div>
@@ -72,3 +72,5 @@ window.VibeUI = {
     if (!overlay.hidden) document.getElementById('base').focus({preventScroll:true});
   }
 };
+
+{ const script=document.createElement('script');script.src='/tasks.js';document.head.append(script); }

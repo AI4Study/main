@@ -205,6 +205,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   let mode = saved.mode || new URLSearchParams(location.search).get('mode') || 'cross';
   if (!['cross','levels','branches'].includes(mode)) mode = 'cross';
   let currentId = saved.id || '';
+  let epoch=0,discussionRunning=false,taskId=saved.taskId||'';
   let followups = arr(saved.followups);
   let followArm = '';
   let followContext = '';
@@ -290,7 +291,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   $('map').addEventListener('click', (e) => {
     const follow = e.target.closest('[data-map-follow]');
     if (follow) {
-      if (!currentId) { $('status').textContent = '等这场探讨写完再追问。'; return; }
+      if (!currentId||discussionRunning) { $('status').textContent = '等这场探讨写完再追问。'; return; }
       followArm = follow.dataset.mapFollow;
       followContext = follow.closest('li')?.dataset.point || '';
       followDraft = '请结合这条地图条目继续说明。';
@@ -441,8 +442,9 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   });
   // 追问某一个视角：还在那张卡片里问，回答附在下面
   async function askFollow(role, question) {
-    if (!currentId) { $('status').textContent = '等这场探讨写完再追问。'; return; }
+    if (!currentId||discussionRunning) { $('status').textContent = '等这场探讨写完再追问。'; return; }
     const context = followContext;
+    const requestId=currentId,requestEpoch=epoch;
     followArm = '';
     followContext = '';
     followDraft = '';
@@ -453,7 +455,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
       const r = await fetch('/api/followup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: currentId, role, question, ...(context ? { context } : {}) }),
+        body: JSON.stringify({ id: requestId, role, question, ...(context ? { context } : {}) }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.message || '没答上来');
@@ -461,6 +463,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     } catch (e) {
       item.text = '没答上来：' + (e.message || '再试一次');
     }
+    if(epoch!==requestEpoch||currentId!==requestId)return;
     delete item.pending;
     if (saved.statements) saved.followups = followups;
     showStatements(window.__statements);
@@ -468,7 +471,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   document.addEventListener('click', (e) => {
     const f = e.target.closest('[data-follow]');
     if (f) {
-      if (!currentId) { $('status').textContent = '等这场探讨写完再追问。'; return; }
+      if (!currentId||discussionRunning) { $('status').textContent = '等这场探讨写完再追问。'; return; }
       followArm = f.dataset.follow;
       followContext = '';
       followDraft = '';
@@ -517,33 +520,40 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     $('sum').addEventListener('click', () => generateSummary(false));
   }
   async function generateSummary(regenerate = false) {
-    if (!currentId) return;
+    if (!currentId||discussionRunning) return;
+    const requestId=currentId,requestEpoch=epoch;
     const btn = $('sum') || $('regen');
     if (btn) btn.disabled = true;
     const st = $('sum-s') || (() => { const s = document.createElement('span'); s.id = 'sum-s'; s.className = 'status wait'; s.textContent = '正在写摘要'; $('map').appendChild(s); return s; })();
     st.classList.add('wait'); st.textContent = waitLine('summary');
     try {
-      const r = await fetch('/api/discuss/summary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: currentId, regenerate }) });
+      const r = await fetch('/api/discuss/summary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: requestId, regenerate }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.message || '没有拿到摘要');
+      if(requestEpoch!==epoch||requestId!==currentId)return;
       saved.summary = j.text;
       renderBring();
     } catch (e) {
+      if(requestEpoch!==epoch||requestId!==currentId)return;
       st.classList.remove('wait');
       st.textContent = e.message || '没有拿到摘要。';
       if (btn) btn.disabled = false;
     }
   }
   async function acceptSummary() {
+    if(discussionRunning)return;
+    const requestId=currentId,requestEpoch=epoch;
     const btn = $('accept');
     if (btn) btn.disabled = true;
     try {
-      const r = await fetch('/api/artifacts/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: currentId }) });
+      const r = await fetch('/api/artifacts/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: requestId }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.message || '没有带回');
+      if(requestEpoch!==epoch||requestId!==currentId)return;
       saved.accepted = { slug: j.slug, qa: j.qa, thread: j.thread, project: origin && origin.project ? origin.project : '' };
       renderBring();
     } catch (e) {
+      if(requestEpoch!==epoch||requestId!==currentId)return;
       if (btn) btn.disabled = false;
       const note = document.createElement('p');
       note.className = 'hint'; note.textContent = e.message || '没有带回。';
@@ -560,75 +570,58 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   } else {
     window.__statements = [];
   }
-  $('go').addEventListener('click', async () => {
-    const question = $('q').value.trim();
-    if (!question) { $('status').textContent = '先写下问题。'; return; }
-    if (!(await window.appHasKey?.())) {
-      $('status').textContent = '还没填写模型接口。点左边「设置」填好后再探讨。';
-      window.appOpenSettings?.();
-      return;
-    }
-    const ctl = new AbortController();
-    $('stop').onclick = () => { ctl.abort(); };
-    $('stop').hidden = false;
-    $('go').disabled = true;
-    $('status').classList.add('wait');
-    let phaseText='正在等待模型响应';const started=Date.now();
-    const paint = () => { if ($('status').classList.contains('wait')) $('status').textContent = phaseText+' · 已等待 '+Math.floor((Date.now()-started)/1000)+' 秒'; };
-    paint();
-    const timer = setInterval(paint, 1000);
-    $('grid').innerHTML = '';
-    $('map').hidden = true;
-    const statements = [];
-    const stopWait = () => { clearInterval(timer); $('status').classList.remove('wait'); };
-    try {
-      const r = await fetch('/api/discuss', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, mode, material: $('material').value.trim(), origin: origin && origin.slug ? origin : null }),
-        signal: ctl.signal,
-      });
-      if (!r.ok || !r.body) {
-        const j = await r.json().catch(() => ({}));
-        throw new Error(j.message || '没有开始');
+  async function watchDiscussion(response,session,startedAt=Date.now()) {
+    discussionRunning=true;$('go').disabled=true;$('stop').hidden=false;$('status').classList.add('wait');
+    let phaseText='正在连接模型服务',started=startedAt,ended=false;
+    const paint=()=>{$('status').textContent=phaseText+' · 已用 '+Math.floor((Date.now()-started)/1000)+' 秒';};
+    paint();const timer=setInterval(paint,1000);
+    $('stop').onclick=async()=>{if(taskId)await fetch('/api/tasks/'+taskId+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});};
+    const statements=arr(saved.statements).slice();
+    const previews={};
+    function renderStages(stages){
+      showStatements(statements);
+      for(const [id,st] of Object.entries(stages))if(!statements.some(s=>s.id===id)){
+        const article=document.createElement('article');article.className='card';article.dataset.pendingRole=id;
+        article.innerHTML='<h2>'+esc(st.name||id)+'</h2><p>'+esc(st.preview||'')+'</p><p class="wait">'+esc(st.status||'等待模型响应')+'</p>';
+        $('grid').append(article);
       }
-      const reader = r.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buf += dec.decode(chunk.value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop();
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const o = JSON.parse(line);
-          if(o.phase){phaseText=o.phase==='role'?(o.name+'正在独立陈述'):'主持人正在整理共识与分歧';paint();}
+    }
+    try {
+      const r=await response;if(!r.ok||!r.body){const j=await r.json().catch(()=>({}));throw Error(j.message||'无法读取后台任务');}
+      const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
+      while(true){
+        const chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{stream:true});
+        let at;while((at=buf.indexOf('\n'))>=0){
+          const line=buf.slice(0,at);buf=buf.slice(at+1);if(!line.trim())continue;const o=JSON.parse(line);
+          if(session!==epoch){await reader.cancel();return;}
+          if(o.taskId)taskId=o.taskId;
+          if(o.id){currentId=o.id;saved.id=o.id;history.replaceState(null,'','/discuss/'+encodeURIComponent(o.id)+'/');}
           if(o.status){phaseText=o.status;paint();}
-          if (o.statement) {
-            statements.push(o.statement);
-            window.__statements = statements;
-            showStatements(statements);
-          } else if (o.done) {
-            if (o.id) {
-              currentId = o.id;
-              history.replaceState(null, '', '/discuss/' + encodeURIComponent(o.id) + '/');
-            }
-            showMap(o.map, o.note);
-            stopWait();
-            $('status').textContent = '写完了';
-          } else if (o.error) throw new Error(o.message || '探讨中断');
+          if(o.stages){Object.assign(previews,o.stages);phaseText='已保存 '+statements.length+'/3 个视角'+(o.phase==='map'?'，主持人整理中':'，其余视角独立生成中');renderStages(previews);paint();}
+          if(o.statement){const i=statements.findIndex(s=>s.id===o.statement.id);if(i>=0)statements[i]=o.statement;else statements.push(o.statement);window.__statements=statements;saved.statements=statements;renderStages(previews);}
+          if(o.done){ended=true;showMap(o.map,o.note);$('status').textContent='讨论已完成 · 已保存';}
+          if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
         }
       }
-    } catch (e) {
-      stopWait();
-      $('status').textContent = e.name === 'AbortError' ? '已停止。' : (e.message || '没有完成');
-    }
-    stopWait();
-    $('stop').hidden = true;
-    $('go').disabled = false;
+      if(!ended)throw Error('页面连接已断开；后台任务仍可在任务面板查看。');
+    }catch(e){if(session===epoch)$('status').textContent=e.message||'讨论未完成，进度已保存';}
+    finally{clearInterval(timer);if(session===epoch){discussionRunning=false;$('status').classList.remove('wait');$('stop').hidden=true;$('go').disabled=false;}}
+  }
+  $('go').addEventListener('click',async()=>{
+    if(discussionRunning)return;
+    const question=$('q').value.trim();if(!question){$('status').textContent='先写下问题。';return;}
+    if(!(await window.appHasKey?.())){window.appOpenSettings?.();return;}
+    epoch++;currentId='';taskId='';discussionRunning=true;followups=[];followArm='';followContext='';followDraft='';
+    for(const key of ['id','statements','followups','summary','accepted','map','note','taskId'])delete saved[key];
+    window.__statements=[];$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
+    if(quickCtx){quickCtx.ctrl?.abort();quickCtx=null;}$('quick').hidden=true;
+    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,material:$('material').value.trim(),origin:origin?.slug?origin:null})}),epoch);
   });
+  if(taskId)fetch('/api/tasks/'+taskId).then(r=>r.json()).then(t=>{
+    if(epoch!==0||taskId!==t.id)return;
+    if(t.status==='running')watchDiscussion(fetch('/api/tasks/'+t.id+'/stream'),epoch,t.startedAt);
+    else if(t.status!=='completed')$('status').textContent=t.error?.message||'讨论尚未完成，可在后台任务中继续。';
+  }).catch(()=>{});
   if (P.get('start') === '1' && !saved.question && $('q').value.trim()) setTimeout(() => $('go').click(), 100);
 })();
 </script>

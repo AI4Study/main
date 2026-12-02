@@ -69,8 +69,8 @@ window.waitLine = function (slot) {
       <label>API Key<input id="app-key" type="password" placeholder="留空表示不改已保存的密钥" autocomplete="off"></label>
       <details class="advanced"><summary>高级设置</summary>
         <label>协议<select id="app-protocol"><option value="chat">Chat Completions</option><option value="responses">Responses</option></select></label>
-        <label>推理档位<select id="app-reasoning"><option value="">服务商默认</option><option value="low">低（low，更快）</option><option value="medium">中（medium）</option><option value="high">高（high）</option><option value="max">最高（max，更深入）</option></select></label>
-        <label>超时（秒）<input id="app-timeout" type="number" min="30" max="900" step="1" value="180"></label>
+        <label>推理档位<select id="app-reasoning"><option value="">自动（Kimi 更快，其余默认）</option><option value="low">低（low，更快）</option><option value="medium">中（medium）</option><option value="high">高（high）</option><option value="max">最高（max，更深入）</option></select></label>
+        <label>超时（秒）<input id="app-timeout" type="number" min="30" max="900" step="1" value="600"></label>
       </details>
       <button type="button" class="save" id="app-test">连接模型</button>
       <button type="submit" class="save test" id="app-save">仅保存</button>
@@ -115,3 +115,5 @@ window.waitLine = function (slot) {
   script.onerror = () => { note.textContent = '模型设置组件未加载，请重新打开软件。'; };
   document.head.append(script);
 })();
+
+{ const script=document.createElement('script');script.src='/tasks.js';document.head.append(script); }

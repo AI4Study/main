@@ -32,7 +32,7 @@ export const MODES = {
 
 const ROLE_SHAPE = `只输出一个 JSON 对象，不要markdown。字段：
 {"claim":"一句主张","premises":["前提"],"evidence":["依据，分清是题目材料还是你的既有知识"],"scope":"这话在什么范围内成立","uncertainty":"你还不确定什么"}
-主张必须能被题目里的事实约束。依据如果不是题目材料，写成「未独立核验：…」。你是 AI 模拟视角，不是该领域的独立专家。`;
+先写 claim 字段，让学习者尽早看到一句可读主张。每个数组最多两条，整份发言控制在 350 字以内。主张必须能被题目里的事实约束。依据如果不是题目材料，写成「未独立核验：…」。你是 AI 模拟视角，不是该领域的独立专家。`;
 
 export function rolePrompt(mode, role, frozen) {
   return `你只扮演「${role.name}」。这是 AI 模拟视角。
