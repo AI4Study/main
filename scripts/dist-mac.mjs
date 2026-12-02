@@ -19,9 +19,11 @@ async function run(command,args){
 const args=process.argv.slice(2);
 const arch=args.includes('--arm64')?'arm64':args.includes('--x64')?'x64':process.arch;
 if(!['arm64','x64'].includes(arch))throw new Error('Supported Mac architectures: arm64, x64');
-await run(process.execPath,[require.resolve('electron-builder/out/cli/cli.js'),'--dir','--mac','--publish','never',...args]);
+const buildRoot=await fs.mkdtemp(path.join(os.tmpdir(),'cognitive-mac-build-'));
+await run(process.execPath,[require.resolve('electron-builder/out/cli/cli.js'),'--dir','--mac','--publish','never',...args,'-c.directories.output='+buildRoot]);
 const output=path.resolve(root,pkg.build.directories.output);
-const app=path.join(output,arch==='arm64'?'mac-arm64':'mac',pkg.build.productName+'.app');
+await fs.mkdir(output,{recursive:true});
+const app=path.join(buildRoot,arch==='arm64'?'mac-arm64':'mac',pkg.build.productName+'.app');
 await run('/usr/bin/codesign',['--verify','--deep','--strict',app]);
 const stem=`Cognitive-Learning-${pkg.version}-mac-${arch}`;
 const staging=await fs.mkdtemp(path.join(os.tmpdir(),'cognitive-dmg-'));
@@ -33,4 +35,5 @@ try{
   await fs.rm(staging,{recursive:true,force:true});
 }
 await run('/usr/bin/ditto',['-c','-k','--sequesterRsrc','--keepParent',app,path.join(output,stem+'.zip')]);
+await fs.rm(buildRoot,{recursive:true,force:true});
 console.log('Mac DMG and ZIP ready: '+stem);
