@@ -183,6 +183,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   </aside>
 </main>
 <script src="/shell.js"></script>
+<script src="/files-ui.js"></script>
 <script src="/desktop-assets/stream.js"></script>
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
@@ -565,6 +566,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   if (saved.statements) {
     document.title = (names[saved.mode] || '探讨') + ' · 一问生枝';
     window.__statements = saved.statements;
+    if(saved.sources?.length){const p=document.createElement('p');p.className='file-source-note';p.textContent='本场资料：'+saved.sources.map(s=>s.name+'（'+s.units.map(u=>u.label).join('、')+'）').join('；');$('origin').hidden=false;$('origin').append(p);}
     showStatements(saved.statements);
     showMap(saved.map, saved.note);
   } else {
@@ -611,11 +613,13 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     if(discussionRunning)return;
     const question=$('q').value.trim();if(!question){$('status').textContent='先写下问题。';return;}
     if(!(await window.appHasKey?.())){window.appOpenSettings?.();return;}
+    await window.FileUI?.ready;
+    let selectedFiles;try{selectedFiles=window.FileUI?.selection()||[];}catch(e){$('status').textContent=e.message;return;}
     epoch++;currentId='';taskId='';discussionRunning=true;followups=[];followArm='';followContext='';followDraft='';
     for(const key of ['id','statements','followups','summary','accepted','map','note','taskId'])delete saved[key];
     window.__statements=[];$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
     if(quickCtx){quickCtx.ctrl?.abort();quickCtx=null;}$('quick').hidden=true;
-    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,material:$('material').value.trim(),origin:origin?.slug?origin:null})}),epoch);
+    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,files:selectedFiles,material:$('material').value.trim(),origin:origin?.slug?origin:null})}),epoch);
   });
   if(taskId)fetch('/api/tasks/'+taskId).then(r=>r.json()).then(t=>{
     if(epoch!==0||taskId!==t.id)return;

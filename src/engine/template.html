@@ -655,6 +655,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <div class="vid" id="vid" hidden><div class="vid-head" id="vid-head"><b id="vid-title">视频</b><button type="button" class="btn sm" id="vid-size">放大</button><button type="button" class="btn sm" id="vid-close">关闭</button></div><video id="vid-el" controls preload="none" playsinline></video></div>
 
 <script src="/shell.js"></script>
+<script src="/files-ui.js"></script>
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script src="/_vendor/katex/katex.min.js"></script>
@@ -1265,8 +1266,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     const tick = setInterval(renderPendingStatus, 1000);
     try {
       const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near) }], {
-        signal: p.ctl.signal, taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
-        onTask:id=>{p.taskId=id;},
+        signal: p.ctl.signal, files:opt.recover?[]:window.FileUI?.selection()||[], taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
+        onTask:id=>{p.taskId=id;}, onSources:sources=>{p.sources=sources;},
         onText: ({ text }) => {
           p.text = text;
           p.status = ''; // 查完资料开始写了
@@ -1279,6 +1280,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
         },
       });
       const objs = parseObjects(r.text);
+      p.sources=r.sources;
       await settle(p, toBlocks(objs, objs.length ? '' : r.text));
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
@@ -1301,7 +1303,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   async function settle(p, blocks, interrupted) {
     S.pending = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { id: p.id, at: p.at, taskId:p.taskId, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { id: p.id, at: p.at, taskId:p.taskId, sources:p.sources, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
     for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
@@ -1356,7 +1358,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div></article>';
+      '<div class="a">' + inner + (qa.sources?.length?'<p class="file-source-note">本次资料：'+qa.sources.map(s=>esc(s.name)+' · '+esc(arr(s.units).map(u=>u.label).join('、'))+(arr(s.images).length?' · '+arr(s.images).length+' 张原图':'')+(s.truncated?'（部分未带上）':'')).join('；')+'</p>':'') + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div></article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -2548,7 +2550,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
           const qa = hashParam('q'), fig = hashParam('i'), step = Number(hashParam('step'));
           if (qa && /^\d+$/.test(fig) && Number.isInteger(step) && step >= 1 && step <= 16) S.stepAt[qa + ':' + fig] = step - 1;
           show({ qa: qa || undefined, fig: fig || undefined });
-          recoverLearning().then(found=>{if(!found)askFromHome();});
+          recoverLearning().then(found=>{if(!found)Promise.resolve(window.FileUI?.ready).then(askFromHome);});
         } else renderStream();
       });
       loadMaterials();
@@ -2620,9 +2622,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       let end = null;
       let r;
       try {
-        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { turns,qa:opts.qa }), { signal: opts.signal }));
+        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { turns,qa:opts.qa,files:opts.files }), { signal: opts.signal }));
       } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
-      if (!r.ok || !r.body) throw fail('upstream_error', { text });
+      if (!r.ok || !r.body) {const error=await r.json().catch(()=>({}));throw fail('upstream_error', {text,message:error.message||'模型请求未开始'});}
       const reader = r.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
@@ -2637,7 +2639,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
             buf = buf.slice(i + 1);
             let m;
             try { m = JSON.parse(line); } catch { continue; }
-            if(m.taskId){taskId=m.taskId;opts.onTask?.(taskId);if(aborted())cancel();continue;}
+            if(m.taskId){taskId=m.taskId;opts.onTask?.(taskId);opts.onSources?.(m.sources);if(aborted())cancel();continue;}
             if (typeof m.delta === 'string') {
               text += m.delta;
               if (opts.onText) opts.onText({ text, delta: m.delta });
@@ -2651,7 +2653,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
       if (!end) throw fail('upstream_error', { text });
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
       opts.signal?.removeEventListener('abort',cancel);
-      return { text: end.text || text };
+      return { text: end.text || text,sources:end.sources };
     }
     return { db, sample, files };
   }

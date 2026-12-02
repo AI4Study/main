@@ -69,3 +69,9 @@ main分支的根目录为Electron主框架：electron/、src/、tests/、package
 ## Mac本机交付
 
 `update:mac`串联打包与安装，`install:mac`校验发布ZIP中的App版本、Bundle ID及签名，等待旧App退出后先复制验证，再替换并打开指定路径的新App。替换失败恢复旧App，旧App按正常废纸篓机制移除，不改用户数据目录。App简称为一问生枝，产品全称为一问生枝｜探索式学习工作台；技术package名称和Bundle ID保持兼容。
+
+## 1.0 文件管线
+
+`FileStore` 保存原件与结构化来源；`file-worker.mjs` 在受限工作线程中调用 PDF.js、图片解码、Office XML 和旧 Office 适配器。解析与模型 OCR 复用持久任务服务。文件选择按资料库/主题保存在本机浏览器存储，发送时服务端根据来源范围和当前问题选段，附带文件/页码/幻灯片标签。文字与图片分别通过模型的文本和视觉输入发送，Chat 与 Responses 共用同一上下文。
+
+原件与解析属于项目 `source/`，不进入模型设置。独立资料库属于 `learning-data/_library/`，新建项目复制所选文件，不移动原件。解析不启动外部程序，也不执行文件宏或下载链接。详见 FILES-v1.md。

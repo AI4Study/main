@@ -1,6 +1,6 @@
 {
   "name": "vibe-learning-desktop",
-  "version": "0.2.9",
+  "version": "1.0.0",
   "private": true,
   "description": "一问生枝｜探索式学习工作台",
   "author": "Vibe Learning contributors",
@@ -26,7 +26,7 @@
     "electron-builder": "26.18.0"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "build": {
     "appId": "org.vibelearning.studio",
@@ -75,6 +75,11 @@
     "afterPack": "scripts/mac-after-pack.cjs"
   },
   "dependencies": {
-    "@xmldom/xmldom": "^0.9.12"
+    "@napi-rs/canvas": "1.2.1",
+    "@xmldom/xmldom": "^0.9.12",
+    "cfb": "1.2.2",
+    "fflate": "0.8.3",
+    "pdfjs-dist": "6.5.438",
+    "word-extractor": "1.0.4"
   }
 }

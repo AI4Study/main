@@ -12,8 +12,8 @@ function report(ok,label,detail){
 }
 console.log(`一问生枝 ${pkg.version} - environment check`);
 console.log(`OS: ${process.platform} ${os.release()} / ${process.arch}`);
-report(major>22||(major===22&&minor>=12),'Node.js',process.versions.node+' (requires >=22.12; team uses 24)');
-for(const name of ['electron','@xmldom/xmldom']){
+report(major>22||(major===22&&minor>=13),'Node.js',process.versions.node+' (requires >=22.13; team uses 24)');
+for(const name of ['electron','@xmldom/xmldom','pdfjs-dist','@napi-rs/canvas','fflate','cfb','word-extractor']){
   try{
     const info=require(name+'/package.json');
     report(true,name,info.version);

@@ -74,7 +74,7 @@ export class TaskStore {
   async stream(t,res) {
     res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store'});res.flushHeaders();
     const send=o=>{if(!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(o)+'\n');};
-    send({taskId:t.id,id:t.meta.discussionId});
+    send({taskId:t.id,id:t.meta.discussionId,sources:t.meta.qa?.sources});
     if(t.text)send({delta:t.text});
     for(const e of t.events)if(!e.done&&!e.error)send(e);
     const l=this.live.get(t.id);

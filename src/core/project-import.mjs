@@ -5,6 +5,7 @@ const allowed = new Set(['topic.json','data','files','materials','media','source
 export async function importProject(source, root) {
   const topic = JSON.parse(await fs.readFile(path.join(source,'topic.json'),'utf8'));
   if (!topic || typeof topic.title !== 'string') throw new Error('请选择包含 topic.json 的学习项目文件夹');
+  const previousSlug=topic.slug;
   if (topic.course?.video) delete topic.course.video;
   const slug = 'import-' + Date.now().toString(36) + '-' + randomBytes(3).toString('hex');
   const dest = path.join(root,slug);
@@ -36,6 +37,7 @@ export async function importProject(source, root) {
       if(typeof item.question!=='string'||!Array.isArray(item.statements))throw new Error('项目中的讨论记录格式无效');
       const id='d'+randomBytes(12).toString('hex');mapping.set(name.slice(0,-5),id);
       item.id=id;
+      for(const src of Array.isArray(item.sources)?item.sources:[])if(src.scope===previousSlug)src.scope=slug;
       if(item.origin)item.origin.slug=slug;
       if(item.accepted)item.accepted.slug=slug;
       discussions.push({id,item});
@@ -44,6 +46,7 @@ export async function importProject(source, root) {
     for(const name of await fs.readdir(qaDir).catch(()=>[])) {
       if(!/^[A-Za-z0-9_-]{1,80}\.json$/.test(name))continue;
       const file=path.join(qaDir,name),qa=JSON.parse(await fs.readFile(file,'utf8'));
+      for(const src of Array.isArray(qa.sources)?qa.sources:[])if(src.scope===previousSlug)src.scope=slug;
       if(mapping.has(qa.origin?.discussionId))qa.origin.discussionId=mapping.get(qa.origin.discussionId);
       if(qa.origin?.project)qa.origin.project=slug;
       await fs.writeFile(file,JSON.stringify(qa,null,2));
