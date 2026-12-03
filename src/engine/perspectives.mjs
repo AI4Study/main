@@ -47,15 +47,33 @@ ${ROLE_SHAPE}`;
 }
 
 export function mapPrompt(mode, statements) {
-  const body = statements.map((s) => `【${s.id} ${s.name}】\n主张：${s.claim}\n前提：${s.premises.join('；') || '（无）'}\n依据：${s.evidence.join('；') || '（无）'}\n范围：${s.scope}\n不确定：${s.uncertainty}`).join('\n\n');
+  const body = statements.map(s => [
+    '【'+s.id+' '+s.name+'】',
+    'claim/0 主张：'+s.claim,
+    ...s.premises.map((text,index) => 'premises/'+index+' 前提：'+text),
+    ...s.evidence.map((text,index) => 'evidence/'+index+' 依据：'+text),
+    'scope/0 范围：'+s.scope,
+    'uncertainty/0 不确定：'+s.uncertainty,
+  ].join('\n')).join('\n\n');
   return `你是整理者，不新增事实，不扮演新的专家。下面是同一题的几份 AI 模拟视角，它们互不可见。
 如果它们实质同意，就写出共识和适用边界，分歧数组留空。不要为了看起来全面而编造反对意见。
-每一项的 ids 只能从这些 id 里选：${statements.map((s) => s.id).join('、')}。一项至少引用一个真实 id。
+每条在 refs 引用原发言的精确位置，例如 {"id":"${statements[0]?.id || ''}","field":"evidence","index":0}。id、field、index 必须是下面实际列出的值。共识至少引用两个不同视角，分歧要分别指出其中的依据。
 
 ${body}
 
 只输出一个 JSON 对象：
-{"agreement":true或false,"consensus":[{"point":"","ids":[]}],"premise":[{"point":"前提哪里不同","ids":[]}],"evidence":[{"point":"依据哪里不同","ids":[]}],"terms":[{"point":"同一个词是否被用成不同意思","ids":[]}],"open":[{"point":"还没解决的问题","ids":[]}]}`;
+{"agreement":true或false,"consensus":[{"point":"","refs":[]}],"premise":[{"point":"前提哪里不同","refs":[]}],"evidence":[{"point":"依据哪里不同","refs":[]}],"terms":[{"point":"同一个词是否被用成不同意思","refs":[]}],"open":[{"point":"还没解决的问题","refs":[]}]}`;
+}
+
+export function followupHistory(d, role) {
+  const names = new Map((d.statements || []).map(statement => [statement.id, statement.name]));
+  const turns = (d.followups || []).filter(f => !role || f.role === role).slice(-(role ? 8 : 16));
+  return turns.length ? '【已完成的视角追问】\n' + turns.map(f => [
+    '【'+(names.get(f.role)||f.role)+'】',
+    f.context && '地图条目：'+String(f.context).slice(0,300),
+    '问题：'+String(f.question||'').slice(0,700),
+    '回答：'+String(f.text||'').slice(0,1000),
+  ].filter(Boolean).join('\n')).join('\n\n') : '';
 }
 
 // 探讨完的摘要：让他带回原来的学习页，作为一张卡片挂回去。
@@ -85,7 +103,9 @@ ${String(d.material || '没有额外材料。').slice(0, 4000)}
 ${st}
 
 【整理出的地图】
-${map}`;
+${map}
+
+${followupHistory(d)}`;
 }
 
 export function parseObject(text) {
@@ -127,16 +147,25 @@ export function asStatement(role, obj) {
   };
 }
 
-export function asMap(obj, ids) {
-  const ok = new Set(ids);
-  const items = (v) => (Array.isArray(v) ? v : []).map((it) => {
-    const point = cut(it?.point, 400);
-    const refs = Array.isArray(it?.ids) ? [...new Set(it.ids.filter((id) => ok.has(id)))] : [];
-    return point && refs.length ? { point, ids: refs } : null;
-  }).filter(Boolean).slice(0, 8);
+export function asMap(obj, statements) {
+  const byId = new Map(statements.map(s => [s.id,s]));
+  const fields = new Set(['claim','premises','evidence','scope','uncertainty']);
+  const items = (value, required = 1) => (Array.isArray(value) ? value : []).map(item => {
+    const point = cut(item?.point,400);
+    const refs = [];
+    for (const r of Array.isArray(item?.refs) ? item.refs : []) {
+      if (!r || !fields.has(r.field) || !Number.isInteger(r.index) || r.index < 0) continue;
+      const field = byId.get(r.id)?.[r.field];
+      const source = Array.isArray(field) ? field[r.index] : r.index === 0 ? field : '';
+      if (source && !refs.some(x => x.id===r.id && x.field===r.field && x.index===r.index)) refs.push({id:r.id,field:r.field,index:r.index});
+    }
+    const ids = [...new Set(refs.length ? refs.map(r => r.id) : (Array.isArray(item?.ids) ? item.ids : []).filter(id => byId.has(id)))];
+    return point && ids.length>=required ? {point,ids,...(refs.length?{refs}:{})} : null;
+  }).filter(Boolean).slice(0,8);
+  const consensus = items(obj?.consensus,2);
   return {
-    agreement: obj?.agreement === true,
-    consensus: items(obj?.consensus),
+    agreement: obj?.agreement === true && consensus.length > 0,
+    consensus,
     premise: items(obj?.premise),
     evidence: items(obj?.evidence),
     terms: items(obj?.terms),

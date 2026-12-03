@@ -146,7 +146,12 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
   </form>
   <p class="status" id="fstatus" hidden></p>
   <div id="projects" hidden><p class="list-h">学过的主题</p><div class="list" id="list"></div></div>
-  <div id="discussions" hidden><p class="list-h">多视角探讨</p><div class="list" id="dlist"></div></div>
+  <div id="discussions" hidden>
+    <p class="list-h">多视角探讨</p>
+    <form id="discussion-search"><label for="discussion-query">搜索讨论</label> <input id="discussion-query" type="search" maxlength="400"> <button type="submit">搜索</button></form>
+    <div class="list" id="dlist"></div>
+    <div id="discussion-pages" hidden><button type="button" id="discussion-prev">上一页</button> <span id="discussion-page" role="status"></span> <button type="button" id="discussion-next">下一页</button></div>
+  </div>
   <div id="models" hidden><p class="list-h">思维模型</p><div class="mlist" id="mlist"></div></div>
 </main>
 <script src="/shell.js"></script>
@@ -223,12 +228,32 @@ __DIAGRAM_SCRIPT__
   }
   const MODENAMES = { cross: '文理交叉', levels: '高低层次', branches: '学科分支' };
   // 多视角探讨：存下来的那些，最近的在前面。点一张回去看结论
+  let discussionResults, discussionQuery='', discussionRequest=0;
   function renderDiscussions() {
-    const ds = data.discussions || [];
-    $('discussions').hidden = !ds.length || !!data.course;
-    if (!ds.length || data.course) return;
-    $('dlist').innerHTML = ds.map((d) => '<a class="proj" href="/discuss/' + encodeURIComponent(d.id) + '/"><b>' + esc(d.question) + '</b><p>' + esc(MODENAMES[d.mode] || '多视角探讨') + '</p><span>' + ago(d.at) + '</span></a>').join('');
+    const ds = discussionResults?.discussions || data.discussions || [];
+    $('discussions').hidden = !!data.course;
+    if (data.course) return;
+    $('dlist').innerHTML = ds.length ? ds.map(d => '<a class="proj" href="/discuss/'+encodeURIComponent(d.id)+'/"><b>'+esc(d.question)+'</b><p>'+esc(MODENAMES[d.mode]||'多视角探讨')+'</p><span>'+ago(d.at)+'</span></a>').join('') : '<p>没有找到讨论。</p>';
+    const page = discussionResults?.page || 1, pages = discussionResults?.pages || 1;
+    $('discussion-pages').hidden = pages <= 1;
+    $('discussion-prev').disabled = page <= 1;
+    $('discussion-next').disabled = page >= pages;
+    $('discussion-page').textContent = page+' / '+pages+' · '+(discussionResults?.total || ds.length)+' 场';
   }
+  async function refreshDiscussions(page=1) {
+    if (data.course) return;
+    const request=++discussionRequest;
+    try {
+      const response=await fetch('/api/discussions?'+new URLSearchParams({q:discussionQuery,page}),{cache:'no-store'});
+      if (!response.ok) return;
+      const result=await response.json();
+      if(request===discussionRequest){discussionResults=result;renderDiscussions();}
+    } catch { /* Keep the most recent successful page during a local reconnect. */ }
+  }
+  $('discussion-search').onsubmit=event=>{event.preventDefault();discussionQuery=$('discussion-query').value.trim();refreshDiscussions();};
+  $('discussion-prev').onclick=()=>refreshDiscussions(discussionResults.page-1);
+  $('discussion-next').onclick=()=>refreshDiscussions(discussionResults.page+1);
+  refreshDiscussions();
   function render() {
     const ts = data.topics || [];
     renderDiscussions();

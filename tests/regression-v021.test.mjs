@@ -196,12 +196,12 @@ test('front-end wiring preserves quick context, restores figure steps and define
     assert.ok(source.includes('reasoningEffort'));
     assert.ok(source.includes('timeoutSeconds'));
   }
-  assert.match(discuss, /function closeQuick\(\) \{ \$\('quick'\)\.hidden = true; \}/);
-  assert.match(discuss, /function discardQuick\(\)[\s\S]*?quickCtx = null/);
-  assert.ok(discuss.includes("if (quickCtx?.role === role && (!selected || selected === quickCtx.text))"));
+  assert.match(discuss, /function hideQuick\(\) \{ \$\('quick'\)\.hidden=true; \}/);
+  assert.match(discuss, /function loadQuickSessions\([^\n]+\)[\s\S]+result\.sessions/);
+  assert.ok(discuss.includes("id=\"quick-retry\""));
   assert.ok(discuss.includes('data-map-follow'));
   assert.ok(discuss.includes("'i=' + origin.figure"));
-  assert.ok(template.includes("'&fig=' + info.figure + '&step=' + info.step"));
+  assert.ok(template.includes("params.set('fig',info.figure); params.set('step',info.step)"));
   assert.ok(template.includes("S.stepAt[qa + ':' + fig] = step - 1"));
   assert.ok(template.includes('originChildrenOn'));
   for (const source of [template, discuss, standalone]) for (const name of ['--warn:', '--marker:', '--ok:', '--r-causes:', '--r-contrast:']) assert.ok(source.includes(name), name);

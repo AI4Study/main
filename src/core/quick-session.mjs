@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {sanitizeSVG} from './svg.mjs';
+import {writeJsonAtomic as write} from './json-storage.mjs';
 
 const ID=/^[A-Za-z0-9_-]{1,80}$/;
 export function quickBlocks(value) {
@@ -47,17 +48,16 @@ export function carryQuick(root,input) {
   if(previous.length===turns.length)return {slug,thread:previous[0].thread||'',qa:previous[0].id,reused:true};
   const sourceThread=String(input.sourceThread||'');
   if(!created&&sourceThread&&!existing.some(q=>(q.thread||'')===sourceThread))throw Error('来源页面不存在，请重新选择');
-  const source=existing.find(q=>q.id===input.sourceQa&&(q.thread||'')===sourceThread)||existing.find(q=>(q.thread||'')===sourceThread);
+  const source=existing.find(q=>q.id===input.sourceQa&&(q.thread||'')===sourceThread)||(!input.discussionId?existing.find(q=>(q.thread||'')===sourceThread):undefined);
   const thread=input.mode==='main'?'':'quick-'+transfer;
   fs.mkdirSync(qaDir,{recursive:true});
-  const write=(file,data)=>{const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(data,null,2)+'\n');fs.renameSync(tmp,file);};
   if(created&&!fs.existsSync(topicFile))write(topicFile,{schema:2,slug,title:turns[0].question.slice(0,40),scope:turns[0].question,order:'concrete',createdAt:new Date().toISOString(),quickTransfer:transfer,starters:[],sources:[]});
   const now=Date.now();
   turns.forEach((turn,i)=>{
     const id='quick-'+transfer+'-'+i;
     if(existing.some(q=>q.id===id))return;
     write(path.join(qaDir,id+'.json'),{id,q:turn.question,blocks:turn.blocks,at:new Date(now+i).toISOString(),quickTransfer:transfer,
-      ...(thread?{thread,retention:input.mode==='temporary'?'temporary':'kept',origin:{quick:true,quote:turns[0].question,sourceQa:source?.id||'',sourceThread}}:{})});
+      ...(thread?{thread,retention:input.mode==='temporary'?'temporary':'kept',origin:{quick:true,quote:String(input.quote||turns[0].question).slice(0,800),sourceQa:source?.id||'',sourceThread,...(ID.test(input.discussionId||'')?{discussionId:input.discussionId,role:String(input.role||''),figure:input.figure??null,step:input.step??null}:{})}}:{})});
   });
   return {slug,thread,qa:'quick-'+transfer+'-0'};
 }

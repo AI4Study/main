@@ -1,9 +1,67 @@
-(()=>{const $=id=>document.getElementById(id),UI=window.VibeUI;let mode='cross';const run=fn=>async()=>{try{await fn();}catch(e){$('status').textContent=e.message;}};async function requireKey(){const p=await UI.request('/api/provider');if(!p.keySet){await UI.settings();return false;}return true;}function question(){const q=$('question').value.trim();if(!q){$('question').focus();throw new Error('先写下你想探索的问题');}return q;}
-$('modes').onclick=e=>{const b=e.target.closest('[data-mode]');if(!b)return;mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(x=>x.classList.toggle('selected',x===b));};
-$('start-discuss').onclick=run(async()=>{const q=question();if(!await requireKey())return;window.FileUI?.selection();location.href='/discuss/?q='+encodeURIComponent(q)+'&mode='+mode+'&start=1';});
-$('start-learn').onclick=run(async()=>{const q=question();if(!await requireKey())return;$('start-learn').disabled=true;try{const r=await UI.request('/api/new',{q,order:$('order').value,files:window.FileUI?.selection()||[]});location.href='/'+encodeURIComponent(r.slug)+'/?ask='+encodeURIComponent(q);}finally{$('start-learn').disabled=false;}});
-$('factory').onclick=run(async()=>{const q=question();if(!await requireKey())return;$('factory').disabled=true;$('status').textContent='正在生成独立学习页，完成后可离线翻看…';try{const r=await UI.request('/api/learning-page',{q});await UI.saveHTML(r.html,r.title);$('status').textContent='已生成学习页，请选择保存位置。';}finally{$('factory').disabled=false;}});
-$('settings-open').onclick=run(()=>UI.settings());$('settings-mobile').onclick=run(()=>UI.settings());$('home-nav').onclick=()=>location.href='/';$('quick-open').onclick=run(async()=>{if(window.desktop)await UI.desktop('quick');else location.href='/quick/';});$('prompts-open').onclick=run(async()=>{if(window.desktop)await UI.desktop('prompts');else location.href='/prompts/';});$('import').onclick=run(async()=>{if(window.desktop)await UI.desktop('import');else $('status').textContent='请在 Electron 桌面版中选择项目文件夹导入。';});
-async function load(){const [home,p]=await Promise.all([UI.request('/api/home'),UI.request('/api/provider')]);$('connection-state').textContent=UI.connectionLabel(p);$('connection-state').dataset.state=p.connection?.status||(p.keySet?'saved':'empty');const topics=home.topics||[],discussions=home.discussions||[];const items=[...topics.slice(0,6).map(t=>({title:t.title,desc:t.last||t.scope,url:'/'+t.slug+'/',type:'图解学习',at:t.at})),...discussions.slice(0,6).map(d=>({title:d.question,desc:'独立陈述与共识分歧地图',url:'/discuss/'+d.id+'/',type:'多视角探讨',at:d.at}))].sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,6);const esc=UI.esc;$('recent').innerHTML=items.length?items.map(i=>`<a class="recent-card" href="${esc(i.url)}"><span class="pill ${i.type==='图解学习'?'teal':''}">${i.type}</span><strong>${esc(i.title)}</strong><p>${esc(i.desc)}</p></a>`).join(''):'<div class="empty" style="grid-column:1/-1">还没有学习记录。试试“推荐算法为什么可能让人越看越相似？”</div>';$('tree').innerHTML=items.map(i=>`<a class="treeitem action-link" href="${esc(i.url)}">${i.type==='图解学习'?'▱':'◇'} ${esc(i.title)}</a>`).join('')||'<p class="muted" style="padding:12px;line-height:1.8">从一个好奇的问题开始，<br>探索会在这里慢慢长出来。</p>';}
-document.addEventListener('provider-saved',()=>load().catch(()=>{}));load().catch(e=>$('status').textContent=e.message);if(new URLSearchParams(location.search).has('settings'))UI.settings().catch(e=>$('status').textContent=e.message);
+(() => {
+  const $ = id => document.getElementById(id);
+  const UI = window.VibeUI;
+  const run = fn => async event => {
+    event?.preventDefault();
+    try { await fn(); }
+    catch (error) { $('status').textContent = error.message; }
+  };
+
+  async function requireKey() {
+    const provider = await UI.request('/api/provider');
+    if (provider.keySet) return true;
+    await UI.settings();
+    return false;
+  }
+
+  $('discuss-form').onsubmit = run(async () => {
+    const question = $('discuss-question').value.trim();
+    if (!question) return $('discuss-question').focus();
+    const draft = crypto.randomUUID();
+    sessionStorage.setItem('discussion-draft:'+draft,question);
+    const params = new URLSearchParams({draft,mode:$('modes').value});
+    location.href = '/discuss/?'+params;
+  });
+
+  $('learn-form').onsubmit = run(async () => {
+    const question = $('learn-question').value.trim();
+    if (!question) return $('learn-question').focus();
+    const button = $('start-learn');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      if (!await requireKey()) return;
+      await window.FileUI?.ready;
+      const project = await UI.request('/api/new', {
+        q:question, order:$('order').value, guided:true, files:window.FileUI?.selection() || [],
+      });
+      location.href = '/'+encodeURIComponent(project.slug)+'/?start=1';
+    } finally { button.disabled = false; }
+  });
+
+  $('settings-open').onclick = run(() => UI.settings());
+  $('quick-open').onclick = run(() => window.desktop ? UI.desktop('quick') : location.assign('/quick/'));
+  $('prompts-open').onclick = run(() => window.desktop ? UI.desktop('prompts') : location.assign('/prompts/'));
+  $('import').onclick = run(() => {
+    if (window.desktop) return UI.desktop('import');
+    $('status').textContent = '请在 Electron 桌面版中选择项目文件夹导入。';
+  });
+
+  async function load() {
+    const [home,provider] = await Promise.all([UI.request('/api/home'),UI.request('/api/provider')]);
+    $('connection-state').textContent = UI.connectionLabel(provider);
+    $('connection-state').dataset.state = provider.connection?.status || (provider.keySet ? 'saved' : 'empty');
+    const entries = [
+      ...(home.topics || []).map(t => ({title:t.title,desc:t.last || t.scope,url:'/'+t.slug+'/',type:'学习',at:t.at})),
+      ...(home.discussions || []).map(d => ({title:d.question,desc:'独立陈述与共识分歧地图',url:'/discuss/'+d.id+'/',type:'探讨',at:d.at})),
+    ].sort((a,b) => (b.at || '').localeCompare(a.at || '')).slice(0,6);
+    const e = UI.esc;
+    $('recent').innerHTML = entries.length ? entries.map(item =>
+      '<a class="recent-card" href="'+e(item.url)+'"><span class="pill">'+e(item.type)+'</span><strong>'+e(item.title)+'</strong><p>'+e(item.desc || '')+'</p></a>'
+    ).join('') : '<div class="empty">还没有学习或讨论记录。</div>';
+  }
+
+  document.addEventListener('provider-saved',run(load));
+  run(load)();
+  if (new URLSearchParams(location.search).has('settings')) run(() => UI.settings())();
 })();

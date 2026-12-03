@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {FileStore} from './files.mjs';
+import {writeJsonAtomic as write} from './json-storage.mjs';
 const ID=/^[A-Za-z0-9_-]{1,80}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 const arr=x=>Array.isArray(x)?x:[];
 const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
-const write=(f,d)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f+'.tmp',JSON.stringify(d,null,2));fs.renameSync(f+'.tmp',f);};
 const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,24);
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 export function discussionLinks(root,slug){
@@ -52,14 +52,20 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
  if(thread){const found=fs.readdirSync(path.join(dir,'data','qa')).some(n=>n.endsWith('.json')&&read(path.join(dir,'data','qa',n))?.thread===thread);if(!found)thread='';}
  const key=[slug,kind,role,kind==='summary'?thread:''].join('|');
  const previous=arr(d.integrations).find(x=>x.key===key)||(kind==='summary'&&d.accepted?.slug===slug&&(d.accepted.thread||'')===thread?{...d.accepted,kind}:null);
- if(previous?.qa&&fs.existsSync(path.join(dir,'data','qa',previous.qa+'.json')))return {...previous,project:topic?.title||previous.project||slug,reused:true};
+ if(previous?.qa&&fs.existsSync(path.join(dir,'data','qa',previous.qa+'.json'))){
+  if(kind==='summary'){
+   const target=path.join(dir,'data','qa',previous.qa+'.json'), prior=read(target);
+   if(prior && prior.blocks?.[0]?.md!==text)write(target,{...prior,blocks:[{t:'text',md:text}]});
+  }
+  return {...previous,project:topic?.title||previous.project||slug,reused:true};
+ }
  const at=new Date().toISOString(),qaId='d-'+hash(id+'|'+key);
  let created=false;
  try{
   if(!topic){topic={schema:2,slug,title,scope:'围绕「'+d.question+'」继续学习',learner,order:'concrete',createdAt:at,brief:'',sources:[],starters:[],discussionSource:id};write(topicFile,topic);created=true;}
   if(kind==='branch')thread=qaId;
   const sameSource=slug===d.origin?.slug;
-  const origin={discussionId:id,quote:role?arr(d.statements).find(s=>s.id===role)?.claim||d.question:d.question,role,sourceQa:sameSource?d.origin.qa||'':'',sourceThread:sameSource?d.origin.thread||'':'',project:slug};
+  const origin={discussionId:id,quote:role?arr(d.statements).find(s=>s.id===role)?.claim||d.question:sameSource&&d.origin.quote||d.question,role,sourceQa:sameSource?d.origin.qa||'':'',sourceThread:sameSource?d.origin.thread||'':'',project:slug,...(sameSource?{figure:d.origin.figure??null,step:d.origin.step??null,start:d.origin.start,end:d.origin.end}:{})};
   const qa={id:qaId,at,q:(kind==='summary'?'多视角探讨：':'从讨论继续学习：')+String(d.question).slice(0,100),...(thread?{thread}:{}),kind:kind==='summary'?'summary':'discussion',origin,retention:'kept',blocks:[{t:'text',md:text}]};
   const warnings=[],store=new FileStore(root);qa.sources=[];
   for(const source of arr(d.sources)){

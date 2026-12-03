@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {writeJsonAtomic} from './json-storage.mjs';
 
 const active = s => s === 'running' || s === 'queued';
 // Generation belongs to the local service, never to an HTTP connection. Inputs stay
@@ -20,8 +21,7 @@ export class TaskStore {
     }
   }
   flush(t) {
-    const file=path.join(this.dir,t.id+'.json'), tmp=file+'.tmp';
-    fs.writeFileSync(tmp,JSON.stringify(t),{mode:0o600}); fs.renameSync(tmp,file);
+    writeJsonAtomic(path.join(this.dir,t.id+'.json'),t,{compact:true});
   }
   create(kind,input,meta) {
     if(this.closing) throw new Error('应用正在退出');
@@ -74,7 +74,7 @@ export class TaskStore {
   async stream(t,res) {
     res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store'});res.flushHeaders();
     const send=o=>{if(!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(o)+'\n');};
-    send({taskId:t.id,id:t.meta.discussionId,sources:t.meta.qa?.sources});
+    send({taskId:t.id,id:t.meta.discussionId,sources:t.meta.qa?.sources,citations:t.meta.qa?.citations || t.meta.citations});
     if(t.text)send({delta:t.text});
     for(const e of t.events)if(!e.done&&!e.error)send(e);
     const l=this.live.get(t.id);
