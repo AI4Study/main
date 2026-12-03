@@ -196,9 +196,9 @@ test('front-end wiring preserves quick context, restores figure steps and define
     assert.ok(source.includes('reasoningEffort'));
     assert.ok(source.includes('timeoutSeconds'));
   }
-  assert.match(discuss, /function closeQuick\(\) \{ \$\('quick'\)\.hidden = true; \}/);
-  assert.match(discuss, /function discardQuick\(\)[\s\S]*?quickCtx = null/);
-  assert.ok(discuss.includes("if (quickCtx?.role === role && (!selected || selected === quickCtx.text))"));
+  assert.match(discuss, /function hideQuick\(\) \{ \$\('quick'\)\.hidden=true; \}/);
+  assert.match(discuss, /function loadQuickSessions\([^\n]+\)[\s\S]+result\.sessions/);
+  assert.ok(discuss.includes('id="quick-retry"'));
   assert.ok(discuss.includes('data-map-follow'));
   assert.ok(discuss.includes("'i=' + origin.figure"));
   assert.ok(template.includes("figure:info.figure,step:info.step"));

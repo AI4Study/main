@@ -1,8 +1,9 @@
 import fs from 'node:fs';import path from 'node:path';import {createHash,randomUUID} from 'node:crypto';
+import {writeJsonAtomic as write} from './json-storage.mjs';
 const ID=/^[A-Za-z0-9_-]{1,80}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 export const array=x=>Array.isArray(x)?x:[];
 export const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
-export const write=(f,d)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f+'.tmp',JSON.stringify(d,null,2));fs.renameSync(f+'.tmp',f);};
+export {write};
 export const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 export const discussionRevision=d=>digest([d.statements,d.map,d.followups]);
 export const answer=q=>array(q?.blocks).map(b=>b.t==='text'||b.t==='fold'?b.md:[b.title,b.alt,b.tex,...array(b.steps).map(s=>s?.md||s?.say),String(b.svg||'').replace(/<[^>]*>/g,' ')].filter(Boolean).join('\n')).join('\n\n');

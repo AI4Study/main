@@ -139,6 +139,11 @@ a { color: var(--accent); }
 select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cursor: pointer; }
 /* 从多视角探讨带回来的卡片：和普通回答区分开，但不用另一种版式 */
 .answer-download { align-self: flex-start; text-underline-offset: 3px; }
+.guided-tools:not([hidden]) { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 8px; }
+.guided-tools input { flex: 1; min-width: 12ch; }
+#guide-current { flex-basis: 100%; margin: 0; }
+.source-quote { background: var(--marker); }
+svg .source-quote { fill: var(--accent); font-weight: bold; }
 .qa.summary .a { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent-soft) 40%, var(--sheet)); }
 .summary-src { margin: 0; font-size: 12.5px; color: var(--ink-3); }
 .temp-note { margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--rule); border-radius: 8px; color: var(--ink-2); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -641,6 +646,17 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     <div class="scroll" id="stream-scroll"><div class="grid" id="stream"></div></div>
     <form class="composer" id="ask-form">
       <div class="grid"><div class="composer-in">
+        <div id="guided-tools" class="guided-tools" hidden>
+          <p id="guide-current" class="hint"></p>
+          <button type="button" class="btn sm" data-guide="hint">给我提示</button>
+          <button type="button" class="btn sm" data-guide="next">跳到下一步</button>
+          <button type="button" class="btn sm" id="guide-edit">更改学习目标</button>
+        </div>
+        <div id="guide-goal-form" class="guided-tools" hidden>
+          <label for="guide-goal">新的学习目标</label><input id="guide-goal" maxlength="4000">
+          <button class="btn sm" type="button" id="guide-confirm">更新目标</button>
+          <button class="btn sm" type="button" id="guide-cancel">取消</button>
+        </div>
         <div class="ask-row">
           <label class="sr" for="ask-input">你的问题</label>
           <textarea id="ask-input" rows="1" placeholder="想到什么就问"></textarea>
@@ -1264,7 +1280,9 @@ __SOURCES_SCRIPT__
     renderComposer();
     const tick = setInterval(renderPendingStatus, 1000);
     try {
+      await window.FileUI?.ready;
       const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near) }], {
+        guideAction:opt.guideAction,
         signal: p.ctl.signal, materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id), files:opt.recover?[]:window.FileUI?.selection()||[], taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
         onTask:id=>{p.taskId=id;}, onSources:sources=>{p.sources=sources;},
         onText: ({ text }) => {
@@ -1279,8 +1297,8 @@ __SOURCES_SCRIPT__
         },
       });
       const objs = parseObjects(r.text);
-      p.sources=r.sources;p.memoryCoverage=r.memoryCoverage;
-      await settle(p, toBlocks(objs, objs.length ? '' : r.text));
+      Object.assign(p,{sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction});
+      await settle(p, r.blocks || toBlocks(objs, objs.length ? '' : r.text));
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
       const blocks = toBlocks(parseObjects((e && e.text) || p.text), '');
@@ -1302,14 +1320,13 @@ __SOURCES_SCRIPT__
   async function settle(p, blocks, interrupted) {
     S.pending = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
     for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
     S.qas = S.qas.filter(q=>q.id!==qa.id).concat(qa);
     if (S.draft && S.draft.t === p.t) S.draft = null;
     renderStream();
-    await saveQA(qa);
   }
 
   document.addEventListener('click',async e=>{
@@ -1355,6 +1372,7 @@ __SOURCES_SCRIPT__
     const inRetell = !!retellOf(t);
     const inner = blocks.map((b, i) => {
       let h = blockHTML(b, qa.id + ':' + i);
+      if (b.t==='view') h=h.replace(/^<figure /,'<figure data-block-index="'+i+'" ');
       if (b.t === 'view' && b.kind === 'steps') h = keySteps(h, qa.id + ':' + i);
       if (!inRetell || i >= arr(qa.blocks).length || b.t !== 'view' || b.kind !== 'draw' || !h) return h;
       const on = !!b.kept;
@@ -1807,11 +1825,22 @@ __SOURCES_SCRIPT__
     if (part) { part.scrollIntoView({ block: 'start' }); markPart(); layoutRail(); return; }
     const box = $('stream-scroll');
     const hl = opt.qa && opt.mark != null ? document.querySelector('#qa-' + CSS.escape(opt.qa) + ' ' + (opt.in === 'q' ? '.q' : '.a') + ' .hl[data-m="' + opt.mark + '"]') : null;
-    const kb = opt.qa && opt.fig != null ? document.querySelector('#qa-' + CSS.escape(opt.qa) + ' [data-keep][data-i="' + opt.fig + '"]') : null;
-    const fig = kb ? kb.closest('.view-fig') : null;
-    const el = hl || fig || (opt.qa ? $('qa-' + opt.qa) : opt.note ? document.querySelector('#main .cm[data-t="' + CSS.escape(opt.note) + '"]') : null);
+    const answer = opt.qa && answerOf({id:opt.qa});
+    const fig = opt.fig != null ? answer?.querySelector('[data-block-index="'+CSS.escape(String(opt.fig))+'"]') : null;
+    let sourceQuote = null;
+    const quote = opt.quote || hashParam('quote');
+    if (answer && quote) {
+      const range = locate(answer.textContent,{text:quote,start:Number(hashParam('a')),end:Number(hashParam('b'))});
+      if (range) wrapRange(answer,range[0],range[1],isSvg => {
+        const mark = isSvg ? document.createElementNS(SVG_NS,'tspan') : document.createElement('mark');
+        mark.classList.add('source-quote');
+        sourceQuote ||= mark;
+        return mark;
+      });
+    }
+    const el = hl || sourceQuote || fig || (opt.qa ? $('qa-' + opt.qa) : opt.note ? document.querySelector('#main .cm[data-t="' + CSS.escape(opt.note) + '"]') : null);
     if (el) {
-      el.scrollIntoView({ block: opt.note || hl ? 'center' : 'start' });
+      el.scrollIntoView({ block: opt.note || hl || sourceQuote ? 'center' : 'start' });
       const f = hl ? (hl.namespaceURI === SVG_NS ? hl.closest('.view-fig') : hl) : fig || (opt.qa ? el.querySelector('.a') : el);
       if (f) { f.classList.remove('flash'); void f.offsetWidth; f.classList.add('flash'); }
     } else box.scrollTop = scrollMemo[S.page] != null ? scrollMemo[S.page] : S.page || (COURSE() && S.qas.some(isLesson)) ? 0 : box.scrollHeight; // 课程那一集从头看起
@@ -1962,6 +1991,16 @@ __SOURCES_SCRIPT__
     $('btn-send').hidden = busy;
     $('btn-stop').hidden = !busy;
     $('ask-input').disabled = off;
+    const guided = !!TOPIC.guided && !S.page;
+    $('guided-tools').hidden = !guided || !pageQAs('').length;
+    if (!guided) $('guide-goal-form').hidden = true;
+    for (const control of $('guided-tools').querySelectorAll('button')) control.disabled = busy || off;
+    $('guide-confirm').disabled = busy || off;
+    if (guided) {
+      $('ask-input').placeholder = '写下你的尝试，或说说哪一步卡住了';
+      const recent=pageQAs('').filter(qa=>qa.guideGoal&&!qa.interrupted).at(-1);
+      $('guide-current').textContent='学习目标：'+(recent?.guideGoal || TOPIC.scope || TOPIC.title);
+    }
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     $('ask-status').classList.toggle('wait', busy);
     $('ask-status').textContent = S.sample === undefined ? '正在连接本机服务…'
@@ -2224,7 +2263,7 @@ __SOURCES_SCRIPT__
       const [a, b] = trimRange(info.full, info.start, info.end);
       const text = info.full.slice(a, b).replace(/［核对原文］/g,'').trim();
       if (!text) return;
-      const origin={slug:TOPIC.slug,project:TOPIC.title,qa:info.qa.id,thread:S.page||'',quote:text,figure:info.figure,step:info.step};
+      const origin={slug:TOPIC.slug,project:TOPIC.title,qa:info.qa.id,thread:S.page||'',quote:text,figure:info.figure,step:info.step,start:a,end:b};
       fetch('/api/discussion-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin,question:'围绕「'+text.slice(0,100)+'」，不同视角会怎么看？',materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id),files:window.FileUI?.selection()||[]})}).then(r=>r.json()).then(j=>{if(!j.id)throw Error(j.message||'无法准备讨论');location.href='/discuss/?draft='+encodeURIComponent(j.id);}).catch(e=>toast(e.message));
     }
     else if (act === 'mark') addMark(info);
@@ -2509,6 +2548,21 @@ __SOURCES_SCRIPT__
     S.inputs[e.target.dataset.t] = e.target.value;
     fit(e.target, 120);
   });
+  $('guided-tools').onclick = event => {
+    const action = event.target.dataset.guide;
+    if (action) ask(action==='hint'?'请给我一点提示':'跳过当前检查，继续下一步',{guideAction:action});
+  };
+  $('guide-edit').onclick = () => { $('guide-goal-form').hidden=false;$('guide-goal').focus(); };
+  $('guide-cancel').onclick = () => { $('guide-goal-form').hidden=true; };
+  $('guide-confirm').onclick = () => {
+    const goal = $('guide-goal').value.trim();
+    if (!goal) return $('guide-goal').focus();
+    $('guide-goal-form').hidden=true;$('guide-goal').value='';
+    ask(goal,{guideAction:'goal'});
+  };
+  $('guide-goal').onkeydown = event => {
+    if (event.key==='Enter' && !event.isComposing) {event.preventDefault();$('guide-confirm').click();}
+  };
   $('ask-form').addEventListener('submit', (e) => { e.preventDefault(); ask($('ask-input').value); });
   $('ask-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask($('ask-input').value); }
@@ -2644,7 +2698,7 @@ __SOURCES_SCRIPT__
       let end = null;
       let r;
       try {
-        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { turns,qa:opts.qa,files:opts.files,materialIds:opts.materialIds }), { signal: opts.signal }));
+        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { turns,qa:opts.qa,files:opts.files,materialIds:opts.materialIds,guideAction:opts.guideAction }), { signal: opts.signal }));
       } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
       if (!r.ok || !r.body) {const error=await r.json().catch(()=>({}));throw fail('upstream_error', {text,message:error.message||'模型请求未开始'});}
       const reader = r.body.getReader();
@@ -2675,7 +2729,7 @@ __SOURCES_SCRIPT__
       if (!end) throw fail('upstream_error', { text });
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
       opts.signal?.removeEventListener('abort',cancel);
-      return { text: end.text || text,sources:end.sources,memoryCoverage:end.memoryCoverage };
+      return { text: end.text || text,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction };
     }
     return { db, sample, files };
   }
@@ -2690,10 +2744,11 @@ __SOURCES_SCRIPT__
     }catch{return false;}
   }
   function askFromHome() {
-    const q = new URLSearchParams(location.search).get('ask');
+    const params = new URLSearchParams(location.search);
+    const q = params.get('ask') || (params.has('start') && TOPIC.guided ? TOPIC.scope : '');
     if (!q) return;
     try { history.replaceState(history.state, '', location.pathname + location.hash); } catch { /* 本地文件打开时不改地址 */ }
-    if (!S.qas.length && !S.page && !S.pending) ask(q);
+    if (!S.qas.length && !S.page && !S.pending) ask(q,{guideAction:'start'});
   }
   // 项目本身变了（刚开的项目起好了标题、底稿、可以接着问的问题）：换上新的，不刷新页面
   async function topicChanged() {

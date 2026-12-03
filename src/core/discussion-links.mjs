@@ -3,10 +3,10 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {discussionRevision as contentRevision} from './workflow-state.mjs';
 import {FileStore} from './files.mjs';
+import {writeJsonAtomic as write} from './json-storage.mjs';
 const ID=/^[A-Za-z0-9_-]{1,80}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 const arr=x=>Array.isArray(x)?x:[];
 const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
-const write=(f,d)=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f+'.tmp',JSON.stringify(d,null,2));fs.renameSync(f+'.tmp',f);};
 const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,24);
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 export function discussionLinks(root,slug){

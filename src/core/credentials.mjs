@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import {writeJsonAtomic} from './json-storage.mjs';
 // v0.2.8 had no way to distinguish its 180s default from an explicit value.
 // Migrate that legacy value once; subsequent explicit 180s choices are retained.
 const timeoutFor = s => !s.timeoutPolicy && (!s.timeoutSeconds || s.timeoutSeconds === 180) ? 600 : s.timeoutSeconds || 600;
@@ -17,9 +18,7 @@ export class ProviderVault {
     }
   }
   write(s) {
-    const temp = this.file + '.' + randomUUID() + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(s, null, 2), { mode: 0o600 });
-    fs.renameSync(temp, this.file);
+    writeJsonAtomic(this.file,s);
   }
   revision(s = this.raw()) {
     return createHash('sha256').update(JSON.stringify([s.baseUrl,s.model,s.protocol || 'chat',s.reasoningEffort || '',timeoutFor(s),s.encryptedKey || ''])).digest('hex');

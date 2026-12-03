@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {sanitizeSVG} from './svg.mjs';
+import {writeJsonAtomic as write} from './json-storage.mjs';
 
 const ID=/^[A-Za-z0-9_-]{1,80}$/;
 export function quickBlocks(value) {
@@ -53,11 +54,10 @@ export function carryQuick(root,input) {
     if(!ID.test(input.discussionId))throw Error('来源讨论无效');
     const file=path.join(root,'discussions',input.discussionId+'.json');if(!fs.existsSync(file))throw Error('来源讨论已不存在');const d=read(file),role=(d.statements||[]).find(s=>s.id===input.role&&!s.absent);if(!role)throw Error('来源视角不存在');
     const requested=String(input.quote||'').slice(0,800),values=[role.claim,...(role.premises||[]),...(role.evidence||[]),role.scope,role.uncertainty];
-    discussionOrigin={discussionId:d.id,role:role.id,quote:requested&&values.some(v=>String(v||'').includes(requested))?requested:role.claim,sourceQa:d.origin?.slug===slug?d.origin.qa||'':'',sourceThread:d.origin?.slug===slug?d.origin.thread||'':''};
+    discussionOrigin={discussionId:d.id,role:role.id,quote:requested&&values.some(v=>String(v||'').includes(requested))?requested:role.claim,sourceQa:d.origin?.slug===slug?d.origin.qa||'':'',sourceThread:d.origin?.slug===slug?d.origin.thread||'':'',...(d.origin?.slug===slug?{figure:d.origin.figure??null,step:d.origin.step??null}:{})};
   }
   const thread=input.mode==='main'?'':'quick-'+transfer;
   fs.mkdirSync(qaDir,{recursive:true});
-  const write=(file,data)=>{const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(data,null,2)+'\n');fs.renameSync(tmp,file);};
   if(created&&!fs.existsSync(topicFile))write(topicFile,{schema:2,slug,title:turns[0].question.slice(0,40),scope:turns[0].question,order:'concrete',createdAt:new Date().toISOString(),quickTransfer:transfer,starters:[],sources:[]});
   const now=Date.now();
   turns.forEach((turn,i)=>{

@@ -4,6 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {Worker} from 'node:worker_threads';
 import {EXTENSIONS,MAX_UPLOAD} from './file-parser.mjs';
 const ID=/^[a-f0-9-]{36}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
+import {writeJsonAtomic} from './json-storage.mjs';
 const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
 export class FileStore {
  constructor(root){this.root=root;}
@@ -13,7 +14,7 @@ export class FileStore {
   return path.join(this.root,scope,'source');
  }
  dir(scope,id){if(!ID.test(String(id)))throw Error('文件编号无效');return path.join(this.base(scope),id);}
- write(scope,id,record){const file=path.join(this.dir(scope,id),'record.json'),tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(record),{mode:0o600});fs.renameSync(tmp,file);return record;}
+ write(scope,id,record){writeJsonAtomic(path.join(this.dir(scope,id),'record.json'),record,{compact:true});return record;}
  get(scope,id){const r=read(path.join(this.dir(scope,id),'record.json'));if(!r)throw Error('文件已不存在');return r;}
  list(scope){const base=this.base(scope);return fs.readdirSync(base,{withFileTypes:true}).filter(e=>e.isDirectory()&&ID.test(e.name)).map(e=>read(path.join(base,e.name,'record.json'))).filter(Boolean).sort((a,b)=>b.at.localeCompare(a.at));}
  summaries(scope){try{return this.list(scope).map(({parsed,...r})=>({...r,characters:parsed?.characters||0,units:parsed?.units?.length||0,images:parsed?.images?.length||0,warnings:parsed?.warnings||[]}));}catch(e){if(e.code==='ENOENT')return [];throw e;}}

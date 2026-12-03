@@ -12,6 +12,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {createHash} from 'node:crypto';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, setPromptReader } from './render.mjs';
 import { MODES, rolePrompt, mapPrompt, summaryPrompt, parseObject as parseModelObject, asStatement, asMap } from './perspectives.mjs';
 import { zipFiles, readTree } from './zip.mjs';
@@ -25,6 +26,8 @@ import {FileStore} from '../core/files.mjs';
 import {EXTENSIONS,MAX_UPLOAD} from '../core/file-parser.mjs';
 import {TaskStore} from '../core/tasks.mjs';
 import {quickPrompt,quickHistory,carryQuick} from '../core/quick-session.mjs';
+import {writeJsonAtomic as writeJson} from '../core/json-storage.mjs';
+import {guidedInstruction} from './learning-workflow.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 let ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(HERE, 'data');
@@ -168,9 +171,10 @@ async function handle(req, res) {
     if (req.method === 'POST' && parts[1] === 'discuss' && parts[2] === 'summary') return discussSummary(req, res);
     if (req.method === 'POST' && parts[1] === 'discuss') return discuss(req, res);
     if (req.method === 'POST' && parts[1] === 'artifacts' && parts[2] === 'accept') return acceptArtifact(req, res);
+    if (parts[1]==='discuss' && parts[2]==='quick-sessions' && ['GET','DELETE'].includes(req.method)) return discussionQuickAPI(req,res,url.searchParams);
     if (req.method === 'POST' && parts[1] === 'quicklearn' && parts[2] === 'carry') {
       const body=await readBody(req,res);if(body===undefined)return;
-      try{return json(res,200,carryQuick(ROOT,body));}catch(e){return json(res,400,{error:'carry',message:safeError(e)});}
+      try{return json(res,200,carryDiscussionQuick(body));}catch(e){return json(res,400,{error:'carry',message:safeError(e)});}
     }
     if (req.method === 'POST' && parts[1] === 'quicklearn') return quickLearn(req, res);
     if (req.method === 'POST' && parts[1] === 'followup') return followup(req, res);
@@ -291,20 +295,21 @@ async function newTopic(req, res) {
   const topic = {
     schema: 2,
     order: ['concrete','abstract','deps','overview'].includes(body.order) ? body.order : 'concrete',
+    ...(body.guided === true ? {guided:true} : {}),
     slug,
     title: plain.length > 24 ? plain.slice(0, 24) + '…' : plain,
-    scope: '',
+    scope: body.guided === true ? q : '',
     learner: learner(),
     sources: [],
     brief: '',
     starters: [],
     createdAt: new Date().toISOString(),
-    preparing: true,
+    ...(body.guided === true ? {} : {preparing:true}),
   };
   writeJson(path.join(dir, 'topic.json'), topic);
   fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
   if(Array.isArray(body.files)){try{for(const ref of body.files.slice(0,12))files.copy(ref,slug);}catch(e){fs.rmSync(dir,{recursive:true,force:true});return json(res,400,{error:'files',message:safeError(e)});}}
-  prepareTopic(dir, q).catch((e) => console.error(new Date().toISOString(), '开题', slug, e));
+  if (!topic.guided) prepareTopic(dir, q).catch((e) => console.error(new Date().toISOString(), '开题', slug, e));
   return json(res, 200, { slug });
 }
 
@@ -337,7 +342,8 @@ async function discuss(req, res) {
   const origin=body.origin&&typeof body.origin==='object'?{
     slug:String(body.origin.slug||''),qa:String(body.origin.qa||''),thread:String(body.origin.thread||''),
     quote:String(body.origin.quote||'').slice(0,800),project:String(body.origin.project||'').slice(0,80),
-    figure:Number.isInteger(body.origin.figure)?body.origin.figure:null,step:Number.isInteger(body.origin.step)?body.origin.step:null
+    figure:Number.isInteger(body.origin.figure)?body.origin.figure:null,step:Number.isInteger(body.origin.step)?body.origin.step:null,
+    ...(Number.isInteger(body.origin.start)&&Number.isInteger(body.origin.end)&&body.origin.start>=0&&body.origin.end>body.origin.start?{start:body.origin.start,end:body.origin.end}:{})
   }:null;
   let attachments;try{attachments=files.context(body.files||[],question);}catch(e){return json(res,400,{error:'files',message:safeError(e)});}
   const id=newId(),file=path.join(ROOT,'discussions',id+'.json');
@@ -379,7 +385,11 @@ async function taskAPI(req,res,url,parts) {
   if(req.method==='GET'&&!id) {
     let list=tasks.list();const slug=url.searchParams.get('slug');
     if(slug)list=list.filter(t=>t.meta.slug===slug);
-    return json(res,200,{tasks:list.slice(0,50).map(({text,events,result,...summary})=>({...summary,...(result?.blocks?{result:{blocks:result.blocks}}:{})}))});
+    const entries = list.slice(0,50).map(({text, events, result, ...summary}) => {
+      const blocks = arr(result?.blocks).map(({t,md,alt}) => ({t,md,alt}));
+      return {...summary,...(blocks.length ? {result:{blocks}} : {})};
+    });
+    return json(res,200,{tasks:entries});
   }
   if(!t)return json(res,404,{error:'not_found'});
   if(req.method==='GET'&&parts[3]==='stream')return tasks.stream(t,res);
@@ -388,7 +398,7 @@ async function taskAPI(req,res,url,parts) {
   if(req.method==='POST'&&parts[3]==='resume'){
     if(tasks.live.has(id))return json(res,200,tasks.snapshot(t));
     if(t.status==='completed')return json(res,409,{error:'completed'});
-    if(t.kind==='ask'&&!projectDir(t.meta.slug))return json(res,404,{error:'project_deleted'});
+    if(['ask','branch-summary'].includes(t.kind)&&!projectDir(t.meta.slug))return json(res,404,{error:'project_deleted'});
     t.text='';t.events=[];t.result=null;
     launchTask(t);return json(res,202,tasks.snapshot(t));
   }
@@ -624,9 +634,20 @@ function scanObjects(text) {
   return out;
 }
 const BLOCK_KINDS = new Set(['draw', 'steps']);
-function toBlocks(text) {
+const LEGACY_VIEW_KINDS = new Set(['tree','web','flow','compare','cause','analogy','layers','instance','timeline','scale','formula']);
+function toBlocks(text,{learning=false,allowPlain=true}={}) {
   const out = [];
-  for (const o of scanObjects(text)) {
+  const objects = scanObjects(text);
+  for (const o of objects) {
+    if (learning && o.t==='view' && (BLOCK_KINDS.has(o.kind) || LEGACY_VIEW_KINDS.has(o.kind))) {
+      out.push(o);
+      continue;
+    }
+    if (learning && o.t==='saved' && str(o.path)) {
+      out.push({t:'saved',path:o.path,note:String(o.note||'')});
+      continue;
+    }
+
     if (o.t === 'text' && str(o.md)) out.push({ t: 'text', md: String(o.md).slice(0, 20000) });
     else if (o.t === 'view' && BLOCK_KINDS.has(o.kind) && str(o.svg)) {
       const b = { t: 'view', kind: o.kind, title: short(o.title, 120), alt: short(o.alt, 400), svg: String(o.svg).slice(0, 65536) };
@@ -634,11 +655,57 @@ function toBlocks(text) {
       out.push(b);
     }
   }
-  if (!out.length && str(text)) out.push({ t: 'text', md: String(text).trim().slice(0, 20000) });
+  if (!out.length && allowPlain && str(text) && (!learning || (!objects.length && !text.trim().startsWith('{')))) out.push({ t: 'text', md: String(text).trim().slice(0, 20000) });
   return out.slice(0, 32);
 }
 
+function quickSessionsFile(id) {
+  return path.join(ROOT,'_discussion-quick',id+'.json');
+}
+function getDiscussion(id) {
+  return ID.test(id || '') ? readJson(path.join(ROOT,'discussions',id+'.json')) : null;
+}
+function discussionQuickSessions(id) {
+  return arr(readJson(quickSessionsFile(id)));
+}
+function updateQuickSession(id, current) {
+  const sessions = discussionQuickSessions(id).filter(session => session.id!==current.id);
+  writeJson(quickSessionsFile(id),[current,...sessions]);
+}
+async function discussionQuickAPI(req,res,params) {
+  const id = params.get('id');
+  if (!getDiscussion(id)) return json(res,404,{error:'not_found',message:'找不到这场讨论。'});
+  const sessions = discussionQuickSessions(id);
+  if (req.method==='DELETE') {
+    const selected = sessions.find(session => session.id===params.get('session'));
+    if (selected) {
+      writeJson(quickSessionsFile(id),sessions.filter(session => session.id!==selected.id));
+      if (selected.pendingTask) await tasks.stop(selected.pendingTask);
+    }
+    return json(res,200,{ok:true});
+  }
+  return json(res,200,{sessions:sessions.map(session => ({
+    ...session,status:tasks.tasks.get(session.pendingTask)?.status || '',
+    error:tasks.tasks.get(session.pendingTask)?.error?.message || '',
+  }))});
+}
+
+function carryDiscussionQuick(body) {
+  if (!body.discussionId && !body.sessionId) return carryQuick(ROOT,body);
+  const discussion = getDiscussion(body.discussionId);
+  const session = discussion && discussionQuickSessions(body.discussionId).find(item => item.id===body.sessionId);
+  if (!session) throw Error('找不到这份暂存讲解。');
+  const sameSource = body.slug && body.slug===discussion.origin?.slug;
+  const transferId = createHash('sha256').update([body.discussionId,session.id,body.slug||'',body.mode||''].join('|')).digest('hex').slice(0,28);
+  return carryQuick(ROOT,{
+    ...body,transferId,turns:session.turns,discussionId:body.discussionId,role:session.role,quote:session.text,
+    sourceQa:sameSource ? discussion.origin.qa : '',sourceThread:sameSource ? discussion.origin.thread : '',
+    figure:sameSource ? discussion.origin.figure : null,step:sameSource ? discussion.origin.step : null,
+  });
+}
+
 // ---------- 讲一个点（探讨页的侧边小工具） ----------
+
 async function quickLearn(req, res) {
   const body = await readBody(req, res);
   if (body === undefined) return;
@@ -646,14 +713,35 @@ async function quickLearn(req, res) {
   if (!question || question.length > 2000) return json(res, 400, { error: 'question' });
   const dir = projectDir(body?.slug);
   const topic = dir ? readJson(path.join(dir, 'topic.json')) : null;
-  const history=quickHistory(body.history);
+  let session, discussion;
+  if (body.discussionId || body.sessionId) {
+    discussion = getDiscussion(body.discussionId);
+    const selection = String(body.selection || '').trim().slice(0,800);
+    if (!discussion || !ID.test(body.sessionId || '') || !arr(discussion.statements).some(item => item.id===body.role && !item.absent) || !selection) {
+      return json(res,400,{error:'session',message:'讲解的讨论来源不完整。'});
+    }
+    session = discussionQuickSessions(body.discussionId).find(item => item.id===body.sessionId);
+    if (!session) session={id:body.sessionId,role:body.role,text:selection,turns:[]};
+    if (session.role!==body.role || session.text!==selection) return json(res,409,{error:'session',message:'当前讲解的来源已变更。'});
+    if (session.turns.length>=24) return json(res,400,{error:'session',message:'这段讲解已满 24 轮，请保存后开启新讲解。'});
+    if (tasks.live.has(session.pendingTask)) return json(res,409,{error:'running',message:'这段讲解正在生成。'});
+  }
+  const history=quickHistory(session?.turns || body.history);
   const thread=String(body.sourceThread||'');
   const context=body.includeContext===true&&dir ? [
     '主题：'+(topic?.title||''),
     ...qasOf(dir).filter(q=>(q.thread||'')===thread&&q.retention!=='temporary').slice(-4).map(q=>'学习者：'+q.q+'\n导师：'+arr(q.blocks).map(b=>b.t==='text'?b.md:b.alt||b.title||'').join('\n').slice(0,1800))
   ].join('\n\n') : '';
   let attachments;try{attachments=files.context(body.files||[],question);}catch(e){return json(res,400,{error:'files',message:safeError(e)});}
-  const t=tasks.create('quick',{prompt:quickPrompt(question,history,context)+'\n'+attachments.text,images:attachments.images,fast:body.fast!==false},{title:question,slug:body.slug||'',url:'/quick/'});
+  const selection = session && arr(discussion.statements).find(item => item.id===session.role);
+  const roleContext = selection ? '【角色原发言】\n'+selection.name+'：'+selection.claim+'\n依据：'+arr(selection.evidence).join('；') : '';
+  const url = session ? '/discuss/'+encodeURIComponent(body.discussionId)+'/#quick='+encodeURIComponent(session.id) : '/quick/';
+  const t=tasks.create('quick',{
+    prompt:quickPrompt(question,history,[context,roleContext].filter(Boolean).join('\n\n'))+'\n'+attachments.text,
+    images:attachments.images,fast:body.fast!==false,question,
+    ...(session ? {quickDiscussion:body.discussionId,quickSession:session.id} : {}),
+  },{title:question,slug:body.slug||'',url});
+  if (session) updateQuickSession(body.discussionId,{...session,pendingTask:t.id,pendingQuestion:question});
   launchTask(t);
   if(body.stream===true)return tasks.stream(t,res);
   await tasks.live.get(t.id)?.done;
@@ -906,12 +994,6 @@ function readJson(f) {
   try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; }
 }
 
-function writeJson(f, v) {
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n');
-  fs.renameSync(tmp, f);
-}
 
 function resolvedQAOrigin(qa, byId) {
   if (!qa?.origin || qa.kind === 'summary') return qa;
@@ -1029,7 +1111,18 @@ async function ask(req,res,dir) {
   let attachments;try{attachments=files.context(body.files||[],qa.q);}catch(e){return json(res,400,{error:'files',message:safeError(e)});}
   const selected=materialContext(dir,Array.isArray(body.materialIds)?body.materialIds:[]),memory=body.qa?projectMemory(dir,qa.thread||''):{text:'',entries:[]};
   qa.sources=[...selected.sources,...attachments.used];qa.knowledge='model-unverified';qa.memoryCoverage=memory.entries;
-  const t=tasks.create('ask',{prompt:flatten(turns)+(attachments.text?'\n'+attachments.text:'')+(selected.text?'\n'+selected.text:'')+(memory.text?'\n'+memory.text:'')+(body.qa?'\n'+citationRule:''),images:attachments.images,qa,outputPacing:!!body.qa},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const topic = readJson(path.join(dir,'topic.json'));
+  let guidance = '';
+  if (topic?.guided && !qa.thread && body.qa) {
+    const previous = qasOf(dir).filter(item => !item.thread && item.guideGoal && !item.interrupted && !item.generating).at(-1);
+    const action = ['start','respond','hint','next','goal'].includes(body.guideAction)
+      ? body.guideAction : previous ? 'respond' : 'start';
+    qa.guideGoal = action==='start' || action==='goal' ? qa.q : previous?.guideGoal || topic.scope || topic.title;
+    qa.guideAction = action;
+    guidance = guidedInstruction(action,qa.guideGoal);
+  }
+  const prompt = [flatten(turns),attachments.text,selected.text,memory.text,body.qa ? citationRule : '',guidance].filter(Boolean).join('\n');
+  const t=tasks.create('ask',{prompt,images:attachments.images,qa,outputPacing:!!body.qa&&!guidance},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return tasks.stream(t,res);
 }
 async function executeLearning(t,ctx) {
@@ -1037,9 +1130,10 @@ async function executeLearning(t,ctx) {
   let raw='',lastSave=0;
   const persist=(final=false,interrupted=false)=>{
     if(!projectDir(t.meta.slug))return;
-    const objects=scanObjects(raw);const blocks=objects.length?toBlocks(raw):final&&!raw.trim().startsWith('{')?toBlocks(raw):[];
+    const blocks=toBlocks(raw,{learning:true,allowPlain:final});
     if(blocks.length){const file=path.join(dir,'data','qa',t.input.qa.id+'.json'),old=readJson(file)||{};
       writeJson(file,{...old,...t.input.qa,blocks,interrupted:interrupted||undefined,generating:!final,taskId:t.id});}
+    return blocks;
   };
   try {
     const run=ctx.track(runAgent({prompt:t.input.prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,images:t.input.images,onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
@@ -1048,7 +1142,11 @@ async function executeLearning(t,ctx) {
       if(Date.now()-lastSave>500){persist();lastSave=Date.now();}
     }}));
     const r=await run.done;ctx.check();if(r.error)throw failed(r);
-    raw=r.text;persist(true);return {text:r.text,model:r.model,qaId:t.input.qa.id,sources:t.input.qa.sources,memoryCoverage:t.input.qa.memoryCoverage,knowledge:'model-unverified'};
+    raw = r.text;
+    const blocks = persist(true);
+    if (!blocks?.length) throw Error('模型没有返回可用的学习内容。');
+    const qa = t.input.qa;
+    return {text:r.text,blocks,model:r.model,qaId:qa.id,sources:qa.sources,memoryCoverage:qa.memoryCoverage,knowledge:qa.knowledge,guideGoal:qa.guideGoal,guideAction:qa.guideAction};
   }catch(e){persist(true,true);throw e;}
 }
 async function fileAPI(req,res,url,parts){
@@ -1100,9 +1198,21 @@ async function executeFileTask(t,ctx){
 async function executeAuxiliary(t,ctx) {
   const run=ctx.track(runAgent({prompt:t.input.prompt,cwd:ROOT,images:t.input.images,fast:t.input.fast||false,onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{ctx.emit({delta});if(partialField(t.text,'md')||(!t.text.trim().startsWith('{')&&t.text.trim()))t.timings.firstReadableMs??=Date.now()-t.startedAt;}}));
   const r=await run.done;ctx.check();if(r.error)throw failed(r);
-  const text=String(r.text||'').trim().slice(0,t.kind==='summary'?6000:4000);
+  const text=String(r.text||'').trim().slice(0,['summary','branch-summary'].includes(t.kind)?6000:4000);
   if(!text)throw new Error('模型没有返回正文');
-  if(t.kind==='quick')return {blocks:toBlocks(r.text)};
+  if(t.kind==='quick') {
+    const blocks=toBlocks(r.text);
+    if(!blocks.length)throw Error('模型没有给出可用的讲解。');
+    const {quickDiscussion,quickSession,question}=t.input;
+    if (quickDiscussion && quickSession) {
+      const session=discussionQuickSessions(quickDiscussion).find(item => item.id===quickSession);
+      if (session?.pendingTask===t.id) {
+        const {pendingTask,pendingQuestion,...saved}=session;
+        updateQuickSession(quickDiscussion,{...saved,turns:saved.turns.concat({question,blocks})});
+      }
+    }
+    return {blocks};
+  }
   const {id,role,question,context}=t.input;
   if(t.kind==='branch-summary'){const draft=saveBranchDraft(ROOT,t.input.branch,text);return {text,draftId:draft.id,revision:draft.revision};}
   if(t.kind==='summary')mergeDiscussion(id,{summary:text,summaryRevision:t.input.revision});

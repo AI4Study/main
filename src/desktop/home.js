@@ -43,9 +43,9 @@
     const provider = await UI.request('/api/provider');
     if (!provider.keySet) return UI.settings();
     const project = await UI.request('/api/new', {
-      q: question, order: $('order').value, files: window.FileUI?.selection() || [],
+      q: question, guided: true, order: $('order').value, files: window.FileUI?.selection() || [],
     });
-    location.href = '/' + encodeURIComponent(project.slug) + '/?ask=' + encodeURIComponent(question);
+    location.href = '/' + encodeURIComponent(project.slug) + '/?start=1';
   });
 
   $('settings-open').onclick = run(() => UI.settings());

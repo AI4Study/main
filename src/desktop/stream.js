@@ -8,16 +8,16 @@ window.VibeStream = {
     }
     return out.join('\n\n');
   },
-  async quick(body,{signal,onProgress=()=>{}}={}) {
+  async quick(body,{signal,onProgress=()=>{},resumeTask=''}={}) {
     await window.FileUI?.ready;
-    const started=Date.now();let taskId='';
+    const started=Date.now();let taskId=resumeTask;
     const cancel=()=>{if(taskId)fetch('/api/tasks/'+taskId+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});};
     signal?.addEventListener('abort',cancel,{once:true});
     let text='',status='正在发送问题',firstTextMs=null,result;
     const publish=()=>onProgress({text:this.preview(text),status,elapsedMs:Date.now()-started,firstTextMs});
     const timer=setInterval(publish,500);publish();
     try{
-      const response=await fetch('/api/quicklearn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,files:window.FileUI?.selection()||[],stream:true}),signal});
+      const response=resumeTask?await fetch('/api/tasks/'+encodeURIComponent(resumeTask)+'/stream',{signal}):await fetch('/api/quicklearn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,files:window.FileUI?.selection()||[],stream:true}),signal});
       if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.message||'没有开始讲解');}
       const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
       const line=raw=>{if(!raw.trim())return;const event=JSON.parse(raw);if(event.taskId){taskId=event.taskId;if(signal?.aborted)cancel();}if(event.error)throw Error(event.message||'讲解中断');if(event.status)status=event.status;
