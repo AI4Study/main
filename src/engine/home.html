@@ -107,13 +107,6 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
 .starters button { padding: 7px 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--sheet); color: var(--ink-2); font: inherit; font-size: 14px; cursor: pointer; transition: border-color .15s, color .15s; }
 .starters button:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule)); color: var(--ink); }
 .dw svg { display: block; width: 100%; height: auto; max-height: 300px; overflow: visible; fill: var(--ink); font-family: var(--f-body); font-size: 14px; }
-/* 文件工厂：不建项目，直接出一个能带走的 HTML */
-.factory { margin: 18px 2px 0; text-align: center; }
-.factory-btn { border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 13.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.factory-btn:hover { color: var(--accent); }
-.factory-row { margin-top: 6px; }
-.factory-row .status { margin: 0; }
-
 /* UI refinement: keep the record library aligned with the desktop workspace. */
 :root { --accent: #5548B4; --accent-soft: #ECE9FA; }
 @media (prefers-color-scheme: dark) { :root { --accent: #A79FF2; --accent-soft: #29264A; } }
@@ -139,13 +132,6 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
   </form>
   <div class="starters" id="starters" hidden></div>
   <p class="status" id="status" hidden></p>
-  <p class="factory" id="factory-wrap"><button type="button" class="factory-btn" id="factory-open">快速生成一页能带走的学习页</button></p>
-  <form class="ask-row factory-row" id="factory-form" hidden>
-    <label for="fq" hidden>想生成的话题</label>
-    <textarea id="fq" rows="1" placeholder="一个话题，生成一页能带走的学习页"></textarea>
-    <button type="submit" class="send" id="fgo" title="生成（Enter）" aria-label="生成"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-  </form>
-  <p class="status" id="fstatus" hidden></p>
   <div id="projects" hidden><p class="list-h">学过的主题</p><div class="list" id="list"></div></div>
   <div id="discussions"><div class="history-tools"><label>搜索讨论记录<input id="discussion-search" type="search" placeholder="搜索题目、发言或追问"></label><button type="button" id="discussion-refresh">刷新</button></div><p id="discussion-count" role="status"></p><p class="list-h">多视角探讨</p><div class="list" id="dlist"></div><div class="row"><button type="button" id="discussion-prev">上一页</button><span id="discussion-page"></span><button type="button" id="discussion-next">下一页</button></div></div>
   <div id="models" hidden><p class="list-h">思维模型</p><div class="mlist" id="mlist"></div></div>
@@ -357,53 +343,6 @@ __DIAGRAM_SCRIPT__
       $('go').disabled = false;
     }
   }
-
-  // 文件工厂：一个话题，生成一个独立的 HTML 学习页，直接下载。双击就能看，不联网
-  $('factory-open').addEventListener('click', () => {
-    $('factory-wrap').hidden = true;
-    $('factory-form').hidden = false;
-    $('fq').focus();
-  });
-  $('fq').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('factory-form').requestSubmit(); }
-  });
-  $('factory-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const q = $('fq').value.trim();
-    if (!q) return;
-    if (!(await window.appHasKey?.())) {
-      $('fstatus').hidden = false;
-      $('fstatus').textContent = '还没填写模型接口。点左边「设置」填好后再试。';
-      window.appOpenSettings?.();
-      return;
-    }
-    const st = $('fstatus');
-    st.hidden = false;
-    st.classList.add('wait');
-    const paint = () => { st.textContent = waitLine('factory'); };
-    paint();
-    const timer = setInterval(paint, 1000);
-    $('fgo').disabled = true;
-    try {
-      const r = await fetch('/api/learning-page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.message || '没生成出来');
-      const blob = new Blob([j.html], { type: 'text/html;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = String(j.title || '学习页').replace(/[\\/:*?"<>|]/g, '') + '.html';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      st.textContent = '生成好了。双击下载的文件就能看。';
-    } catch (err) {
-      st.textContent = err.message || '没生成出来，再试一次。';
-    }
-    clearInterval(timer);
-    st.classList.remove('wait');
-    $('fgo').disabled = false;
-  });
 
   // 每隔几秒看一眼：新项目起好了标题就换上；页面代码改了，手上没在写就刷新
   async function poll() {

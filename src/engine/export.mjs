@@ -14,6 +14,32 @@ export function exportBlocks(qa){
   return b;
  });
 }
+function embedSourcePreviews(sources, store) {
+  for (const source of arr(sources)) for (const preview of arr(source.previews)) {
+    try {
+      const asset = store.asset(source.scope, source.id, preview.name);
+      const format = preview.name.endsWith('.png') ? 'png' : 'jpeg';
+      preview.dataURL = 'data:image/'+format+';base64,'+fs.readFileSync(asset.file).toString('base64');
+    } catch { /* 旧记录找不到原图时，仍可保留来源文字。 */ }
+  }
+}
+export function answerHTML(qa, root) {
+  const question = String(qa.q || '').trim().toWellFormed();
+  const heading = question.replace(/\s+/g, ' ');
+  const shortHeading = Array.from(heading).slice(0,48).join('');
+  const title = shortHeading ? shortHeading+(shortHeading!==heading?'…':'') : '学习页';
+  const filename = shortHeading.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim();
+  const extra = arr(qa.extra).flatMap(item => arr(item?.blocks));
+  const blocks = exportBlocks({blocks:[...arr(qa.blocks),...extra]});
+  const sources = structuredClone(arr(qa.sources));
+  embedSourcePreviews(sources, new FileStore(root));
+  const item = {q:question===title?'':question,blocks,sources,knowledge:qa.knowledge,offline:true};
+  return {
+    name: (filename ? filename+' - ' : '')+'学习页.html',
+    html: standaloneHTML({title,groups:[{items:[item]}]}),
+  };
+}
+
 export function exportSnapshot(dir,root,pages,qas){
  const topic=read(path.join(dir,'topic.json'))||{},slug=path.basename(dir),temporary=new Set(pages.filter(p=>p.retention==='temporary').map(p=>p.id));
  let changed=true;while(changed){changed=false;for(const p of pages)if(p.id&&temporary.has(p.parent)&&!temporary.has(p.id)){temporary.add(p.id);changed=true;}}
@@ -35,7 +61,7 @@ export function exportSnapshot(dir,root,pages,qas){
   discussions.push(copy);
  }
  const sourceStore=new FileStore(root);
- for(const q of [...qas,...discussions])for(const source of q.sources||[])for(const preview of source.previews||[]){try{const asset=sourceStore.asset(source.scope,source.id,preview.name);preview.dataURL='data:image/'+(preview.name.endsWith('.png')?'png':'jpeg')+';base64,'+fs.readFileSync(asset.file).toString('base64');}catch{}}
+ for (const q of [...qas,...discussions]) embedSourcePreviews(q.sources, sourceStore);
  const byId=new Map(qas.map(q=>[q.id,q]));
  const groups=pages.filter(p=>!temporary.has(p.id)&&threads.has(p.id)).map(p=>({
   id:id('p',p.id||'main'),title:p.id?p.title:'主线',page:p,

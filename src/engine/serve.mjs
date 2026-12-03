@@ -16,7 +16,7 @@ import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, setPro
 import { MODES, rolePrompt, mapPrompt, summaryPrompt, parseObject as parseModelObject, asStatement, asMap } from './perspectives.mjs';
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
-import {exportSnapshot,htmlExport,markdownExport,projectFiles} from './export.mjs';
+import {answerHTML,exportSnapshot,htmlExport,markdownExport,projectFiles} from './export.mjs';
 
 import { complete, safeError } from '../core/provider.mjs';
 import {discussionLinks,discussionRevision,integrateDiscussion} from '../core/discussion-links.mjs';
@@ -200,6 +200,14 @@ async function handle(req, res) {
   const data = path.join(dir, 'data');
   const p = url.searchParams;
   switch (`${req.method} ${parts[2]}`) {
+    case 'GET answer-html': {
+      const id = p.get('id') || '';
+      const qa = ID.test(id) ? readJson(path.join(data, 'qa', id+'.json')) : null;
+      if (!qa?.id || !arr(qa.blocks).length) return json(res, 404, {message:'找不到可导出的回答。'});
+      if (qa.generating || qa.interrupted) return json(res, 409, {message:'答完后就能生成离线学习页。'});
+      const page = answerHTML(qa, ROOT);
+      return download(res, page.name, page.html, 'text/html; charset=utf-8');
+    }
     case 'GET discussions':
       return json(res,200,{discussions:discussionLinks(ROOT,slug)});
     case 'GET rev':

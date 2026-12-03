@@ -138,6 +138,7 @@ a { color: var(--accent); }
 .toc-temp .toc-i.now { color: var(--accent); }
 select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cursor: pointer; }
 /* 从多视角探讨带回来的卡片：和普通回答区分开，但不用另一种版式 */
+.answer-download { align-self: flex-start; text-underline-offset: 3px; }
 .qa.summary .a { border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent-soft) 40%, var(--sheet)); }
 .summary-src { margin: 0; font-size: 12.5px; color: var(--ink-3); }
 .temp-note { margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--rule); border-radius: 8px; color: var(--ink-2); font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -1369,8 +1370,10 @@ __SOURCES_SCRIPT__
     }
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
+    const offline = !isLesson(qa) && !qa.generating && !qa.interrupted && arr(qa.blocks).length
+      ? '<a class="answer-download linkish" href="api/answer-html?id='+encodeURIComponent(qa.id)+'" download>生成离线学习页</a>' : '';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + SourceUI.notes(qa) + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div>'+discussionNodes(qa)+'</article>';
+      '<div class="a">' + inner + SourceUI.notes(qa) + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + offline + rt + '</div>'+discussionNodes(qa)+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
