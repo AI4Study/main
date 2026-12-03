@@ -663,7 +663,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
           <button class="btn sm" type="button" id="guide-cancel">取消</button>
         </div>
         <p class="guide-context hint" id="guide-context" hidden><span id="guide-context-label"></span><button type="button" class="linkish" id="guide-context-clear">移除图解引用</button></p>
+        <div data-chat-file-list hidden aria-label="本次附件"></div>
         <div class="ask-row">
+          <div data-chat-attachments></div>
           <label class="sr" for="ask-input">你的问题</label>
           <textarea id="ask-input" rows="1" placeholder="想到什么就问"></textarea>
           <button type="button" class="send stop" id="btn-stop" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg></button>

@@ -173,7 +173,9 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
       <summary>材料（可选）</summary>
       <div id="inherited-materials"></div><textarea id="material" placeholder="要放在一起看的材料。从学习页分叉过来的，那一段已经写在这里了。"></textarea>
     </details>
+    <div data-chat-file-list hidden aria-label="本次附件"></div>
     <div class="row">
+      <div data-chat-attachments></div>
       <button type="button" class="go" id="go">开始探讨</button>
       <button type="button" class="go" id="stop" hidden>停止</button>
       <button type="button" class="btn" id="open-quick-sessions" hidden>暂存讲解</button>
@@ -752,10 +754,11 @@ __SOURCES_SCRIPT__
     quickCtx=null;quickSessions=new Map();hideQuick();quickList();
     watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch);
   });
-  if(taskId)fetch('/api/tasks/'+taskId).then(r=>r.json()).then(t=>{
+  if(saved.status==='completed')$('status').textContent='讨论已完成 · 已保存';
+  else if(taskId)fetch('/api/tasks/'+taskId).then(r=>r.json()).then(t=>{
     if(epoch!==0||taskId!==t.id)return;
-    if(t.status==='running')watchDiscussion(fetch('/api/tasks/'+t.id+'/stream'),epoch,t.startedAt);
-    else if(t.status!=='completed')$('status').textContent=t.error?.message||'讨论尚未完成，可在后台任务中继续。';
+    if(t.status==='running'||t.status==='completed')watchDiscussion(fetch('/api/tasks/'+t.id+'/stream'),epoch,t.startedAt);
+    else $('status').textContent=t.error?.message||'讨论尚未完成，可在后台任务中继续。';
   }).catch(()=>{});
   // A draft is always reviewed before the user explicitly starts the discussion.
 })();

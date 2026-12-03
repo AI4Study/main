@@ -19,8 +19,9 @@ window.waitLine = function (slot) {
 (() => {
   'use strict';
   const path = location.pathname;
-  const learnOn = path === '/' || path.startsWith('/_course/');
-  const discussOn = path.startsWith('/discuss');
+  const desktop = '__WORKBENCH_KIND__' === 'desktop';
+  const discussOn = path.startsWith('/discuss/');
+  const learnOn = !discussOn && (path === '/' || path === '/learn/' || !!document.getElementById('ask-form'));
   const style = document.createElement('style');
   style.textContent = `
     #app-side { position: fixed; z-index: 50; left: 0; top: 0; bottom: 0; width: 208px; display: flex; flex-direction: column; gap: 4px; padding: 48px 12px 16px; background: var(--sheet, #fff); border-right: 1px solid var(--rule, #dce1e7); overflow: auto; }
@@ -57,9 +58,9 @@ window.waitLine = function (slot) {
   side.id = 'app-side';
   side.innerHTML = `
     <a class="brand" href="/">一问生枝</a>
-    <a class="mode" href="/">工作台</a>
-    <a class="mode ${learnOn ? 'on' : ''}" href="/learn/">+ Vibe Learning</a>
-    <a class="mode ${discussOn ? 'on' : ''}" href="/discuss/">我们的 + AI</a>
+    <a class="mode ${discussOn ? 'on' : ''}" href="${desktop ? '/' : '/discuss/'}">交叉探讨</a>
+    <a class="mode ${learnOn && path !== '/learn/' ? 'on' : ''}" href="${desktop ? '/?mode=learning' : '/learn/'}">循序渐进学习</a>
+    <a class="mode ${path === '/learn/' ? 'on' : ''}" href="/learn/">全部记录</a>
     <a class="mode" href="/quick/">快速讲解</a><a class="mode" href="/prompts/">内置 Prompt 文档</a><div class="spacer"></div>
     <p class="need" id="app-need" hidden>还没填写模型接口。点下面的「设置」填好后再用。</p>
     <button type="button" class="set" id="app-open-settings">设置</button>

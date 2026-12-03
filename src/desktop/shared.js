@@ -75,4 +75,4 @@ window.VibeUI = {
 
 { const script=document.createElement('script');script.src='/tasks.js';document.head.append(script); }
 
-{ const script=document.createElement('script');script.src='/files-ui.js';document.head.append(script); }
+if (!window.FileUI) { const script=document.createElement('script');script.src='/files-ui.js';document.head.append(script); }

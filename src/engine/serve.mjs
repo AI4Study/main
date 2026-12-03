@@ -122,7 +122,8 @@ async function handle(req, res) {
   if(url.pathname==='/tasks.js'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,'tasks.js')).pipe(res);}
   if (url.pathname === '/shell.js' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-    return fs.createReadStream(path.join(HERE, 'shell.js')).pipe(res);
+    const script = fs.readFileSync(path.join(HERE,'shell.js'),'utf8');
+    return res.end(script.replace('__WORKBENCH_KIND__',desktopHooks.homePage ? 'desktop' : 'legacy'));
   }
   const parts = url.pathname.split('/').filter(Boolean);
 
@@ -361,7 +362,9 @@ async function discuss(req, res) {
   writeJson(file,{id,question,mode,material,origin,statements:[],followups:[],map:null,status:'running',createdAt:new Date().toISOString(),label:'AI 模拟视角',sourceContext:originData.snapshot,materialIds:body.materialIds,sources:[...originData.sources,...(material?[manualSource]:[]),...attachments.used]});
   const t=tasks.create('discuss',{id,mode,frozen,images:attachments.images},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
   mergeDiscussion(id,{taskId:t.id});
-  launchTask(t); return tasks.stream(t,res);
+  launchTask(t);
+  if (body.background === true) return json(res,202,{id,taskId:t.id});
+  return tasks.stream(t,res);
 }
 function originContext(o){return learningOrigin(ROOT,o).text;}
 

@@ -9,50 +9,50 @@
 <body class="desktop-home">
   <div class="layout">
     <aside class="sidebar" aria-label="工作台侧栏">
-      <div class="brand"><span class="brandmark" aria-hidden="true">◈</span><div>一问生枝<small>探索式学习工作台</small></div></div>
-      <form class="sidebar-mode" id="discussion-form" aria-labelledby="discussion-mode-title">
-        <h2 id="discussion-mode-title">交叉探讨</h2>
-        <textarea id="discussion-question" aria-label="想探讨的问题" rows="2" maxlength="4000" placeholder="你想听听哪些不同的看法？" required></textarea>
-        <select id="modes" aria-label="交叉探讨方式">
-          <option value="cross">文理交叉</option>
-          <option value="levels">高低层次交叉（理工）</option>
-          <option value="branches">学科分支讨论（文科）</option>
-        </select>
-        <button class="primary" id="start-discuss" type="submit">准备探讨</button>
-      </form>
-      <form class="sidebar-mode" id="learning-form" aria-labelledby="learning-mode-title">
-        <h2 id="learning-mode-title">循序渐进学习</h2>
-        <textarea id="learning-question" aria-label="想学懂的问题" rows="2" maxlength="4000" placeholder="你想一步步学懂什么？" required></textarea>
-        <button class="teal" id="start-learn" type="submit">开始学习</button>
-      </form>
-      <p id="status" class="notification" role="status" hidden></p>
-      <button class="navitem" id="quick-open" type="button">＋ &nbsp; 快速讲解</button>
-      <a class="navitem action-link" href="/learn/">▱ &nbsp; 全部学习记录</a>
-      <div class="side-label">最近的探索</div>
-      <div class="tree" id="tree"></div>
+      <div class="brand"><span class="brandmark" aria-hidden="true">◈</span>一问生枝</div>
+      <nav class="workspace-modes" aria-label="切换学习模式">
+        <button class="navitem active" id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace">交叉探讨</button>
+        <button class="navitem" id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace">循序渐进学习</button>
+      </nav>
+      <div class="workspace-history" id="tree" aria-label="最近的对话" hidden></div>
       <div class="sidebar-bottom">
-        <button class="navitem" id="prompts-open" type="button">▤ &nbsp; 内置 Prompt 文档</button>
-        <button class="navitem" id="settings-open" type="button">⚙ &nbsp; 模型与设置</button>
+        <a class="navitem action-link" href="/learn/">全部记录</a>
+        <button class="navitem" id="quick-open" type="button">快速讲解</button>
+        <button class="navitem" id="prompts-open" type="button">内置 Prompt 文档</button>
+        <button class="navitem" id="settings-open" type="button">模型与设置</button>
       </div>
     </aside>
-    <main class="main">
+    <main class="main" id="workspace" aria-labelledby="workspace-title">
       <header class="topbar">
-        <span class="crumb">学习工作台</span>
+        <span class="workspace-mode-label" id="workspace-mode-label">交叉探讨</span>
         <div class="row"><span class="connect-state" id="connection-state">正在读取模型设置</span><button class="small" id="import" type="button">导入项目</button></div>
       </header>
-      <div class="content">
-        <section class="intro">
-          <h1>让一个问题，长出更多理解。</h1>
-          <p>先看清不同观点，再把不懂的地方一步步讲懂。</p>
-        </section>
-        <div class="composer-footer" aria-label="工作台资料库"></div>
-        <div class="row spread recent-heading"><h2>最近的探索</h2><a class="action-link" href="/learn/">全部记录</a></div>
-        <div class="recent-grid" id="recent"></div>
+      <div class="workspace-chat">
+        <div class="workspace-start">
+          <h1 id="workspace-title">你想探讨什么？</h1>
+          <form class="composer chat-composer" id="workspace-form">
+            <textarea id="workspace-question" aria-label="想探讨的问题" rows="2" maxlength="4000" placeholder="输入一个想从不同视角理解的问题" required></textarea>
+            <div data-chat-file-list hidden aria-label="本次附件"></div>
+            <div class="chat-controls">
+              <div data-chat-attachments></div>
+              <label class="chat-mode-field" id="discussion-style"><span class="workspace-sr">交叉探讨方式</span>
+                <select id="modes">
+                  <option value="cross">文理交叉</option>
+                  <option value="levels">高低层次</option>
+                  <option value="branches">学科分支</option>
+                </select>
+              </label>
+              <button class="chat-send" id="workspace-send" type="submit" aria-label="发送" title="发送（Enter）" disabled><span aria-hidden="true">↑</span></button>
+            </div>
+          </form>
+          <p class="workspace-status" id="status" role="status" hidden></p>
+        </div>
       </div>
     </main>
   </div>
   <div id="settings-panel" hidden></div>
   <script src="/desktop-assets/provider-form.js"></script>
+  <script src="/files-ui.js"></script>
   <script src="/desktop-assets/shared.js"></script>
   <script src="/desktop-assets/home.js"></script>
 </body>
