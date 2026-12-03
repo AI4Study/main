@@ -27,7 +27,7 @@ import {EXTENSIONS,MAX_UPLOAD} from '../core/file-parser.mjs';
 import {TaskStore} from '../core/tasks.mjs';
 import {quickPrompt,quickHistory,carryQuick} from '../core/quick-session.mjs';
 import {writeJsonAtomic as writeJson} from '../core/json-storage.mjs';
-import {guidedInstruction} from './learning-workflow.mjs';
+import {drawingInstruction, guidedInstruction, guideOptions, structuredVisual} from './learning-workflow.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 let ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(HERE, 'data');
@@ -41,7 +41,7 @@ const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
-const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'perspectives.mjs', 'zip.mjs', 'standalone.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'perspectives.mjs', 'zip.mjs', 'standalone.mjs', 'learning-workflow.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -228,6 +228,11 @@ async function handle(req, res) {
       const body = await readBody(req, res);
       if (body === undefined) return;
       const old=readJson(f)||{};for(const key of ['knowledge','memoryCoverage','sources'])if(body[key]===undefined&&old[key]!==undefined)body[key]=old[key];
+      if (old.guideDiagram) {
+        body.guideDiagram = old.guideDiagram;
+        const diagrams = arr(old.blocks).filter(block => block.guideTask);
+        if (diagrams.length) body.blocks = [...arr(body.blocks).filter(block => !block.guideTask), ...diagrams];
+      }
       writeJson(f, body);
       return json(res, 200, { ok: true });
     }
@@ -258,6 +263,8 @@ async function handle(req, res) {
     }
     case 'POST ask':
       return ask(req, res, dir);
+    case 'POST guide-diagram':
+      return requestGuideDiagram(req, res, dir);
     case 'GET files':
       return json(res, 200, { files: listFiles(dir) });
     case 'GET file': {
@@ -376,6 +383,7 @@ function launchTask(t) {
   tasks.start(t,async(task,ctx)=>{
     if(task.kind==='discuss')return executeDiscussion(task,ctx);
     if(task.kind==='ask')return executeLearning(task,ctx);
+    if(task.kind==='guide-diagram')return executeGuideDiagram(task,ctx);
     if(task.kind==='file-parse'||task.kind==='file-ocr')return executeFileTask(task,ctx);
     return executeAuxiliary(task,ctx);
   });
@@ -398,7 +406,10 @@ async function taskAPI(req,res,url,parts) {
   if(req.method==='POST'&&parts[3]==='resume'){
     if(tasks.live.has(id))return json(res,200,tasks.snapshot(t));
     if(t.status==='completed')return json(res,409,{error:'completed'});
-    if(['ask','branch-summary'].includes(t.kind)&&!projectDir(t.meta.slug))return json(res,404,{error:'project_deleted'});
+    if(['ask','branch-summary','guide-diagram'].includes(t.kind)&&!projectDir(t.meta.slug))return json(res,404,{error:'project_deleted'});
+    if (t.kind === 'guide-diagram' && guideQA(projectDir(t.meta.slug), t.input.qaId)?.guideDiagram?.taskId !== t.id) {
+      return json(res,409,{message:'这张图已有新的生成任务。'});
+    }
     t.text='';t.events=[];t.result=null;
     launchTask(t);return json(res,202,tasks.snapshot(t));
   }
@@ -635,12 +646,18 @@ function scanObjects(text) {
 }
 const BLOCK_KINDS = new Set(['draw', 'steps']);
 const LEGACY_VIEW_KINDS = new Set(['tree','web','flow','compare','cause','analogy','layers','instance','timeline','scale','formula']);
-function toBlocks(text,{learning=false,allowPlain=true}={}) {
+function toBlocks(text,{learning=false,allowPlain=true,guided=false,objects=scanObjects(text)}={}) {
   const out = [];
-  const objects = scanObjects(text);
+  let hasVisual = false;
   for (const o of objects) {
+    if (guided && o.t === 'visual' && !hasVisual) {
+      const diagram = structuredVisual(o);
+      if (diagram) { out.push(diagram); hasVisual = true; }
+      continue;
+    }
     if (learning && o.t==='view' && (BLOCK_KINDS.has(o.kind) || LEGACY_VIEW_KINDS.has(o.kind))) {
-      out.push(o);
+      if (!guided || !hasVisual) out.push(o);
+      hasVisual = true;
       continue;
     }
     if (learning && o.t==='saved' && str(o.path)) {
@@ -1012,7 +1029,14 @@ function listCol(data, col, orderBy) {
     .map((n) => ({ id: n.slice(0, -5), data: readJson(path.join(data, col, n)) }))
     .filter((d) => d.data && typeof d.data === 'object');
   const byId = new Map(docs.map(d => [d.data.id || d.id,d.data]));
-  for (const d of docs) d.data = resolvedQAOrigin(d.data,byId);
+  for (const d of docs) {
+    d.data = resolvedQAOrigin(d.data,byId);
+    const diagram = d.data.guideDiagram;
+    if (diagram?.status === 'running' && !tasks.live.has(diagram.taskId)) {
+      const task = tasks.tasks.get(diagram.taskId);
+      if (task?.status !== 'running') d.data = {...d.data,guideDiagram:{...diagram,status:task?.status || 'interrupted'}};
+    }
+  }
   if (orderBy) docs.sort((a, b) => String(a.data[orderBy] ?? '').localeCompare(String(b.data[orderBy] ?? '')));
   return docs;
 }
@@ -1119,10 +1143,12 @@ async function ask(req,res,dir) {
       ? body.guideAction : previous ? 'respond' : 'start';
     qa.guideGoal = action==='start' || action==='goal' ? qa.q : previous?.guideGoal || topic.scope || topic.title;
     qa.guideAction = action;
-    guidance = guidedInstruction(action,qa.guideGoal);
+    const figure = guideFigureContext(dir, body.guideFigure);
+    if (figure) qa.guideFigure = figure.anchor;
+    guidance = guidedInstruction(action,qa.guideGoal,figure?.text);
   }
-  const prompt = [flatten(turns),attachments.text,selected.text,memory.text,body.qa ? citationRule : '',guidance].filter(Boolean).join('\n');
-  const t=tasks.create('ask',{prompt,images:attachments.images,qa,outputPacing:!!body.qa&&!guidance},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const prompt = [guidance,flatten(turns),attachments.text,selected.text,memory.text,body.qa ? citationRule : ''].filter(Boolean).join('\n');
+  const t=tasks.create('ask',{prompt,images:attachments.images,qa,guided:!!guidance,outputPacing:!!body.qa&&!guidance},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return tasks.stream(t,res);
 }
 async function executeLearning(t,ctx) {
@@ -1130,10 +1156,28 @@ async function executeLearning(t,ctx) {
   let raw='',lastSave=0;
   const persist=(final=false,interrupted=false)=>{
     if(!projectDir(t.meta.slug))return;
-    const blocks=toBlocks(raw,{learning:true,allowPlain:final});
-    if(blocks.length){const file=path.join(dir,'data','qa',t.input.qa.id+'.json'),old=readJson(file)||{};
-      writeJson(file,{...old,...t.input.qa,blocks,interrupted:interrupted||undefined,generating:!final,taskId:t.id});}
-    return blocks;
+    const {qa,guided} = t.input;
+    const objects = scanObjects(raw);
+    const blocks = toBlocks(raw,{learning:true,guided,objects,allowPlain:final});
+    if (!blocks.length) return;
+    const file = guideQAFile(dir,qa.id);
+    const old = readJson(file) || {};
+    const meta = guided && final && !interrupted ? guideOptions(objects) : null;
+    const saved = {
+      ...old, ...qa, blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
+      ...(meta ? {guideGoal:meta.goal || qa.guideGoal, guideOptions:meta.options} : {}),
+    };
+    writeJson(file,saved);
+    const drawing = meta && !blocks.some(block => block.t === 'view')
+      && objects.find(object => object.t === 'visual' && object.kind === 'custom' && str(object.brief));
+    if (drawing) {
+      try { startGuideDiagram(dir,saved,drawing.brief); }
+      catch {
+        saved.guideDiagram = {status:'failed',message:'图解未能开始，可以重试。'};
+        try { writeJson(file,saved); } catch { /* The completed text was already saved. */ }
+      }
+    }
+    return saved;
   };
   try {
     const run=ctx.track(runAgent({prompt:t.input.prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,images:t.input.images,onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
@@ -1143,12 +1187,100 @@ async function executeLearning(t,ctx) {
     }}));
     const r=await run.done;ctx.check();if(r.error)throw failed(r);
     raw = r.text;
-    const blocks = persist(true);
-    if (!blocks?.length) throw Error('模型没有返回可用的学习内容。');
-    const qa = t.input.qa;
-    return {text:r.text,blocks,model:r.model,qaId:qa.id,sources:qa.sources,memoryCoverage:qa.memoryCoverage,knowledge:qa.knowledge,guideGoal:qa.guideGoal,guideAction:qa.guideAction};
+    const qa = persist(true);
+    if (!qa?.blocks.length) throw Error('模型没有返回可用的学习内容。');
+    const {blocks,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideDiagram,guideFigure} = qa;
+    if (t.input.guided && blocks.some(block => block.t === 'view')) t.timings.firstDiagramMs = Date.now()-t.startedAt;
+    return {text:r.text,blocks,model:r.model,qaId:qa.id,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideDiagram,guideFigure};
   }catch(e){persist(true,true);throw e;}
 }
+function guideQAFile(dir,id) {
+  return path.join(dir,'data','qa',id+'.json');
+}
+function guideQA(dir,id) {
+  return typeof id === 'string' && ID.test(id) ? readJson(guideQAFile(dir,id)) : null;
+}
+function guideFigureContext(dir,anchor) {
+  if (!anchor || !Number.isInteger(anchor.block) || anchor.block < 0) return null;
+  const answer = guideQA(dir,anchor.qa);
+  const block = arr(answer?.blocks).concat(arr(answer?.extra).flatMap(extra => arr(extra.blocks)))[anchor.block];
+  if (answer?.thread || answer?.generating || block?.t !== 'view') return null;
+  const steps = block.kind === 'steps' ? arr(block.steps) : [];
+  const step = Number.isInteger(anchor.step) ? steps[anchor.step-1] : null;
+  return {
+    anchor: {qa:answer.id,block:anchor.block,...(step ? {step:anchor.step} : {})},
+    text: ['【学习者正在看的图】' + short(block.title || block.alt,180),
+      '这张图出自问题：' + short(answer.q,500),
+      step ? '当前第 ' + anchor.step + ' 步：' + short(step.md || step.say || step.label,450) : short(block.alt,350),
+    ].filter(Boolean).join('\n'),
+  };
+}
+
+function startGuideDiagram(dir,qa,brief='') {
+  const previous = tasks.tasks.get(qa.guideDiagram?.taskId);
+  if (previous && ['queued','running','completed'].includes(previous.status)) return previous;
+  const input = {qaId:qa.id,prompt:drawingInstruction(qa,brief)};
+  const task = tasks.create('guide-diagram',input,{slug:path.basename(dir),title:'图解 · '+short(qa.q,65),url:'/'+path.basename(dir)+'/#q='+qa.id});
+  qa.guideDiagram = {taskId:task.id,status:'running'};
+  writeJson(guideQAFile(dir,qa.id),qa);
+  launchTask(task);
+  return task;
+}
+
+async function requestGuideDiagram(req,res,dir) {
+  const body = await readBody(req,res);
+  if (body === undefined) return;
+  const qa = guideQA(dir,body?.id);
+  if (!readJson(path.join(dir,'topic.json'))?.guided || !qa?.id || qa.thread || !qa.guideGoal || qa.generating || qa.interrupted) {
+    return json(res,404,{message:'找不到可补图的学习回答。'});
+  }
+  const task = startGuideDiagram(dir,qa,body?.brief);
+  return json(res,202,{taskId:task.id,status:task.status});
+}
+
+async function executeGuideDiagram(task,ctx) {
+  const dir = projectDir(task.meta.slug);
+  const id = task.input.qaId;
+  const current = () => dir && guideQA(dir,id);
+  function update(status,message='',diagram) {
+    const qa = current();
+    if (!qa || qa.guideDiagram?.taskId !== task.id) return false;
+    if (diagram && !arr(qa.blocks).some(block => block.guideTask === task.id)) {
+      qa.blocks = [...arr(qa.blocks),{...diagram,guideTask:task.id}];
+    }
+    qa.guideDiagram = {taskId:task.id,status,...(message ? {message} : {})};
+    writeJson(guideQAFile(dir,id),qa);
+    return true;
+  }
+  if (!update('running')) throw Error('这条学习回答已不存在。');
+  try {
+    const run = ctx.track(runAgent({prompt:task.input.prompt,cwd:dir,fast:true,onStatus:status=>ctx.emit({status},{progress:status})}));
+    const result = await run.done;
+    ctx.check();
+    if (result.error) throw failed(result);
+    const objects = scanObjects(result.text);
+    let diagram = objects.map(structuredVisual).find(Boolean);
+    if (!diagram) {
+      const candidate = objects.find(object => object.t === 'view' && BLOCK_KINDS.has(object.kind));
+      const svg = stripUnsafeSVG(candidate?.svg);
+      const steps = arr(candidate?.steps).slice(0,6).filter(step => str(step?.md) || str(step?.say))
+        .map(step => ({md:short(step.md,500),say:short(step.say,500)}));
+      const drawable = /<(?:path|rect|circle|ellipse|line|polygon|polyline|text|use)\b/.test(svg);
+      if (drawable && (candidate.kind === 'draw' || steps.length >= 2)) {
+        diagram = {t:'view',kind:candidate.kind,title:short(candidate.title,100),alt:short(candidate.alt,320),svg,...(candidate.kind === 'steps' ? {steps} : {})};
+      }
+    }
+    if (!diagram) throw Error('这次没有生成可显示的图，可以重试。');
+    if (!update('completed','',diagram)) throw Error('这条学习回答已不存在。');
+    task.timings.firstDiagramMs = Date.now()-task.startedAt;
+    return {qaId:id,blocks:[diagram]};
+  } catch (error) {
+    const status = task.status === 'running' ? 'failed' : task.status;
+    update(status,status === 'failed' ? safeError(error) : '');
+    throw error;
+  }
+}
+
 async function fileAPI(req,res,url,parts){
  const scope=url.searchParams.get('scope')||'library',id=parts[2];
  try{

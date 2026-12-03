@@ -23,12 +23,6 @@
       <form class="sidebar-mode" id="learning-form" aria-labelledby="learning-mode-title">
         <h2 id="learning-mode-title">循序渐进学习</h2>
         <textarea id="learning-question" aria-label="想学懂的问题" rows="2" maxlength="4000" placeholder="你想一步步学懂什么？" required></textarea>
-        <select id="order" aria-label="讲解顺序">
-          <option value="concrete">具体到抽象</option>
-          <option value="abstract">抽象到具体</option>
-          <option value="deps">依赖递进</option>
-          <option value="overview">总分展开</option>
-        </select>
         <button class="teal" id="start-learn" type="submit">开始学习</button>
       </form>
       <p id="status" class="notification" role="status" hidden></p>

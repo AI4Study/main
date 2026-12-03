@@ -17,11 +17,13 @@
       const next=JSON.stringify(data)+(count?Math.floor(Date.now()/1000):'');if(signature===next)return;signature=next;
       const show=data.filter(t=>t.status!=='completed'||Date.now()-t.updatedAt<86400000).slice(0,12);
       box.querySelector('#task-list').innerHTML=show.length?show.map(t=>{
+        const diagramTime=t.timings?.firstDiagramMs;
         const time=t.timings?.firstReadableMs;
         const result=t.result?.blocks?.map(b=>b.md||b.alt||'').filter(Boolean).join('\n\n');
         return '<article><p><b>'+esc(t.meta.title)+'</b></p><p>'+esc(labels[t.status]||t.status)+(t.status==='running'?' · '+esc(t.progress||'等待响应')+' · 已用 '+Math.floor((Date.now()-t.startedAt)/1000)+' 秒':'')+'</p>'+
           (t.error?'<p class="task-error">'+esc(t.error.message)+'</p>':'')+
           (time!=null?'<p>首段可读内容 '+(time/1000).toFixed(1)+' 秒'+(t.timings.totalMs!=null?' · 总用时 '+(t.timings.totalMs/1000).toFixed(1)+' 秒':'')+'</p>':'')+
+          (diagramTime!=null?'<p>可用图解 '+(diagramTime/1000).toFixed(1)+' 秒</p>':'')+
           '<a href="'+esc(t.meta.url)+'">'+(t.status==='running'?'查看进度':'打开记录')+'</a>'+
           (t.status==='running'?'<button data-task-action="cancel" data-task="'+t.id+'">停止</button>':t.status!=='completed'?'<button data-task-action="resume" data-task="'+t.id+'">'+(t.kind==='discuss'?'继续未完成阶段':'重新生成')+'</button>':'')+
           (result?'<details><summary>查看已生成内容</summary><div class="task-result">'+esc(result)+'</div></details>':'')+'</article>';
