@@ -614,6 +614,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
 .qa-discussions{display:grid;gap:8px;margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:7px}.qa-discussions a{display:block;font-size:13px;line-height:1.7;overflow-wrap:anywhere}.qa-discussions small{display:block;color:var(--ink-3)}.discussion-map-node{display:block;text-decoration:none;line-height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:0 8px;box-sizing:border-box}
 .diagram-fallback{padding:14px 16px;border:1px dashed var(--warn);border-radius:10px;color:var(--ink-2);background:var(--sheet)}.diagram-fallback p{margin:0 0 6px}.diagram-fallback small{color:var(--ink-3)}
+.source-notes{margin-top:16px;font-size:13px;color:var(--ink-2)}.source-notes blockquote{white-space:pre-wrap;border-left:3px solid var(--rule);padding-left:12px}.source-notes section{padding:12px;scroll-margin-top:40px}.source-notes section:target{background:var(--accent-soft)}
 </style>
 
 <div class="app" id="app">
@@ -667,6 +668,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <script type="application/json" id="discussion-links-data">__DISCUSSIONS_JSON__</script>
 <script>
 __DIAGRAM_SCRIPT__
+__SOURCES_SCRIPT__
 </script>
 <script>
 (() => {
@@ -1006,7 +1008,11 @@ __DIAGRAM_SCRIPT__
   const isLesson = (qa) => !!(qa && qa.lesson && typeof qa.lesson === 'object');
   const PARTS = { pre: ['预习', '看视频前'], learn: ['学', '看完视频以后'], review: ['复习', '看完以后'] };
   const fmtTime = (sec) => { const n = Math.max(0, Math.floor(sec)); const h = Math.floor(n / 3600); const m = Math.floor((n % 3600) / 60); const x = n % 60; return h + ':' + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0'); };
-  const pageQAs = (t) => S.qas.filter((q) => pageOf(q) === t);
+  const pageQAs = (t) => {
+    const list=S.qas.filter(q=>pageOf(q)===t),out=[],seen=new Set();
+    const visit=q=>{if(seen.has(q.id))return;seen.add(q.id);out.push(q);list.filter(x=>(x.kind==='summary'||x.kind==='learning-summary')&&(x.origin?.sourceQa||x.origin?.qa)===q.id).forEach(visit);};
+    list.filter(q=>!['summary','learning-summary'].includes(q.kind)).forEach(visit);list.forEach(visit);return out;
+  };
   const qaById = (id) => S.qas.find((q) => q.id === id) || null;
   // 回答的字：文字块，加上一步步的图每页的说明（讲的东西多半在那里）
   const answerText = (qa) => arr(qa.blocks).map((b) => (b.t === 'text' ? b.md : b.t === 'view' && b.kind === 'steps' ? arr(b.steps).map((x) => x && (x.md || x.say)).filter(str).join(' ') : '')).filter(str).join(' ');
@@ -1201,17 +1207,7 @@ __DIAGRAM_SCRIPT__
     return '【讲解顺序】他选的是「' + ORDERS[o] + '」：' + ORDER_NOTE[o] + '只影响这次和后面的回答，这一页里以前的回答不用改。';
   }
   // 保留进主线的分支：别的页里已经弄懂的东西，让主线后面的回答知道
-  function keptBrief(t) {
-    const cur = new Set(pathTo(t));
-    const threads = [...new Set(S.qas
-      .filter((q) => q.thread && !cur.has(q.thread) && retentionOf(q.thread) === 'kept' && (q.anchor || q.retell || (q.origin && q.kind !== 'summary')))
-      .map((q) => q.thread))];
-    const items = threads.slice(-8).map((pt) => {
-      const last = pageQAs(pt).filter((q) => q.kind !== 'summary').slice(-1)[0];
-      return last ? '在「' + short(pageLabel(pt), 40) + '」里问过：' + last.q + '（' + short(answerText(last), 160) + '）' : '';
-    }).filter(Boolean);
-    return items.length ? '【他保留进主线、在别的分支里弄懂的】\n' + items.join('\n') : '';
-  }
+  function keptBrief(){return '';} // Persistent project memory is assembled by the local service.
   function buildPrompt(question, t, card, near) {
     // 课程里预先放好的笔记不算「最近的问答」，它们在上面单独给
     const recent = pageQAs(t).filter((q) => !isLesson(q)).slice(-5).map(qaGist).join('\n\n') || '（这一页还没有问答）';
@@ -1228,7 +1224,7 @@ __DIAGRAM_SCRIPT__
       '资料的线索（真正要用的材料在下面「他挂在这个主题上的材料」里）：\n' + sources,
       TOPIC.brief ? '【底稿：整理好的背景】\n' + TOPIC.brief : '',
       orderBrief(),
-      materialsBrief(),
+      // Selected materials are attached by the service using explicit IDs.
       '【回答格式】\n' + SPEC,
       courseBrief(t, near),
       retell ? retellBrief(t) : '',
@@ -1268,7 +1264,7 @@ __DIAGRAM_SCRIPT__
     const tick = setInterval(renderPendingStatus, 1000);
     try {
       const r = await S.sample([{ role: 'user', content: buildPrompt(question, t, p.card, p.near) }], {
-        signal: p.ctl.signal, files:opt.recover?[]:window.FileUI?.selection()||[], taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
+        signal: p.ctl.signal, materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id), files:opt.recover?[]:window.FileUI?.selection()||[], taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
         onTask:id=>{p.taskId=id;}, onSources:sources=>{p.sources=sources;},
         onText: ({ text }) => {
           p.text = text;
@@ -1282,7 +1278,7 @@ __DIAGRAM_SCRIPT__
         },
       });
       const objs = parseObjects(r.text);
-      p.sources=r.sources;
+      p.sources=r.sources;p.memoryCoverage=r.memoryCoverage;
       await settle(p, toBlocks(objs, objs.length ? '' : r.text));
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
@@ -1305,7 +1301,7 @@ __DIAGRAM_SCRIPT__
   async function settle(p, blocks, interrupted) {
     S.pending = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { id: p.id, at: p.at, taskId:p.taskId, sources:p.sources, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
     for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
@@ -1315,6 +1311,14 @@ __DIAGRAM_SCRIPT__
     await saveQA(qa);
   }
 
+  document.addEventListener('click',async e=>{
+    const button=e.target.closest('[data-branch-summary]');if(!button)return;
+    const thread=button.dataset.branchSummary;button.disabled=true;$('modal-title').textContent='学习分支摘要';$('modal-body').innerHTML='<p role="status">正在整理这条分支的全部问答，完成后可预览并接收…</p>';$('modal').hidden=false;
+    try{const r=await fetch('/api/branch/summary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,thread})}),j=await r.json();if(!r.ok)throw Error(j.message||'摘要未完成');
+      $('modal-body').innerHTML='<p>请核对结论、适用条件与未决问题。接收后会成为主线中的持续学习成果。</p><textarea id="branch-summary-preview" rows="12" aria-label="分支摘要预览">'+esc(j.text)+'</textarea><button type="button" class="btn" id="branch-summary-accept">接收结论到主线</button><p id="branch-summary-status" role="status"></p>';
+      $('branch-summary-accept').onclick=async()=>{const btn=$('branch-summary-accept');btn.disabled=true;try{const r=await fetch('/api/branch/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,draftId:j.draftId,text:$('branch-summary-preview').value})}),x=await r.json();if(!r.ok)throw Error(x.message||'接收失败');location.href='/'+encodeURIComponent(TOPIC.slug)+'/#q='+encodeURIComponent(x.qa);location.reload();}catch(e){$('branch-summary-status').textContent=e.message;btn.disabled=false;}};
+    }catch(e){$('modal-body').textContent=e.message;}finally{button.disabled=false;}
+  });
   // ---------- 存储（本机服务，见 serve.mjs） ----------
   async function saveQA(qa) {
     if (!S.db) return false;
@@ -1357,15 +1361,16 @@ __DIAGRAM_SCRIPT__
     }).join('');
     const rt = inRetell ? '' : '<button type="button" class="ico rt' + (retellsOf(qa.id).length ? ' on' : '') + '" data-retell="' + esc(qa.id) + '" aria-label="复述" data-tip="复述">' + ICON_RETELL + '</button>';
     // 从多视角探讨带回来的摘要：一张带来源的卡片，不是一问一答
-    if (qa.kind === 'summary') {
-      return '<article class="qa summary" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><p class="summary-src">从多视角探讨带回' +
-        (qa.origin?.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(qa.origin.discussionId) + '/">看原来的探讨</a>' : '') + '</p>' +
-        '<div class="a">' + inner + '</div>'+discussionNodes(qa)+'</article>';
+    if (qa.kind === 'summary' || qa.kind === 'learning-summary') {
+      return '<article class="qa summary" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><p class="summary-src">'+(qa.kind==='learning-summary'?'从学习分支带回的结论':'从多视角探讨带回') +
+        (qa.origin?.branchThread?' · <a href="#t='+encodeURIComponent(qa.origin.branchThread)+'&q='+encodeURIComponent(qa.origin.branchQa||'')+'">回到学习分支</a>':'') +
+        (qa.origin?.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(qa.origin.discussionId) + '/#role='+encodeURIComponent(qa.origin.role||'')+'&quote='+encodeURIComponent(qa.origin.quote||'')+'">回到对应视角原句</a>' : '') + '</p>' +
+        '<div class="a">' + inner + SourceUI.notes(qa) + '</div>'+discussionNodes(qa)+'</article>';
     }
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + (qa.sources?.length?'<p class="file-source-note">本次资料：'+qa.sources.map(s=>esc(s.name)+' · '+esc(arr(s.units).map(u=>u.label).join('、'))+(arr(s.images).length?' · '+arr(s.images).length+' 张原图':'')+(s.truncated?'（部分未带上）':'')).join('；')+'</p>':'') + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div>'+discussionNodes(qa)+'</article>';
+      '<div class="a">' + inner + SourceUI.notes(qa) + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + rt + '</div>'+discussionNodes(qa)+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -1455,6 +1460,7 @@ __DIAGRAM_SCRIPT__
   }
   // 备注页最上面：从哪一段长出来的。复述页最上面：复述的是哪个问题的回答，点「看原回答」回到那个白框。
   // 从探讨分叉出来的：没有 anchor，写清是从哪场探讨的哪一句分出来的，能跳回去
+  const summaryButton=t=>'<button type="button" class="btn sm" data-branch-summary="'+esc(t)+'">生成分支摘要</button> · ';
   const keepHTML = (t, sep) => (isTemp(t) ? (sep || '') + '<button type="button" class="linkish" data-keepnote="' + esc(t) + '">保留进学习树</button>' : '');
   function headHTML(t) {
     const r = retellOf(t);
@@ -1466,14 +1472,14 @@ __DIAGRAM_SCRIPT__
     const o = originOf(t);
     if (o) {
       return '<section class="thread-head"' + tagAttr(t) + '><div class="q-quote">' + esc(o.quote || '从多视角探讨分出来的一段') + '</div><p class="hint">' +
-        (o.quick ? '来自快速讲解' : '来自多视角探讨') + (o.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(o.discussionId) + '/">看原来的探讨</a>' : '') +
+        summaryButton(t) + (o.quick ? '来自快速讲解' : '来自多视角探讨') + (o.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(o.discussionId) + '/#role='+encodeURIComponent(o.role||'')+'&quote='+encodeURIComponent(o.quote||'')+'">回到对应视角原句</a>' : '') +
         (isTemp(t) ? ' · ' + keepHTML(t) : '') + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + delHTML(t, ' · ') : '') + '</p></section>';
     }
     const an = anchorOf(t);
     if (!an) return '<p class="hint">找不到这一页。<button type="button" class="linkish" data-go="">回到开头</button></p>';
     const src = qaById(an.qa);
     return '<section class="thread-head"' + tagAttr(t) + '><div class="q-quote">' + esc(an.text) + '</div><p class="hint">' + (src ? '出自「' + esc(short(src.q, 40)) + '」的回答 · ' : '') +
-      '<button type="button" class="linkish" data-back="' + esc(t) + '">回到原文</button>' + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + keepHTML(t, ' · ') + delHTML(t, ' · ') : '') + '</p></section>';
+      summaryButton(t) + '<button type="button" class="linkish" data-back="' + esc(t) + '">回到原文</button>' + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + keepHTML(t, ' · ') + delHTML(t, ' · ') : '') + '</p></section>';
   }
   // 删掉一条备注的按钮。正在回答的那条不给删
   const delHTML = (t, sep) => (S.pending && notePages(t).includes(S.pending.t) ? '' : (sep || '') + '<button type="button" class="cdel' + (delArm === t ? ' arm' : '') + '" data-del="' + esc(t) + '">' + delLabel(t) + '</button>');
@@ -1525,6 +1531,7 @@ __DIAGRAM_SCRIPT__
     const tocTop = oldToc ? oldToc.scrollTop : 0;
     $('stream').innerHTML = (S.qas.length ? '<nav class="toc" aria-label="目录">' + tocHTML() + '</nav>' : '') +
       '<div class="main" id="main">' + (trail ? '<nav class="trail inline" aria-label="这一页是怎么来的">' + trail + '</nav>' : '') + main + '</div><aside class="rail" id="rail" aria-label="备注">' + notes.map(cardHTML).join('') + '</aside>';
+    SourceUI.enhance($('stream'),S.qas);
     // 目录重画后停在原来滚到的地方；换了页才把这一页滚进视野
     const toc = document.querySelector('#stream .toc');
     if (toc) {
@@ -2212,11 +2219,10 @@ __DIAGRAM_SCRIPT__
     if (act === 'note') startNote(info);
     else if (act === 'fork') {
       const [a, b] = trimRange(info.full, info.start, info.end);
-      const text = info.full.slice(a, b).trim();
+      const text = info.full.slice(a, b).replace(/［核对原文］/g,'').trim();
       if (!text) return;
-      location.href = '/discuss/?from=' + encodeURIComponent(TOPIC.slug) + '&project=' + encodeURIComponent(TOPIC.title) +
-        '&qa=' + encodeURIComponent(info.qa.id) + '&t=' + encodeURIComponent(S.page || '') + '&quote=' + encodeURIComponent(text) +
-        (info.figure !== null ? '&fig=' + info.figure + '&step=' + info.step : '');
+      const origin={slug:TOPIC.slug,project:TOPIC.title,qa:info.qa.id,thread:S.page||'',quote:text,figure:info.figure,step:info.step};
+      fetch('/api/discussion-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin,question:'围绕「'+text.slice(0,100)+'」，不同视角会怎么看？',materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id),files:window.FileUI?.selection()||[]})}).then(r=>r.json()).then(j=>{if(!j.id)throw Error(j.message||'无法准备讨论');location.href='/discuss/?draft='+encodeURIComponent(j.id);}).catch(e=>toast(e.message));
     }
     else if (act === 'mark') addMark(info);
     else if (act === 'unmark') {
@@ -2635,7 +2641,7 @@ __DIAGRAM_SCRIPT__
       let end = null;
       let r;
       try {
-        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { turns,qa:opts.qa,files:opts.files }), { signal: opts.signal }));
+        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { turns,qa:opts.qa,files:opts.files,materialIds:opts.materialIds }), { signal: opts.signal }));
       } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
       if (!r.ok || !r.body) {const error=await r.json().catch(()=>({}));throw fail('upstream_error', {text,message:error.message||'模型请求未开始'});}
       const reader = r.body.getReader();
@@ -2666,7 +2672,7 @@ __DIAGRAM_SCRIPT__
       if (!end) throw fail('upstream_error', { text });
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
       opts.signal?.removeEventListener('abort',cancel);
-      return { text: end.text || text,sources:end.sources };
+      return { text: end.text || text,sources:end.sources,memoryCoverage:end.memoryCoverage };
     }
     return { db, sample, files };
   }

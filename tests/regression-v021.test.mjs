@@ -201,7 +201,7 @@ test('front-end wiring preserves quick context, restores figure steps and define
   assert.ok(discuss.includes("if (quickCtx?.role === role && (!selected || selected === quickCtx.text))"));
   assert.ok(discuss.includes('data-map-follow'));
   assert.ok(discuss.includes("'i=' + origin.figure"));
-  assert.ok(template.includes("'&fig=' + info.figure + '&step=' + info.step"));
+  assert.ok(template.includes("figure:info.figure,step:info.step"));
   assert.ok(template.includes("S.stepAt[qa + ':' + fig] = step - 1"));
   assert.ok(template.includes('originChildrenOn'));
   for (const source of [template, discuss, standalone]) for (const name of ['--warn:', '--marker:', '--ok:', '--r-causes:', '--r-contrast:']) assert.ok(source.includes(name), name);

@@ -48,6 +48,13 @@ export function carryQuick(root,input) {
   const sourceThread=String(input.sourceThread||'');
   if(!created&&sourceThread&&!existing.some(q=>(q.thread||'')===sourceThread))throw Error('来源页面不存在，请重新选择');
   const source=existing.find(q=>q.id===input.sourceQa&&(q.thread||'')===sourceThread)||existing.find(q=>(q.thread||'')===sourceThread);
+  let discussionOrigin={};
+  if(input.discussionId){
+    if(!ID.test(input.discussionId))throw Error('来源讨论无效');
+    const file=path.join(root,'discussions',input.discussionId+'.json');if(!fs.existsSync(file))throw Error('来源讨论已不存在');const d=read(file),role=(d.statements||[]).find(s=>s.id===input.role&&!s.absent);if(!role)throw Error('来源视角不存在');
+    const requested=String(input.quote||'').slice(0,800),values=[role.claim,...(role.premises||[]),...(role.evidence||[]),role.scope,role.uncertainty];
+    discussionOrigin={discussionId:d.id,role:role.id,quote:requested&&values.some(v=>String(v||'').includes(requested))?requested:role.claim,sourceQa:d.origin?.slug===slug?d.origin.qa||'':'',sourceThread:d.origin?.slug===slug?d.origin.thread||'':''};
+  }
   const thread=input.mode==='main'?'':'quick-'+transfer;
   fs.mkdirSync(qaDir,{recursive:true});
   const write=(file,data)=>{const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(data,null,2)+'\n');fs.renameSync(tmp,file);};
@@ -57,7 +64,7 @@ export function carryQuick(root,input) {
     const id='quick-'+transfer+'-'+i;
     if(existing.some(q=>q.id===id))return;
     write(path.join(qaDir,id+'.json'),{id,q:turn.question,blocks:turn.blocks,at:new Date(now+i).toISOString(),quickTransfer:transfer,
-      ...(thread?{thread,retention:input.mode==='temporary'?'temporary':'kept',origin:{quick:true,quote:turns[0].question,sourceQa:source?.id||'',sourceThread}}:{})});
+      ...(thread?{thread,retention:input.mode==='temporary'?'temporary':'kept',origin:{quick:true,quote:turns[0].question,sourceQa:source?.id||'',sourceThread,...discussionOrigin}}:{})});
   });
   return {slug,thread,qa:'quick-'+transfer+'-0'};
 }

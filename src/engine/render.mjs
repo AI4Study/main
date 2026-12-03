@@ -23,6 +23,7 @@ export function renderTopic(dir,{discussions=[]}={}) {
   const spec = promptReader?.('answer-spec') ?? fs.readFileSync(path.join(HERE, 'answer-spec.md'), 'utf8');
   const template = fs.readFileSync(path.join(HERE, 'template.html'), 'utf8');
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + template
+    .replace('__SOURCES_SCRIPT__', () => fs.readFileSync(path.join(HERE, 'sources.js'),'utf8'))
     .replace('__DIAGRAM_SCRIPT__', () => fs.readFileSync(path.join(HERE, 'diagram.js'), 'utf8'))
     .replace('__TITLE__', () => escapeHtml(topic.title || 'Vibe Learning'))
     .replace('__TOPIC_JSON__', () => embed(topic))

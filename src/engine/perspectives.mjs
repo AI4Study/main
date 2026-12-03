@@ -54,6 +54,8 @@ export function mapPrompt(mode, statements) {
 
 ${body}
 
+每个地图条目必须包含 refs：[{"role":"角色 id","field":"claim/premises/evidence/scope/uncertainty","index":0,"quote":"该字段里逐字一致的支撑原句"}]。claim/scope/uncertainty 的 index 为 0，数组字段按 0 起计。不要伪造或改写引文。共识至少有两个不同视角的有效原句支持；单方意见放入 open。ids 与 refs 的角色一致。
+
 只输出一个 JSON 对象：
 {"agreement":true或false,"consensus":[{"point":"","ids":[]}],"premise":[{"point":"前提哪里不同","ids":[]}],"evidence":[{"point":"依据哪里不同","ids":[]}],"terms":[{"point":"同一个词是否被用成不同意思","ids":[]}],"open":[{"point":"还没解决的问题","ids":[]}]}`;
 }
@@ -83,6 +85,9 @@ ${String(d.material || '没有额外材料。').slice(0, 4000)}
 
 【各视角的发言】
 ${st}
+
+【已完成的追问与回答：摘要必须吸收其中的新结论、纠正与未决问题】
+${(d.followups||[]).map(f=>`角色 ${f.role} 问：${f.question}\n答：${f.text}`).join("\n\n")}
 
 【整理出的地图】
 ${map}`;
@@ -127,19 +132,22 @@ export function asStatement(role, obj) {
   };
 }
 
-export function asMap(obj, ids) {
-  const ok = new Set(ids);
-  const items = (v) => (Array.isArray(v) ? v : []).map((it) => {
-    const point = cut(it?.point, 400);
-    const refs = Array.isArray(it?.ids) ? [...new Set(it.ids.filter((id) => ok.has(id)))] : [];
-    return point && refs.length ? { point, ids: refs } : null;
-  }).filter(Boolean).slice(0, 8);
-  return {
-    agreement: obj?.agreement === true,
-    consensus: items(obj?.consensus),
-    premise: items(obj?.premise),
-    evidence: items(obj?.evidence),
-    terms: items(obj?.terms),
-    open: items(obj?.open),
-  };
+export function asMap(obj, ids, statements=[]) {
+ const ok=new Set(ids),byId=new Map(statements.map(s=>[s.id,s]));
+ const items=v=>(Array.isArray(v)?v:[]).map(it=>{
+  const point=cut(it?.point,400);if(!point)return null;
+  let refs=[];
+  if(Array.isArray(it.refs))for(const ref of it.refs){
+   const s=byId.get(ref.role),field=ref.field,index=Number(ref.index)||0;
+   if(!s||!['claim','premises','evidence','scope','uncertainty'].includes(field)||!Number.isInteger(index)||index<0)continue;
+   const value=Array.isArray(s[field])?s[field][index]:index===0?s[field]:null,quote=cut(ref.quote,400);
+   if(typeof value!=='string'||!quote||!value.includes(quote))continue;
+   refs.push({role:ref.role,field,index,quote,start:value.indexOf(quote),...(ref.wholeClaim?{wholeClaim:true}:{})});
+  }
+  else for(const role of [...new Set((it.ids||[]).filter(id=>ok.has(id)))]){const s=byId.get(role);if(s?.claim)refs.push({role,field:'claim',index:0,quote:s.claim,start:0,wholeClaim:true});}
+  const roles=refs.length?[...new Set(refs.map(r=>r.role))]:statements.length?[]:[...new Set((it.ids||[]).filter(id=>ok.has(id)))];
+  return roles.length?{point,ids:roles,refs}:null;
+ }).filter(Boolean).slice(0,8);
+ const candidates=items(obj?.consensus),consensus=candidates.filter(it=>it.ids.length>=2),single=candidates.filter(it=>it.ids.length<2).map(it=>({...it,point:'单一视角观点（不构成共识）：'+it.point}));
+ return {agreement:obj?.agreement===true&&consensus.length>0,consensus,premise:items(obj?.premise),evidence:items(obj?.evidence),terms:items(obj?.terms),open:[...items(obj?.open),...single]};
 }

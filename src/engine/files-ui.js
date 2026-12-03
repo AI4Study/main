@@ -3,7 +3,7 @@
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const first=location.pathname.split('/').filter(Boolean)[0];
  let scope=first&&!['learn','discuss','quick','prompts','_course'].includes(first)?first:'library',items=[],busy=false,polling=false,detailId='',detailData=null,lastSignature='';
- let selected={};try{selected=JSON.parse(localStorage.getItem('file-selection:'+scope)||'{}');}catch{}
+ let explicitSelection=false;let selected={};try{selected=JSON.parse(localStorage.getItem('file-selection:'+scope)||'{}');}catch{}
  const persist=()=>{localStorage.setItem('file-selection:'+scope,JSON.stringify(selected));paintBar();};
  const css=document.createElement('link');css.rel='stylesheet';css.href='/files-ui.css';document.head.append(css);
  const bar=document.createElement('div');bar.className='file-attach-bar';bar.innerHTML='<button type="button" class="file-open">＋ 图片 / 文件</button><span class="file-count">PDF · PPT · Word · 图片</span>';
@@ -27,7 +27,7 @@
   if(polling)return;polling=true;
   try{
    const j=await call(route());items=j.files||[];
-   for(const f of items)if(f.autoSelect&&!Object.hasOwn(selected,f.id)){selected[f.id]={on:true,vision:f.defaultVision,units:f.defaultUnits||[]};persist();}
+   for(const f of items)if(!explicitSelection&&f.autoSelect&&!Object.hasOwn(selected,f.id)){selected[f.id]={on:true,vision:f.defaultVision,units:f.defaultUnits||[]};persist();}
    const signature=JSON.stringify(items);
    if(signature!==lastSignature){lastSignature=signature;paintList();if(detailId)await preview(detailId);}
    paintBar();
@@ -60,7 +60,7 @@
   return [...nums];
  }
  const open=async()=>{overlay.hidden=false;await refresh();$('.file-close').focus();};
- window.FileUI={selection:refs,open,refresh};bar.querySelector('button').onclick=open;
+ window.FileUI={selection:refs,open,refresh,async setSelection(refs,nextScope='library'){await window.FileUI.ready;scope=nextScope;explicitSelection=true;selected=Object.fromEntries(refs.filter(r=>(r.scope||'library')===scope).map(r=>[r.id,{on:true,vision:!!r.vision,units:r.units||[]}]));items=[];lastSignature='';persist();await refresh();overlay.querySelector('header p').textContent=scope==='library'?'工作台资料库':'来源学习项目资料 · 仅发送本页勾选的文件';}};bar.querySelector('button').onclick=open;
  $('.file-close').onclick=()=>{overlay.hidden=true;bar.querySelector('button').focus();};
  overlay.addEventListener('keydown',e=>{if(e.key==='Escape'){overlay.hidden=true;return;}if(e.key==='Tab'){const controls=[...overlay.querySelectorAll('button,input,a,summary,[tabindex]')].filter(x=>!x.disabled&&x.getClientRects().length),a=controls[0],b=controls.at(-1);if(e.shiftKey&&document.activeElement===a){e.preventDefault();b?.focus();}else if(!e.shiftKey&&document.activeElement===b){e.preventDefault();a?.focus();}}});
  const drop=$('.file-drop');drop.onclick=e=>{if(e.target!==drop.querySelector('input'))drop.querySelector('input').click();};drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();drop.querySelector('input').click();}};drop.querySelector('input').onchange=e=>upload(e.target.files);

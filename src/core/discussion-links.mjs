@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {discussionRevision as contentRevision} from './workflow-state.mjs';
 import {FileStore} from './files.mjs';
 const ID=/^[A-Za-z0-9_-]{1,80}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 const arr=x=>Array.isArray(x)?x:[];
@@ -38,6 +39,7 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
  const file=path.join(root,'discussions',id+'.json'),d=read(file);if(!d)throw fail('找不到这场讨论',404);
  if(['running','queued'].includes(d.status))throw fail('请等当前讨论完成或停止后再归入项目',409);
  const kind=input.kind||'summary',role=String(input.role||'');if(!['summary','branch'].includes(kind))throw fail('保存方式无效');
+ if(kind==='summary'&&((d.summaryRevision&&d.summaryRevision!==contentRevision(d))||(!d.summaryRevision&&arr(d.followups).length)))throw fail('讨论有新的追问，请重写并预览摘要后再接收',409);
  if(kind==='summary'&&!d.summary)throw fail('请先生成讨论摘要');
  if(role&&!arr(d.statements).some(s=>s.id===role&&!s.absent))throw fail('找不到所选视角');
  const text=kind==='summary'?d.summary:branchText(d,role);
@@ -52,7 +54,14 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
  if(thread){const found=fs.readdirSync(path.join(dir,'data','qa')).some(n=>n.endsWith('.json')&&read(path.join(dir,'data','qa',n))?.thread===thread);if(!found)thread='';}
  const key=[slug,kind,role,kind==='summary'?thread:''].join('|');
  const previous=arr(d.integrations).find(x=>x.key===key)||(kind==='summary'&&d.accepted?.slug===slug&&(d.accepted.thread||'')===thread?{...d.accepted,kind}:null);
- if(previous?.qa&&fs.existsSync(path.join(dir,'data','qa',previous.qa+'.json')))return {...previous,project:topic?.title||previous.project||slug,reused:true};
+ if(previous?.qa&&fs.existsSync(path.join(dir,'data','qa',previous.qa+'.json'))){
+  const existingFile=path.join(dir,'data','qa',previous.qa+'.json'),qa=read(existingFile);
+  if(kind==='summary'&&qa&&qa.blocks?.[0]?.md!==text){
+   qa.summaryHistory=arr(qa.summaryHistory).concat([{at:qa.updatedAt||qa.at,blocks:qa.blocks}]);qa.blocks=[{t:'text',md:text}];qa.updatedAt=new Date().toISOString();qa.knowledge='model-unverified';write(existingFile,qa);
+   return {...previous,updated:true,project:topic?.title||previous.project||slug};
+  }
+  return {...previous,project:topic?.title||previous.project||slug,reused:true};
+ }
  const at=new Date().toISOString(),qaId='d-'+hash(id+'|'+key);
  let created=false;
  try{

@@ -126,6 +126,7 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
 .starters button { transition: border-color .16s, background .16s, color .16s; }
 .starters button:hover { background: color-mix(in srgb, var(--accent-soft) 45%, var(--sheet)); }
 .diagram-fallback{padding:12px;border:1px dashed var(--rule);border-radius:10px;color:var(--ink-2)}.diagram-fallback p{margin:0 0 6px}
+.history-tools{display:flex;gap:12px;align-items:end;margin:18px 0}.history-tools label{flex:1}.history-tools input{display:block;width:100%;padding:10px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink)}
 </style>
 
 <main class="home" id="home">
@@ -146,7 +147,7 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
   </form>
   <p class="status" id="fstatus" hidden></p>
   <div id="projects" hidden><p class="list-h">学过的主题</p><div class="list" id="list"></div></div>
-  <div id="discussions" hidden><p class="list-h">多视角探讨</p><div class="list" id="dlist"></div></div>
+  <div id="discussions"><div class="history-tools"><label>搜索讨论记录<input id="discussion-search" type="search" placeholder="搜索题目、发言或追问"></label><button type="button" id="discussion-refresh">刷新</button></div><p id="discussion-count" role="status"></p><p class="list-h">多视角探讨</p><div class="list" id="dlist"></div><div class="row"><button type="button" id="discussion-prev">上一页</button><span id="discussion-page"></span><button type="button" id="discussion-next">下一页</button></div></div>
   <div id="models" hidden><p class="list-h">思维模型</p><div class="mlist" id="mlist"></div></div>
 </main>
 <script src="/shell.js"></script>
@@ -223,12 +224,17 @@ __DIAGRAM_SCRIPT__
   }
   const MODENAMES = { cross: '文理交叉', levels: '高低层次', branches: '学科分支' };
   // 多视角探讨：存下来的那些，最近的在前面。点一张回去看结论
+  let discussionState=null,historyEpoch=0;
   function renderDiscussions() {
-    const ds = data.discussions || [];
-    $('discussions').hidden = !ds.length || !!data.course;
-    if (!ds.length || data.course) return;
+    const ds = discussionState?.discussions || data.discussions || [];
+    $('discussions').hidden = !!data.course;
+    if(data.course)return;
+    if(discussionState){$('discussion-count').textContent=discussionState.total+' 条讨论';$('discussion-page').textContent=discussionState.page+' / '+discussionState.pages;$('discussion-prev').disabled=discussionState.page<=1;$('discussion-next').disabled=discussionState.page>=discussionState.pages;}
     $('dlist').innerHTML = ds.map((d) => '<a class="proj" href="/discuss/' + encodeURIComponent(d.id) + '/"><b>' + esc(d.question) + '</b><p>' + esc(MODENAMES[d.mode] || '多视角探讨') + '</p><span>' + ago(d.at) + '</span></a>').join('');
   }
+  async function loadDiscussionHistory(page=1){const epoch=++historyEpoch;try{const r=await fetch('/api/discussions?q='+encodeURIComponent($('discussion-search').value)+'&page='+page);const j=await r.json();if(epoch!==historyEpoch)return;discussionState=j;renderDiscussions();}catch{$('discussion-count').textContent='记录加载失败，可点击刷新重试';}}
+  let searchTimer;$('discussion-search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>loadDiscussionHistory(1),250);};
+  $('discussion-prev').onclick=()=>loadDiscussionHistory((discussionState?.page||1)-1);$('discussion-next').onclick=()=>loadDiscussionHistory((discussionState?.page||1)+1);$('discussion-refresh').onclick=()=>loadDiscussionHistory(discussionState?.page||1);loadDiscussionHistory();
   function render() {
     const ts = data.topics || [];
     renderDiscussions();

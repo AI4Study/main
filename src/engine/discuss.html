@@ -155,6 +155,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 
 .bring label{display:block;margin:12px 0 5px;font-size:13px;color:var(--ink-2)}.bring select,.bring input{display:block;width:100%;max-width:620px;margin-top:5px;padding:9px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit}.bring .row{margin:12px 0}.bring h3{margin:10px 0}.bring [hidden]{display:none}
 .diagram-fallback{padding:12px;border:1px dashed var(--rule);border-radius:10px;color:var(--ink-2)}.diagram-fallback p{margin:0 0 6px}
+.evidence-hit{background:var(--marker);color:var(--marker-ink)}[data-evidence]{scroll-margin-top:80px}.source-notes{padding:14px;border:1px solid var(--rule);border-radius:10px;font-size:13px}.source-notes blockquote{white-space:pre-wrap;border-left:3px solid var(--rule);padding-left:12px}.source-notes section{margin:16px 0}.material-choice{display:block;margin:8px 0}
 </style>
 <main class="page">
   <header class="discussion-hero">
@@ -169,7 +170,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     <textarea id="q" placeholder="写下要放在一起看的问题"></textarea>
     <details class="mat" id="mat-box">
       <summary>材料（可选）</summary>
-      <textarea id="material" placeholder="要放在一起看的材料。从学习页分叉过来的，那一段已经写在这里了。"></textarea>
+      <div id="inherited-materials"></div><textarea id="material" placeholder="要放在一起看的材料。从学习页分叉过来的，那一段已经写在这里了。"></textarea>
     </details>
     <div class="row">
       <button type="button" class="go" id="go">开始探讨</button>
@@ -177,7 +178,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
       <span class="status" id="status"></span>
     </div>
   </section>
-  <div class="grid" id="grid"></div>
+  <section id="discussion-sources"></section><div class="grid" id="grid"></div>
   <section class="map" id="map" hidden></section>
   <aside class="quick" id="quick" hidden>
     <header><b id="quick-h">讲懂这个</b><button type="button" class="btn" id="quick-discard">丢弃</button><button type="button" class="btn" id="quick-x">关闭</button></header>
@@ -193,6 +194,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 <script type="application/json" id="discuss-data">__DISCUSS_JSON__</script>
 <script>
 __DIAGRAM_SCRIPT__
+__SOURCES_SCRIPT__
 </script>
 <script>
 (() => {
@@ -222,6 +224,17 @@ __DIAGRAM_SCRIPT__
   // 从学习页分叉过来的：地址里带着项目、那一页、选中的那段；若选文来自分步图，也记住图和当前步。
   const fromUrl = P.get('from') ? { slug: P.get('from'), project: P.get('project') || '', qa: P.get('qa') || '', thread: P.get('t') || '', quote: P.get('quote') || '', figure: intParam('fig', 0, 31), step: intParam('step', 1, 16) } : null;
   let origin = saved.origin || fromUrl;
+  let materialIds=Array.isArray(saved.materialIds)?saved.materialIds:[],draftReady=Promise.resolve(),draftError=null,pendingLocator=true;
+  const originalGo=$('go').textContent;
+  if(P.get('draft')){
+    $('go').disabled=true;$('status').textContent='正在准备讨论草稿，尚未向模型发送';
+    draftReady=fetch('/api/discussion-draft?id='+encodeURIComponent(P.get('draft'))).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.message||'草稿不可用');origin=j.origin||null;materialIds=j.materialIds||[];$('q').value=j.question||'';mode=j.mode||mode;mark();await window.FileUI?.setSelection(j.files||[],origin?.slug||'library');await prepareMaterials();if(j.sourceContext){const details=document.createElement('details');details.innerHTML='<summary>核对本场携带的完整来源问答</summary><p>'+esc(j.sourceContext.question)+'</p><pre style="white-space:pre-wrap">'+esc(j.sourceContext.answer)+'</pre>';$('origin').append(details);}$('status').textContent='请确认题目与材料，点击“开始探讨”后才会发送。';}).catch(e=>{draftError=e;$('status').textContent=e.message;}).finally(()=>{$('go').disabled=false;});
+  }else if(origin?.slug&&!saved.id){materialIds=null;draftReady=prepareMaterials();}
+  async function prepareMaterials(){
+    if(!origin?.slug)return;const j=await(await fetch('/api/materials?slug='+encodeURIComponent(origin.slug))).json();const selected=new Set(materialIds===null?(j.materials||[]).map(m=>m.id):materialIds);
+    $('inherited-materials').innerHTML='<p>来源项目材料（仅发送勾选项）</p>'+(j.materials||[]).map(m=>'<label class="material-choice"><input type="checkbox" data-project-material="'+esc(m.id)+'" '+(selected.has(m.id)?'checked':'')+'>'+esc(m.title)+'</label>').join('');
+    materialIds=[...selected];if(origin){$('origin').hidden=false;$('origin').innerHTML='<p>来自「'+esc(origin.project||origin.slug)+'」 · <a href="/'+encodeURIComponent(origin.slug)+'/#'+(origin.thread?'t='+encodeURIComponent(origin.thread)+'&':'')+'q='+encodeURIComponent(origin.qa||'')+'">回到来源问答</a></p><blockquote>'+esc(origin.quote||'')+'</blockquote><p>开始时会携带该选段所在的完整问答及本页勾选材料。</p>'; }
+  }
   $('modes').innerHTML = MODES.map(([id, name, note]) => '<button type="button" data-mode="' + id + '"><b>' + name + '</b><span>' + note + '</span></button>').join('');
   const mark = () => $('modes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
   mark();
@@ -254,17 +267,20 @@ __DIAGRAM_SCRIPT__
   function card(s) {
     if (!s) return '';
     if (s.absent) return '<article class="card"><h2>' + esc(s.name) + '</h2><p class="wait">这次没有拿到发言。</p></article>';
-    const list = (title, arrv) => arrv && arrv.length ? '<p><b>' + title + '</b> ' + arrv.map(esc).join('；') + '</p>' : '';
+    const field=(name,index,value)=>'<span data-evidence id="s-'+esc(s.id)+'-'+name+'-'+index+'">'+esc(value)+'</span>';
+    const list = (title, arrv, name) => arrv && arrv.length ? '<p><b>' + title + '</b> ' + arrv.map((v,i)=>field(name,i,v)).join('；') + '</p>' : '';
     const mine = followups.filter((f) => f.role === s.id);
     const fupList = mine.length ? '<div class="fup-list">' + mine.map((f) => '<div class="fup">' + (f.context ? '<p class="fup-q">地图条目：' + esc(f.context) + '</p>' : '') + '<p class="fup-q">追问：' + esc(f.question) + '</p><p>' + esc(f.text || '正在回答…') + '</p></div>').join('') + '</div>' : '';
     const fupForm = followArm === s.id ? '<div class="fup-form">' + (followContext ? '<p class="fup-q">地图条目：' + esc(followContext) + '</p>' : '') + '<textarea class="fup-in" rows="2" placeholder="追问这个视角">' + esc(followDraft) + '</textarea><div class="row"><button type="button" class="btn" data-fsend="' + esc(s.id) + '">问</button><button type="button" class="linkish" data-fcancel>取消</button></div></div>' : '';
     return '<article class="card" id="s-' + esc(s.id) + '" data-role="' + esc(s.id) + '"><h2>' + esc(s.name) + '<span class="badge">AI 模拟视角</span></h2>' +
-      '<p class="claim">' + esc(s.claim) + '</p>' + list('前提', s.premises) + list('依据', s.evidence) +
-      (s.scope ? '<p><b>范围</b> ' + esc(s.scope) + '</p>' : '') + (s.uncertainty ? '<p><b>不确定</b> ' + esc(s.uncertainty) + '</p>' : '') +
+      '<p class="claim">' + field('claim',0,s.claim) + '</p>' + list('前提', s.premises,'premises') + list('依据', s.evidence,'evidence') +
+      (s.scope ? '<p><b>范围</b> ' + field('scope',0,s.scope) + '</p>' : '') + (s.uncertainty ? '<p><b>不确定</b> ' + field('uncertainty',0,s.uncertainty) + '</p>' : '') +
       '<div class="acts"><button type="button" class="linkish" data-quick="' + esc(s.id) + '">讲懂这个</button> · <button type="button" class="linkish" data-follow="' + esc(s.id) + '">追问</button></div>' + fupList + fupForm + '</article>';
   }
   function showStatements(list) {
     $('grid').innerHTML = (list || []).map(card).join('');
+    locateSource();
+    SourceUI.enhance(document,[{...saved,id:currentId}]);
     if (followArm) { const el = document.querySelector('.fup-in'); if (el) el.focus({ preventScroll: true }); }
     if (!$('quick').hidden) fixQuick();
   }
@@ -277,13 +293,26 @@ __DIAGRAM_SCRIPT__
     }
     const block = (title, items) => '<h3>' + title + '</h3>' + (items.length
       ? '<ul>' + items.map((it) => '<li data-ids="' + esc((it.ids || []).join(',')) + '" data-point="' + esc(it.point) + '">' + esc(it.point) +
-        '<span class="ids">' + (it.ids || []).map((id) => '<button type="button" class="idchip" data-jump="' + esc(id) + '" title="定位到' + esc(nameOf(id)) + '">' + esc(nameOf(id)) + '</button><button type="button" class="idchip" data-map-follow="' + esc(id) + '" title="围绕这条内容追问' + esc(nameOf(id)) + '">追问</button>').join('') + '</span></li>').join('') + '</ul>'
+        '<span class="ids">' + (it.refs||[]).map(ref=>'<button type="button" class="idchip" data-evidence-ref="'+esc(JSON.stringify(ref))+'">'+esc(nameOf(ref.role))+' · '+(ref.wholeClaim?'核对主张':'核对原句')+'</button>').join('')+(it.ids||[]).map(id=>'<button type="button" class="idchip" data-map-follow="'+esc(id)+'">追问 '+esc(nameOf(id))+'</button>').join('') + '</span></li>').join('') + '</ul>'
       : '<p>没有。</p>');
     $('map').hidden = false;
     $('map').innerHTML = '<h2>' + (map.agreement ? '他们大体同意' : '还有没对齐的地方') + '</h2>' + block('共识', map.consensus) + block('前提不同', map.premise) +
       block('依据不同', map.evidence) + block('用词不同', map.terms) + block('还没解决', map.open) + '<div class="bring" id="bring"></div>';
     renderBring();
   }
+  function jumpEvidence(ref){
+    const target=document.getElementById('s-'+ref.role+'-'+ref.field+'-'+ref.index);if(!target)return false;
+    const statement=arr(window.__statements).find(s=>s.id===ref.role),value=statement?.[ref.field],text=String((Array.isArray(value)?value[ref.index]:value)??target.textContent),at=text.indexOf(ref.quote||'');if(at<0)return false;
+    document.querySelectorAll('[data-evidence] mark').forEach(m=>m.replaceWith(document.createTextNode(m.textContent)));
+    target.innerHTML=esc(text.slice(0,at))+'<mark class="evidence-hit">'+esc(ref.quote)+'</mark>'+esc(text.slice(at+ref.quote.length));target.scrollIntoView({block:'center',behavior:'smooth'});return true;
+  }
+  function locateSource(){
+    if(!pendingLocator)return;const p=new URLSearchParams(location.hash.slice(1)),role=p.get('role')||(/#s-([\w-]+)/.exec(location.hash)||[])[1],quote=p.get('quote');if(!role)return;
+    const s=arr(window.__statements).find(s=>s.id===role);if(!s)return;
+    if(quote)for(const field of ['claim','premises','evidence','scope','uncertainty'])for(const [index,value] of (Array.isArray(s[field])?s[field]:[s[field]]).entries())if(String(value||'').includes(quote)&&jumpEvidence({role,field,index,quote})){pendingLocator=false;return;}
+    const el=document.getElementById('s-'+role);if(el){el.scrollIntoView({block:'center'});pendingLocator=false;}
+  }
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-evidence-ref]');if(b){try{jumpEvidence(JSON.parse(b.dataset.evidenceRef));}catch{}}});
   function jump(ids) {
     const first = document.getElementById('s-' + ids[0]);
     if (!first) return;
@@ -434,7 +463,7 @@ __DIAGRAM_SCRIPT__
     const slug=$('quick-project').value,mode=$('quick-mode').value,sourceThread=slug===origin?.slug?(origin?.thread||''):'';
     const target=[slug,sourceThread,mode].join('|');if(!ctx.transfers.has(target))ctx.transfers.set(target,crypto.randomUUID());
     $('quick-keep').disabled=true;
-    try{const r=await fetch('/api/quicklearn/carry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,sourceThread,sourceQa:slug===origin?.slug?origin?.qa:'',transferId:ctx.transfers.get(target),turns:ctx.turns,mode})});const j=await r.json();if(!r.ok)throw Error(j.message||'没有存上');if(quickCtx!==ctx)return;
+    try{const r=await fetch('/api/quicklearn/carry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug,sourceThread,sourceQa:slug===origin?.slug?origin?.qa:'',transferId:ctx.transfers.get(target),turns:ctx.turns,mode,discussionId:currentId,role:ctx.role,quote:ctx.text})});const j=await r.json();if(!r.ok)throw Error(j.message||'没有存上');if(quickCtx!==ctx)return;
       $('quick-saved').innerHTML='<a href="/'+encodeURIComponent(j.slug)+'/#t='+encodeURIComponent(j.thread)+'">已保存，打开学习树</a>';
     }catch(e){if(quickCtx===ctx)$('quick-saved').textContent=e.message;}
     finally{if(quickCtx===ctx)$('quick-mode').onchange();}
@@ -468,6 +497,7 @@ __DIAGRAM_SCRIPT__
     }
     if(epoch!==requestEpoch||currentId!==requestId)return;
     delete item.pending;
+    saved.summaryStale=!!saved.summary;if(saved.summary&&$('integration-note'))$('integration-note').textContent='追问已新增内容；接收前请重写并预览讨论摘要。';
     if (saved.statements) saved.followups = followups;
     showStatements(window.__statements);
   }
@@ -515,7 +545,7 @@ __DIAGRAM_SCRIPT__
       '<label for="integration-title" id="integration-title-label">新项目名称<input id="integration-title" maxlength="80" placeholder="'+esc($('q').value.trim().slice(0,80))+'" value="'+esc(integrationTitle)+'"></label>'+
       '<label for="integration-role">学习分支内容</label><select id="integration-role"><option value="">整场讨论</option>'+arr(window.__statements).filter(s=>!s.absent).map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select>'+
       '<div class="row"><button type="button" class="go" id="save-discussion-branch" '+(integrationBusy||discussionRunning?'disabled':'')+'>创建可继续学习的分支</button></div>'+
-      (saved.summary?'<div class="summary-prev">'+esc(saved.summary)+'</div><div class="row"><button type="button" class="go" id="accept" '+(integrationBusy||discussionRunning?'disabled':'')+'>将摘要保存到项目</button><button type="button" class="btn" id="regen">重写摘要</button></div>':'<button type="button" class="go" id="sum" '+(discussionRunning?'disabled':'')+'>生成讨论摘要</button>')+
+      (saved.summary?(saved.summaryStale?'<p class="hint">追问已有新内容，请重写并预览摘要后再接收。</p>':'')+'<div class="summary-prev">'+esc(saved.summary)+'</div><div class="row"><button type="button" class="go" id="accept" '+(integrationBusy||discussionRunning||saved.summaryStale?'disabled':'')+'>将摘要保存到项目</button><button type="button" class="btn" id="regen">重写摘要</button></div>':'<button type="button" class="go" id="sum" '+(discussionRunning?'disabled':'')+'>生成讨论摘要</button>')+
       '<p class="status" id="sum-s"></p><p class="hint" id="integration-note" role="status">'+esc(integrationNotice)+'</p>';
     const target=$('integration-target');if(integrationTarget!=='_new')target.add(new Option(origin?.project||integrationTarget,integrationTarget));target.value=integrationTarget;
     const toggle=()=>{$('integration-title-label').hidden=target.value!=='_new';};toggle();
@@ -538,7 +568,7 @@ __DIAGRAM_SCRIPT__
       const r=await fetch('/api/discuss/integrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(!r.ok)throw Error(j.message||'没有保存成功');
       if(requestEpoch!==epoch||requestId!==currentId)return;
       saved.integrations=arr(saved.integrations).filter(l=>l.key!==j.key).concat(j);
-      integrationTarget=j.slug;integrationNotice=(j.reused?'这份内容已保存，已定位到原记录。':'已保存，可以打开学习页继续追问。')+(j.warnings?.length?' '+j.warnings.join('；'):'');
+      integrationTarget=j.slug;integrationNotice=j.updated?'已更新原结论卡片，位置保持在原问答旁。':(j.reused?'这份内容已保存，已定位到原记录。':'已保存，可以打开学习页继续追问。')+(j.warnings?.length?' '+j.warnings.join('；'):'');
     }catch(e){if(requestEpoch===epoch)integrationNotice=e.message||'没有保存成功';}
     finally{if(requestEpoch===epoch&&requestId===currentId){integrationBusy=false;renderBring();}}
   }
@@ -554,7 +584,7 @@ __DIAGRAM_SCRIPT__
       const j = await r.json();
       if (!r.ok) throw new Error(j.message || '没有拿到摘要');
       if(requestEpoch!==epoch||requestId!==currentId)return;
-      saved.summary = j.text;
+      saved.summary = j.text;saved.summaryStale=false;
       renderBring();
     } catch (e) {
       if(requestEpoch!==epoch||requestId!==currentId)return;
@@ -569,6 +599,7 @@ __DIAGRAM_SCRIPT__
   if (saved.statements) {
     document.title = (names[saved.mode] || '探讨') + ' · 一问生枝';
     window.__statements = saved.statements;
+    document.querySelector('main.page').dataset.sourceRecord=currentId;$('discussion-sources').innerHTML=SourceUI.notes({...saved,id:currentId});
     if(saved.sources?.length){const p=document.createElement('p');p.className='file-source-note';p.textContent='本场资料：'+saved.sources.map(s=>s.name+'（'+s.units.map(u=>u.label).join('、')+'）').join('；');$('origin').hidden=false;$('origin').append(p);}
     showStatements(saved.statements);
     showMap(saved.map, saved.note);
@@ -604,7 +635,7 @@ __DIAGRAM_SCRIPT__
           if(o.status){phaseText=o.status;paint();}
           if(o.stages){Object.assign(previews,o.stages);phaseText='已保存 '+statements.length+'/3 个视角'+(o.phase==='map'?'，主持人整理中':'，其余视角独立生成中');renderStages(previews);paint();}
           if(o.statement){const i=statements.findIndex(s=>s.id===o.statement.id);if(i>=0)statements[i]=o.statement;else statements.push(o.statement);window.__statements=statements;saved.statements=statements;renderStages(previews);}
-          if(o.done){ended=true;discussionRunning=false;showMap(o.map,o.note);$('status').textContent='讨论已完成 · 已保存';}
+          if(o.done){ended=true;discussionRunning=false;fetch('/api/discussions/'+currentId).then(r=>r.json()).then(d=>{if(d.id!==currentId)return;saved.sources=d.sources;saved.sourceContext=d.sourceContext;document.querySelector('main.page').dataset.sourceRecord=currentId;$('discussion-sources').innerHTML=SourceUI.notes({...d,id:currentId});SourceUI.enhance(document,[d]);}).catch(()=>{});showMap(o.map,o.note);$('status').textContent='讨论已完成 · 已保存';}
           if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
         }
       }
@@ -616,21 +647,22 @@ __DIAGRAM_SCRIPT__
     if(discussionRunning)return;
     const question=$('q').value.trim();if(!question){$('status').textContent='先写下问题。';return;}
     if(!(await window.appHasKey?.())){window.appOpenSettings?.();return;}
+    await draftReady;if(draftError){$('status').textContent=draftError.message;return;}
     await window.FileUI?.ready;
     let selectedFiles;try{selectedFiles=window.FileUI?.selection()||[];}catch(e){$('status').textContent=e.message;return;}
     epoch++;currentId='';taskId='';discussionRunning=true;followups=[];followArm='';followContext='';followDraft='';
-    for(const key of ['id','statements','followups','summary','accepted','integrations','map','note','taskId'])delete saved[key];
+    for(const key of ['id','statements','followups','summary','accepted','integrations','map','note','taskId','sources','sourceContext','summaryRevision','summaryStale'])delete saved[key];
     integrationTarget=origin?.slug||'_new';integrationTitle='';integrationRole='';integrationBusy=false;integrationNotice='';
-    window.__statements=[];$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
+    window.__statements=[];$('discussion-sources').innerHTML='';document.querySelector('main.page').dataset.sourceRecord='';$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
     if(quickCtx){quickCtx.ctrl?.abort();quickCtx=null;}$('quick').hidden=true;
-    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,files:selectedFiles,material:$('material').value.trim(),origin:origin?.slug?origin:null})}),epoch);
+    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch);
   });
   if(taskId)fetch('/api/tasks/'+taskId).then(r=>r.json()).then(t=>{
     if(epoch!==0||taskId!==t.id)return;
     if(t.status==='running')watchDiscussion(fetch('/api/tasks/'+t.id+'/stream'),epoch,t.startedAt);
     else if(t.status!=='completed')$('status').textContent=t.error?.message||'讨论尚未完成，可在后台任务中继续。';
   }).catch(()=>{});
-  if (P.get('start') === '1' && !saved.question && $('q').value.trim()) setTimeout(() => $('go').click(), 100);
+  // A draft is always reviewed before the user explicitly starts the discussion.
 })();
 </script>
 </html>

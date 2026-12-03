@@ -68,7 +68,7 @@ button.btn{border:1px solid var(--rule);background:var(--sheet);color:var(--ink)
 button.btn:disabled{opacity:.45;cursor:default}
 .hint{color:var(--ink-3);font-size:12.5px;margin:6px 0 0}
 footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--rule);color:var(--ink-3);font-size:12.5px}
-.only-narrow{display:none}
+.only-narrow{display:none}.source-notes{font-size:13px;margin-top:18px;color:var(--ink-2)}.source-notes blockquote{white-space:pre-wrap}.source-notes section{padding:12px;border-left:3px solid var(--rule)}
 .diagram-fallback,.provenance{padding:12px 16px;border:1px dashed var(--rule);border-radius:10px;color:var(--ink-2);margin:12px 0}.diagram-fallback{border-color:var(--warn)}.diagram-fallback p,.provenance p{margin:0 0 6px}.provenance blockquote{margin:8px 0;padding-left:12px;border-left:3px solid var(--rule)}[id]{scroll-margin-top:24px}nav.toc .depth-3{padding-left:18px}
 `;
 
@@ -172,8 +172,9 @@ const SCRIPT = `
   const doc = document.getElementById('doc');
   doc.innerHTML = DATA.groups.map((g, gi) => '<section class="page" id="'+esc(g.id||'p'+gi)+'">' +
     (g.title ? '<h2>' + esc(g.title) + '</h2>' : '') +
-    (g.items || []).map((it, ii) => '<div class="qa" id="'+esc(it.id||'i'+gi+'-'+ii)+'">' + (it.q ? '<p class="q">' + esc(it.q) + '</p>' : '') + provenance(it.provenance) + (it.blocks || []).map(block).join('') + '</div>').join('') +
+    (g.items || []).map((it, ii) => '<div class="qa" data-qa="'+esc(it.id||'i'+gi+'-'+ii)+'" id="'+esc(it.id||'i'+gi+'-'+ii)+'">' + (it.q ? '<p class="q">' + esc(it.q) + '</p>' : '') + provenance(it.provenance) + (it.blocks || []).map(block).join('') + SourceUI.notes({...it,id:it.id||'i'+gi+'-'+ii,offline:true}) + '</div>').join('') +
     '</section>').join('');
+  SourceUI.enhance(doc,DATA.groups.flatMap(g=>g.items||[]));
   fix(doc);
   doc.querySelectorAll('.st').forEach((st) => setStep(st, 0));
   const toc = document.getElementById('toc');
@@ -204,5 +205,6 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
     '<script>' + read('marked.min.js') + '</script>\n' +
     '<script>' + read('purify.min.js') + '</script>\n' +
     '<script>' + fs.readFileSync(path.join(HERE,'diagram.js'),'utf8') + '</script>\n' +
+    '<script>' + fs.readFileSync(path.join(HERE,'sources.js'),'utf8') + '</script>\n' +
     '<script>' + SCRIPT + '</script>\n</body>\n</html>\n';
 }

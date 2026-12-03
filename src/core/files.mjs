@@ -47,11 +47,11 @@ export class FileStore {
    const units=r.parsed.units.filter(u=>!Array.isArray(ref.units)||!ref.units.length||ref.units.includes(u.index));
    const ranked=units.map(u=>({...u,score:tokens.reduce((n,t)=>n+(u.text.toLowerCase().includes(t)?1:0),0)})).sort((a,b)=>b.score-a.score||a.index-b.index);
    let allocated=Math.floor(24000/Math.max(1,refs.length));
-   const sources={scope,id:r.id,name:r.name,units:[],images:[],truncated:false};
-   for(const u of ranked){if(!u.text)continue;const count=Math.min(4000,u.text.length,left,allocated);if(!count){sources.truncated=true;break;}text.push('【文件：'+r.name+' · '+u.label+'】\n'+u.text.slice(0,count)+(count<u.text.length?'\n（本段未全带）':''));left-=count;allocated-=count;sources.units.push({index:u.index,label:u.label});if(count<u.text.length)sources.truncated=true;}
+   const sources={scope,id:r.id,name:r.name,units:[],images:[],previews:[],truncated:false};
+   for(const u of ranked){if(!u.text)continue;const count=Math.min(4000,u.text.length,left,allocated);if(!count){sources.truncated=true;break;}const key='F-'+r.id+'-'+u.index;text.push('【资料:'+key+'｜'+r.name+' · '+u.label+'】\n'+u.text.slice(0,count)+(count<u.text.length?'\n（本段未全带）':''));left-=count;allocated-=count;sources.units.push({index:u.index,label:u.label,key,text:u.text.slice(0,count),ocr:!!u.ocr});if(count<u.text.length)sources.truncated=true;}
    if(ref.vision===true){
     for(const im of r.parsed.images){if(images.length>=6){sources.truncated=true;break;}if(ref.units?.length&&!units.some(u=>im.label.includes(u.label)||u.label.includes(im.label)))continue;
-     const file=path.join(this.dir(scope,r.id),'preview',im.name);const data=fs.readFileSync(file);images.push({url:'data:image/jpeg;base64,'+data.toString('base64'),label:r.name+' · '+im.label});sources.images.push(im.label);
+     const file=path.join(this.dir(scope,r.id),'preview',im.name);const data=fs.readFileSync(file);const key='F-'+r.id+'-I'+(sources.images.length+1);images.push({url:'data:image/jpeg;base64,'+data.toString('base64'),label:'【资料:'+key+'｜'+r.name+' · '+im.label+'】'});sources.images.push(im.label);sources.previews.push({key,name:im.name,label:im.label});text.push('【资料:'+key+'｜'+r.name+' · '+im.label+'】\n本轮已发送此原图；仅引用可辨认内容，看不清请说明。');
     }
    }
    if(!sources.units.length&&!sources.images.length)throw Error('「'+r.name+'」所选部分没有文字；请开启原图发送或使用模型识图 / OCR');
