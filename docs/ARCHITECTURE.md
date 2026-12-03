@@ -81,3 +81,7 @@ main分支的根目录为Electron主框架：electron/、src/、tests/、package
 学习页按讨论 `origin.slug/qa` 派生重开入口，不改写原问答，也不要求先生成摘要。项目 revision 包含讨论关系签名，打开着的学习页会更新节点；旧讨论在读取时自动补出。
 
 `POST /api/discuss/integrate` 接收 `id`、`kind: summary|branch`、已有 `slug` 或 `newProject/title`，可选 `role`。保存后在讨论的 `integrations` 记录目标项目、问答及分支。确定性编号使重复提交幂等，新建项目无需模型调用。归属项目与原始来源分别保存，跨项目空来源不回退成原项目的问答。项目 ZIP 和导入器保留并修复关系。
+
+## 图解与导出（1.0.2）
+
+`src/engine/diagram.js` 在学习页、讨论快速讲解和离线阅读器中共享 SVG 校验与失败提示。`export.mjs` 为 HTML、Markdown 和项目 ZIP 创建同一份已保留快照；临时页的未标记追问及下级页同样排除。讲义按父子关系排列学习页，保留选段、问答锚点及图解步骤，把关联讨论嵌入附录。ZIP 额外附带自包含 `index.html`，导入时只读取可迁移数据，不执行 HTML。原网页版通过相对导入复用这些模块，需要根目录依赖。

@@ -1,0 +1,87 @@
+// All export formats share this retained snapshot. Never copy raw QA folders.
+import fs from 'node:fs';
+import path from 'node:path';
+import {standaloneHTML,stripUnsafeSVG} from './standalone.mjs';
+import {readTree,zipFiles} from './zip.mjs';
+const arr=x=>Array.isArray(x)?x:[],text=x=>typeof x==='string'?x:'',read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
+const id=(prefix,value)=>prefix+'-'+Buffer.from(String(value)).toString('hex');
+const mdEsc=s=>String(s??'').replace(/[\\`*_[\]<>]/g,'\\$&').replace(/\s+/g,' ');
+export function exportBlocks(qa){
+ return arr(qa.blocks).filter(b=>b&&typeof b==='object').map(b=>{
+  if(b.t==='view'&&['draw','steps'].includes(b.kind))return {...b,svg:stripUnsafeSVG(b.svg),...(b.kind==='steps'?{steps:arr(b.steps).map(s=>({...s,svg:stripUnsafeSVG(s?.svg)}))}:{})};
+  return b;
+ });
+}
+export function exportSnapshot(dir,root,pages,qas){
+ const topic=read(path.join(dir,'topic.json'))||{},slug=path.basename(dir),temporary=new Set(pages.filter(p=>p.retention==='temporary').map(p=>p.id));
+ let changed=true;while(changed){changed=false;for(const p of pages)if(p.id&&temporary.has(p.parent)&&!temporary.has(p.id)){temporary.add(p.id);changed=true;}}
+ qas=qas.filter(q=>q.retention!=='temporary'&&!temporary.has(q.thread||''));
+ const ids=new Set(qas.map(q=>q.id)),threads=new Set(qas.map(q=>q.thread||'')),refs=new Set(qas.map(q=>q.origin?.discussionId).filter(Boolean));
+ const discussions=[];let names=[];try{names=fs.readdirSync(path.join(root,'discussions'));}catch{}
+ for(const name of names){
+  if(!/^[A-Za-z0-9_-]{1,80}\.json$/.test(name))continue;
+  const d=read(path.join(root,'discussions',name));if(!d)continue;
+  const sourceKept=d.origin?.slug===slug&&(d.origin.qa?ids.has(d.origin.qa):threads.has(d.origin.thread||''));
+  const integrations=arr(d.integrations).filter(l=>l.slug===slug&&ids.has(l.qa));
+  if(!sourceKept&&!refs.has(d.id||name.slice(0,-5))&&!integrations.length)continue;
+  // Whitelist persisted discussion content; no task inputs or other project links.
+  const copy={};for(const k of ['id','question','mode','material','statements','map','note','status','createdAt','followups','summary','sources'])if(d[k]!==undefined)copy[k]=d[k];
+  copy.id = name.slice(0,-5);copy.integrations=integrations;
+  if(sourceKept)copy.origin=d.origin;
+  if(d.accepted?.slug===slug&&ids.has(d.accepted.qa))copy.accepted=d.accepted;
+  discussions.push(copy);
+ }
+ const byId=new Map(qas.map(q=>[q.id,q]));
+ const groups=pages.filter(p=>!temporary.has(p.id)&&threads.has(p.id)).map(p=>({
+  id:id('p',p.id||'main'),title:p.id?p.title:'主线',page:p,
+  items:qas.filter(q=>(q.thread||'')===p.id).map(q=>{
+   const d=discussions.find(d=>d.id===q.origin?.discussionId),origin=q.origin||{},a=q.anchor||{};
+   const sourceId=a.qa||q.retell?.qa||origin.sourceQa||origin.qa||d?.origin?.qa||q.near;
+   const source=byId.get(sourceId),figure=a.figure??origin.figure??d?.origin?.figure,step=a.step??origin.step??d?.origin?.step;
+   const provenance=(source||a.text||origin.quote||d)?{source:source?id('q',source.id):'',quote:a.text||origin.quote||'',figure:Number.isInteger(figure)?figure+1:null,step:Number.isInteger(step)?step:null,discussion:d?id('d',d.id):'',discussionTitle:d?.question||'',label:q.retell?'复述来源':q.kind==='summary'?'讨论摘要来源':'分叉来源'}:null;
+   return {id:id('q',q.id),qaId:q.id,q:q.q,blocks:exportBlocks(q),provenance};
+  })
+ }));
+ // Order branches immediately after their parent, regardless of creation time.
+ const ordered=[],visited=new Set();function visit(g){if(visited.has(g.id))return;visited.add(g.id);ordered.push(g);for(const c of groups)if(c.page.id&&c.page.parent===g.page.id)visit(c);}
+ for(const g of groups.filter(g=>!g.page.id))visit(g);for(const g of groups)visit(g);
+ return {topic,slug,qas,pages,groups:ordered,discussions};
+}
+function discussionGroups(snapshot){return snapshot.discussions.map(d=>({id:id('d',d.id),title:'讨论记录：'+d.question,items:[{id:id('ds',d.id),q:'',blocks:[{t:'text',md:[
+ '这是一场 AI 模拟多视角讨论。状态：'+({completed:'已完成',running:'进行中',failed:'失败，保留已有内容',interrupted:'已中断',stopped:'已停止'}[d.status]||'已保存')+'。',
+ ...arr(d.statements).filter(s=>s&&typeof s==='object').map(s=>'### '+s.name+'\n\n'+(s.absent?'此视角未完成。':s.claim+'\n\n前提：'+arr(s.premises).join('；')+'\n\n依据：'+arr(s.evidence).join('；')+'\n\n范围：'+text(s.scope)+'\n\n不确定：'+text(s.uncertainty))),
+ ...['consensus','premise','evidence','terms','open'].flatMap(k=>arr(d.map?.[k]).map(x=>'- '+x.point)),
+ ...(d.summary?['### 讨论摘要\n\n'+d.summary]:[]),...arr(d.followups).filter(f=>f&&typeof f==='object').map(f=>'### 追问：'+f.question+'\n\n'+text(f.text))
+ ].join('\n\n')}],provenance:d.origin?.qa&&snapshot.qas.some(q=>q.id===d.origin.qa)?{label:'讨论发起位置',source:id('q',d.origin.qa),quote:d.origin.quote||''}:null}]}));}
+export function exportGroups(snapshot,structure='outline'){
+ return [...snapshot.groups.map(g=>({id:g.id,title:g.title,items:g.items.map(it=>({...it,q:structure==='outline'?it.q:''}))})),...discussionGroups(snapshot)];
+}
+export function htmlExport(snapshot,structure='outline'){
+ return standaloneHTML({title:snapshot.topic.title||'学习讲义',subtitle:snapshot.topic.scope||'',groups:exportGroups(snapshot,structure)});
+}
+function originMarkdown(o){if(!o)return '';return '> '+o.label+(o.source?'：[回到原问答](#'+o.source+')':'')+(o.figure?' · 图 '+o.figure:'')+(o.step?' · 第 '+o.step+' 步':'')+(o.quote?'\n> 原文选段：'+mdEsc(o.quote):'')+(o.discussion?'\n> [查看对应讨论记录](#'+o.discussion+')':'')+'\n';}
+export function markdownExport(snapshot,structure='outline'){
+ const groups=exportGroups(snapshot,structure),figs=[],lines=['# '+snapshot.topic.title,'',snapshot.topic.scope||'','','## 目录',''];let n=0;
+ for(const g of groups)lines.push('- ['+mdEsc(g.title)+'](#'+g.id+')');
+ for(const g of groups){lines.push('','<a id="'+g.id+'"></a>','## '+g.title,'');for(const it of g.items){
+  lines.push('<a id="'+it.id+'"></a>',...(it.q?['### '+it.q,'']:[]),originMarkdown(it.provenance));
+  for(const b of it.blocks){
+   if(b.t==='text'||b.t==='fold'){lines.push(b.title?'#### '+b.title:'',text(b.md),'');continue;}
+   if(b.t!=='view')continue;
+   const figure=(svg,title)=>{if(!svg){lines.push('> 图解未能显示：'+mdEsc(title||b.title||b.alt||'图数据缺失或格式无效'),'');return;}const fname='figures/f'+(++n)+'.svg';figs.push({name:fname,data:Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n'+svg)});lines.push('!['+mdEsc(title||b.alt||b.title||'图')+']('+fname+')','');};
+   if(b.kind==='steps'){
+    if(b.svg)figure(b.svg,b.title);else if(!arr(b.steps).length)figure('',b.title);
+    arr(b.steps).forEach((s,i)=>{lines.push((i+1)+'. '+text(s.md||s.say));if(!b.svg)figure(s.svg,'第 '+(i+1)+' 步');});
+   }else if(b.kind==='draw')figure(b.svg,b.title);else lines.push('> 图解以文字数据保留：'+mdEsc(b.title||b.alt||b.kind),'```json',JSON.stringify(b,null,2),'```','');
+  }
+ }}
+ return zipFiles([{name:'讲义.md',data:Buffer.from(lines.join('\n').trim()+'\n')},...figs]);
+}
+export function projectFiles(dir,snapshot){
+ const allowed=new Set(['topic.json','files','materials','media','source']);
+ const out=readTree(dir,new Set(['discussions','data'])).filter(f=>allowed.has(f.name.split('/')[0]));
+ for(const q of snapshot.qas)if(/^[A-Za-z0-9_-]{1,80}$/.test(q.id))out.push({name:'data/qa/'+q.id+'.json',data:Buffer.from(JSON.stringify(q,null,2))});
+ for(const d of snapshot.discussions)out.push({name:'discussions/'+d.id+'.json',data:Buffer.from(JSON.stringify(d,null,2))});
+ out.push({name:'index.html',data:Buffer.from(htmlExport(snapshot))},{name:'迁移说明.txt',data:Buffer.from('双击 index.html 即可离线阅读讲义、翻图、查看分叉来源和讨论记录，无需安装软件。\n继续提问：在一问生枝中导入这个包含 topic.json 的文件夹。\n仅导出已保留的学习内容，临时对话不带；模型密钥和本机设置不带。\n')});
+ return out;
+}

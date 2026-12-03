@@ -69,6 +69,7 @@ button.btn:disabled{opacity:.45;cursor:default}
 .hint{color:var(--ink-3);font-size:12.5px;margin:6px 0 0}
 footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--rule);color:var(--ink-3);font-size:12.5px}
 .only-narrow{display:none}
+.diagram-fallback,.provenance{padding:12px 16px;border:1px dashed var(--rule);border-radius:10px;color:var(--ink-2);margin:12px 0}.diagram-fallback{border-color:var(--warn)}.diagram-fallback p,.provenance p{margin:0 0 6px}.provenance blockquote{margin:8px 0;padding-left:12px;border-left:3px solid var(--rule)}[id]{scroll-margin-top:24px}nav.toc .depth-3{padding-left:18px}
 `;
 
 const SCRIPT = `
@@ -93,16 +94,13 @@ const SCRIPT = `
     }
     return '<p>' + esc(text) + '</p>';
   };
-  const svg = (src) => (window.DOMPurify && /^\\s*<svg[\\s>]/i.test(String(src || '')))
-    ? DOMPurify.sanitize(String(src), { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style','image','foreignObject','a','script'] })
-    : '';
-  const draw = (v) => { const s = svg(v.svg); return s ? '<div class="dw">' + s + '</div>' : ''; };
+  const draw = (v) => { const s = Diagram.svg(v.svg); return s ? '<div class="dw">' + s + '</div>' : Diagram.fallback(v); };
   const KINDS = { draw:'图', steps:'一步步的图', tree:'组成', web:'关系', flow:'流程', compare:'对比', cause:'因果', analogy:'类比', layers:'分层', instance:'实物', timeline:'历史', scale:'尺度', formula:'公式' };
   function steps(v) {
     const ss = Array.isArray(v.steps) ? v.steps.filter((x) => x && (x.md || x.say || x.svg)).slice(0, 16) : [];
     const layer = !!v.svg || !ss.some((x) => x && x.svg);
     if (!ss.length) return draw(v);
-    const frames = ss.map((x, i) => '<div class="st-frame' + (i ? '' : ' on') + '">' + (x.md ? '<div class="md st-cap">' + md(x.md) + '</div>' : '') + (layer ? '' : draw(x)) + '</div>').join('');
+    const frames = ss.map((x, i) => '<div class="st-frame' + (i ? '' : ' on') + '">' + (x.md || x.say ? '<div class="md st-cap">' + md(x.md || x.say) + '</div>' : '') + (layer ? '' : draw(x)) + '</div>').join('');
     const dots = ss.map((_, i) => '<button type="button" class="st-dot' + (i ? '' : ' on') + '" data-go="' + i + '" aria-label="第 ' + (i + 1) + ' 步"></button>').join('');
     return '<div class="st' + (layer ? ' layer' : '') + '">' + frames + (layer ? '<div class="st-pic">' + draw(v) + '</div>' : '') +
       '<div class="st-bar"><button type="button" class="btn" data-move="-1" disabled>上一步</button><span class="st-dots">' + dots + '</span><button type="button" class="btn" data-move="1"' + (ss.length > 1 ? '' : ' disabled') + '>下一步</button></div></div>';
@@ -112,14 +110,16 @@ const SCRIPT = `
     try {
       if (b.kind === 'draw') inner = draw(b);
       else if (b.kind === 'steps') inner = steps(b);
-      else inner = '<p class="hint">' + esc(b.alt || (KINDS[b.kind] || '图')) + '</p>';
-    } catch { inner = '<p class="hint">这张图没画出来。</p>'; }
+      else inner = Diagram.fallback(b);
+    } catch { inner = Diagram.fallback(b); }
+    if(!inner || !inner.trim()) inner=Diagram.fallback(b);
     return '<figure class="view-fig">' + (b.title ? '<figcaption>' + esc(b.title) + '</figcaption>' : '') + inner + '</figure>';
   }
   function block(b) {
     if (!b || typeof b !== 'object') return '';
     if (b.t === 'text') return '<div class="md a-text">' + md(b.md) + '</div>';
     if (b.t === 'view') return view(b);
+    if (b.t === 'fold') return '<details><summary>'+esc(b.title)+'</summary><div class="md">'+md(b.md)+'</div></details>';
     if (b.t === 'saved') return '<p class="hint">存下的文件：' + esc(b.path) + (b.note ? '（' + esc(b.note) + '）' : '') + '，在原项目里。</p>';
     return '';
   }
@@ -165,22 +165,26 @@ const SCRIPT = `
     if (dot) setStep(st, +dot.dataset.go);
     else if (mv) setStep(st, (+st.dataset.k || 0) + +mv.dataset.move);
   });
+  function provenance(o){
+    if(!o)return '';
+    return '<aside class="provenance"><p>'+esc(o.label||'探索来源')+(o.source?' · <a href="#'+esc(o.source)+'">回到原问答</a>':'')+(o.figure?' · 图 '+o.figure:'')+(o.step?' · 第 '+o.step+' 步':'')+'</p>'+(o.quote?'<blockquote>'+esc(o.quote)+'</blockquote>':'')+(o.discussion?'<a href="#'+esc(o.discussion)+'">查看对应讨论记录</a>':'')+'</aside>';
+  }
   const doc = document.getElementById('doc');
-  doc.innerHTML = DATA.groups.map((g, gi) => '<section class="page" id="p' + gi + '">' +
-    (DATA.groups.length > 1 && g.title ? '<h2>' + esc(g.title) + '</h2>' : '') +
-    (g.items || []).map((it, ii) => '<div class="qa" id="i' + gi + '-' + ii + '">' + (it.q ? '<p class="q">' + esc(it.q) + '</p>' : '') + (it.blocks || []).map(block).join('') + '</div>').join('') +
+  doc.innerHTML = DATA.groups.map((g, gi) => '<section class="page" id="'+esc(g.id||'p'+gi)+'">' +
+    (g.title ? '<h2>' + esc(g.title) + '</h2>' : '') +
+    (g.items || []).map((it, ii) => '<div class="qa" id="'+esc(it.id||'i'+gi+'-'+ii)+'">' + (it.q ? '<p class="q">' + esc(it.q) + '</p>' : '') + provenance(it.provenance) + (it.blocks || []).map(block).join('') + '</div>').join('') +
     '</section>').join('');
   fix(doc);
   doc.querySelectorAll('.st').forEach((st) => setStep(st, 0));
   const toc = document.getElementById('toc');
-  if (toc) {
-    const links = [];
-    DATA.groups.forEach((g, gi) => (g.items || []).forEach((it, ii) => {
-      const t = it.q || g.title;
-      if (t) links.push('<a href="#i' + gi + '-' + ii + '">' + esc(String(t).slice(0, 60)) + '</a>');
-    }));
-    if (links.length > 1) toc.innerHTML = '<b>目录</b>' + links.join(''); else toc.hidden = true;
+  if(toc){
+    const headings=[...doc.querySelectorAll('section.page > h2,.q,.md h1,.md h2,.md h3')];
+    if(!headings.length)headings.push(...doc.querySelectorAll('.view-fig > figcaption'));
+    const links=headings.map((el,i)=>{el.id='heading-'+i;return '<a class="depth-'+(el.tagName==='H3'?3:2)+'" href="#'+el.id+'">'+esc(el.textContent.trim().slice(0,100))+'</a>';});
+    toc.innerHTML='<b>目录</b>'+links.join('');toc.hidden=!links.length;
   }
+  try{const target=document.getElementById(decodeURIComponent(location.hash.slice(1)));if(target)target.scrollIntoView();}catch{}
+
 })();
 `;
 
@@ -199,5 +203,6 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
     '<script id="doc-data" type="application/json">' + embed(data) + '</script>\n' +
     '<script>' + read('marked.min.js') + '</script>\n' +
     '<script>' + read('purify.min.js') + '</script>\n' +
+    '<script>' + fs.readFileSync(path.join(HERE,'diagram.js'),'utf8') + '</script>\n' +
     '<script>' + SCRIPT + '</script>\n</body>\n</html>\n';
 }

@@ -610,6 +610,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   .top { gap: 8px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .fq:hover { transform: none; } }
+.diagram-fallback{padding:14px 16px;border:1px dashed var(--warn);border-radius:10px;color:var(--ink-2);background:var(--sheet)}.diagram-fallback p{margin:0 0 6px}.diagram-fallback small{color:var(--ink-3)}
 </style>
 
 <div class="app" id="app">
@@ -659,6 +660,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <script src="/_vendor/katex/katex.min.js"></script>
 <script type="application/json" id="topic-data">__TOPIC_JSON__</script>
 <script type="application/json" id="spec-data">__SPEC_JSON__</script>
+<script>
+__DIAGRAM_SCRIPT__
+</script>
 <script>
 (() => {
   'use strict';
@@ -848,24 +852,22 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     // 一步步的图：「上一步」「下一步」翻，每一步上面一两句说明。两种：
     // 课程笔记里一步一张图（steps 里每步有 svg）；页面上 AI 的回答只画一张完整的图（v.svg），
     // 图里的东西标着 data-step="2"（第 2 页起出来）或 "2-3"（只在第 2 到 3 页），翻到哪页亮到哪（setStep）
-    steps(v) {
+    steps(v, live) {
       // 每步都没带图的也算：AI 先写每页的话、后写图，图还没到时先把话显示出来
       const layer = str(v.svg) || !arr(v.steps).some((x) => x && str(x.svg));
       // 每页的话写在 md（显示在图上面）或 say（话已经画在图里，页面上不另显示）
-      const ss = arr(v.steps).filter((x) => x && (layer ? str(x.md) || str(x.say) : str(x.svg))).slice(0, 16);
+      const ss = arr(v.steps).filter((x) => x && (str(x.md) || str(x.say) || str(x.svg))).slice(0, 16);
       const says = layer && ss.length && ss.every((x) => !str(x.md));
-      if (layer && !ss.length) return RENDER.draw(v); // 还在写，说明还没到
+      if (layer && !ss.length) return RENDER.draw(v,live); // 还在写，说明还没到
       // 像幻灯片：先一两句话，下面是这一步的图
-      const frames = ss.map((x, i) => '<div class="st-frame' + (i ? '' : ' on') + '">' + (x.md ? '<div class="md st-cap">' + md(x.md) + '</div>' : '') + (layer ? '' : RENDER.draw(x)) + '</div>').join('');
+      const frames = ss.map((x, i) => '<div class="st-frame' + (i ? '' : ' on') + '">' + (x.md ? '<div class="md st-cap">' + md(x.md) + '</div>' : '') + (layer ? '' : RENDER.draw(x,live)) + '</div>').join('');
       const dots = ss.map((_, i) => '<button type="button" class="st-dot' + (i ? '' : ' on') + '" data-stgo="' + i + '" aria-label="第 ' + (i + 1) + ' 步"></button>').join('');
-      return '<div class="st' + (layer ? ' layer' : '') + (says ? ' says' : '') + '">' + frames + (layer ? '<div class="st-pic">' + RENDER.draw(v) + '</div>' : '') + '<div class="st-bar"><button type="button" class="btn sm" data-stmove="-1" disabled>上一步</button><span class="st-dots">' + dots + '</span><button type="button" class="btn sm" data-stmove="1"' + (ss.length > 1 ? '' : ' disabled') + '>下一步</button></div></div>';
+      return '<div class="st' + (layer ? ' layer' : '') + (says ? ' says' : '') + '">' + frames + (layer ? '<div class="st-pic">' + RENDER.draw(v,live) + '</div>' : '') + '<div class="st-bar"><button type="button" class="btn sm" data-stmove="-1" disabled>上一步</button><span class="st-dots">' + dots + '</span><button type="button" class="btn sm" data-stmove="1"' + (ss.length > 1 ? '' : ' disabled') + '>下一步</button></div></div>';
     },
     // 自己画的图：清理掉脚本、外部资源，只留 SVG 本身
-    draw(v) {
-      const src = String(v.svg || '');
-      if (!window.DOMPurify || !/^\s*<svg[\s>]/i.test(src)) return '';
-      const svg = DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] });
-      return '<div class="dw">' + svg + '</div>';
+    draw(v, live) {
+      const svg = Diagram.svg(v.svg);
+      return svg ? '<div class="dw">' + svg + '</div>' : Diagram.fallback(v,live);
     },
     formula(v) {
       let tex = '<code>' + esc(v.tex) + '</code>';
@@ -876,15 +878,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     },
   };
   function viewHTML(v, live) {
-    const R = RENDER[v.kind];
-    if (!R) return '';
     let inner;
-    try { inner = R(v); } catch (e) {
-      if (live) return ''; // 还没写完的图，缺东西画不出来是正常的，等下一段
-      console.warn('图没画出来', e);
-      inner = '<p class="hint">这张图没画出来。</p>';
-    }
-    return '<figure class="view-fig v-' + esc(v.kind) + '" aria-label="' + esc(v.alt || KINDS[v.kind]) + '">' + (v.title ? '<figcaption class="vt">' + esc(v.title) + '</figcaption>' : '') + inner + '</figure>';
+    try { inner = RENDER[v.kind] && Diagram.hasData(v) ? RENDER[v.kind](v,live) : Diagram.fallback(v,live); }
+    catch { inner = Diagram.fallback(v,live); }
+    if (!inner || !inner.trim()) inner = Diagram.fallback(v,live);
+    return '<figure class="view-fig v-' + esc(v.kind) + '" aria-label="' + esc(v.alt || KINDS[v.kind] || '图解') + '">' + (v.title ? '<figcaption class="vt">' + esc(v.title) + '</figcaption>' : '') + inner + '</figure>';
   }
   // 画进页面以后：每张图里的 id 加上前缀（几张图都叫 arrow 也不会串）；宽度不超过它画的宽度
   let idSeq = 0;
@@ -2019,7 +2017,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     $('modal-body').innerHTML = '<p class="hint">只带保留进学习树的内容，临时对话不带。</p><div class="mat-form">' +
       '<a class="btn" download href="/api/export?slug=' + s + '&format=md">讲义：Markdown（图单独放，压缩包）</a>' +
       '<a class="btn" download href="/api/export?slug=' + s + '&format=html">讲义：单个 HTML（双击能翻图）</a>' +
-      '<a class="btn" download href="/api/project/zip?slug=' + s + '">整个项目（zip，换电脑接着学）</a></div>';
+      '<a class="btn" download href="/api/project/zip?slug=' + s + '">整个项目（ZIP，含离线阅读页）</a></div>';
     $('modal').hidden = false;
   }
 

@@ -148,6 +148,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   .modes button:hover, .go:hover:not(:disabled) { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { .modes button:hover, .go:hover:not(:disabled) { transform: none; } }
+.diagram-fallback{padding:12px;border:1px dashed var(--rule);border-radius:10px;color:var(--ink-2)}.diagram-fallback p{margin:0 0 6px}
 </style>
 <main class="page">
   <header class="discussion-hero">
@@ -182,6 +183,9 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="discuss-data">__DISCUSS_JSON__</script>
+<script>
+__DIAGRAM_SCRIPT__
+</script>
 <script>
 (() => {
   'use strict';
@@ -301,11 +305,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     }
     return '<p>' + esc(text) + '</p>';
   };
-  const draw = (v) => {
-    const src = String(v && v.svg || '');
-    if (!window.DOMPurify || !/^\s*<svg[\s>]/i.test(src)) return '';
-    return '<div class="dw">' + DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] }) + '</div>';
-  };
+  const draw = (v) => {const svg=Diagram.svg(v?.svg);return svg?'<div class="dw">'+svg+'</div>':Diagram.fallback(v);};
   function steps(v) {
     const ss = arr(v.steps).filter((x) => x && (x.md || x.say || x.svg)).slice(0, 16);
     const layer = !!v.svg || !ss.some((x) => x && x.svg);
@@ -320,7 +320,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     if (b.t === 'text') return '<div class="md">' + md(b.md) + '</div>';
     if (b.t === 'view') {
       let inner = '';
-      try { inner = b.kind === 'draw' ? draw(b) : b.kind === 'steps' ? steps(b) : ''; } catch { inner = ''; }
+      try { inner = b.kind === 'draw' ? draw(b) : b.kind === 'steps' ? steps(b) : Diagram.fallback(b); } catch { inner = Diagram.fallback(b); }
       return inner ? '<figure class="view-fig">' + (b.title ? '<figcaption class="hint">' + esc(b.title) + '</figcaption>' : '') + inner + '</figure>' : '';
     }
     return '';

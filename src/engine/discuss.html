@@ -154,6 +154,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 .quick .qf textarea,.quick .qf select{box-sizing:border-box;width:100%;margin:6px 0 10px;padding:8px;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink);font:inherit}.quick .qf input[type="checkbox"]{width:auto}.quick .qf label{display:block;font-size:13px;margin:8px 0}.quick .qf{display:block;max-height:55%;overflow:auto;flex-shrink:0}.quick .qb{min-height:100px}.quick .qf details{margin-top:12px}.quick .qf form{display:block}.quick hr{border:0;border-top:1px solid var(--rule);margin:20px 0}
 
 .bring label{display:block;margin:12px 0 5px;font-size:13px;color:var(--ink-2)}.bring select,.bring input{display:block;width:100%;max-width:620px;margin-top:5px;padding:9px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit}.bring .row{margin:12px 0}.bring h3{margin:10px 0}.bring [hidden]{display:none}
+.diagram-fallback{padding:12px;border:1px dashed var(--rule);border-radius:10px;color:var(--ink-2)}.diagram-fallback p{margin:0 0 6px}
 </style>
 <main class="page">
   <header class="discussion-hero">
@@ -190,6 +191,9 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="discuss-data">__DISCUSS_JSON__</script>
+<script>
+__DIAGRAM_SCRIPT__
+</script>
 <script>
 (() => {
   'use strict';
@@ -325,11 +329,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     }
     return '<p>' + esc(text) + '</p>';
   };
-  const draw = (v) => {
-    const src = String(v && v.svg || '');
-    if (!window.DOMPurify || !/^\s*<svg[\s>]/i.test(src)) return '';
-    return '<div class="dw">' + DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] }) + '</div>';
-  };
+  const draw = (v) => {const svg=Diagram.svg(v?.svg);return svg?'<div class="dw">'+svg+'</div>':Diagram.fallback(v);};
   function steps(v) {
     const ss = arr(v.steps).filter((x) => x && (x.md || x.say || x.svg)).slice(0, 16);
     const layer = !!v.svg || !ss.some((x) => x && x.svg);
@@ -344,7 +344,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     if (b.t === 'text') return '<div class="md">' + md(b.md) + '</div>';
     if (b.t === 'view') {
       let inner = '';
-      try { inner = b.kind === 'draw' ? draw(b) : b.kind === 'steps' ? steps(b) : ''; } catch { inner = ''; }
+      try { inner = b.kind === 'draw' ? draw(b) : b.kind === 'steps' ? steps(b) : Diagram.fallback(b); } catch { inner = Diagram.fallback(b); }
       return inner ? '<figure class="view-fig">' + (b.title ? '<figcaption class="hint">' + esc(b.title) + '</figcaption>' : '') + inner + '</figure>' : '';
     }
     return '';

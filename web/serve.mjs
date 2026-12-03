@@ -17,6 +17,8 @@ import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from 
 import { MODES, rolePrompt, mapPrompt, summaryPrompt, parseObject as parseModelObject, asStatement, asMap } from './perspectives.mjs';
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
+import {exportSnapshot,htmlExport,markdownExport,projectFiles} from '../src/engine/export.mjs';
+
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(HERE, 'data');
@@ -145,7 +147,7 @@ async function handle(req, res) {
   if (parts[1]) { try { id = decodeURIComponent(parts[1]); } catch { return json(res, 400, { error: 'path' }); } }
     const saved = id && ID.test(id) ? readJson(path.join(ROOT, 'discussions', id + '.json')) : null;
     if (id && !saved) return json(res, 404, { error: 'not_found' });
-    const page = fs.readFileSync(path.join(HERE, 'discuss.html'), 'utf8').replace('__DISCUSS_JSON__', () => embed(saved || {}));
+    const page = fs.readFileSync(path.join(HERE, 'discuss.html'), 'utf8').replace('__DIAGRAM_SCRIPT__', () => fs.readFileSync(path.join(HERE, '../src/engine/diagram.js'), 'utf8')).replace('__DISCUSS_JSON__', () => embed(saved || {}));
     return html(res, page);
   }
   // 一门课的页：这门课的每一集。项目名里没有下划线，不会撞上
@@ -272,7 +274,7 @@ function listDiscussions() {
 }
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {
-  return fs.readFileSync(path.join(HERE, 'home.html'), 'utf8').replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }));
+  return fs.readFileSync(path.join(HERE, 'home.html'), 'utf8').replace('__DIAGRAM_SCRIPT__', () => fs.readFileSync(path.join(HERE, '../src/engine/diagram.js'), 'utf8')).replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }));
 }
 
 // ---------- 开新项目 ----------
@@ -723,67 +725,14 @@ async function acceptArtifact(req, res) {
 }
 
 // ---------- 导出：讲义（Markdown 资源包 / 单文件 HTML）和整个项目 ----------
-const KINDS_CN = { draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
-function exportBlocks(qa, figName) {
-  const out = [];
-  for (const b of arr(qa.blocks)) {
-    if (b?.t === 'text' && str(b.md)) out.push({ t: 'text', md: String(b.md) });
-    else if (b?.t === 'view' && b.kind === 'draw' && str(b.svg)) out.push({ t: 'view', kind: 'draw', title: str(b.title), alt: str(b.alt), svg: stripUnsafeSVG(b.svg) });
-    else if (b?.t === 'view' && b.kind === 'steps' && str(b.svg)) {
-      out.push({ t: 'view', kind: 'steps', title: str(b.title), alt: str(b.alt), svg: stripUnsafeSVG(b.svg), steps: arr(b.steps).map((s) => ({ md: str(s?.md), say: str(s?.say) })) });
-    } else if (b?.t === 'view') out.push({ t: 'text', md: '（' + (str(b.title) || KINDS_CN[b.kind] || '图') + (str(b.alt) ? '：' + b.alt : '') + '）' });
-  }
-  return out;
+function keptPages(dir) { return exportSnapshot(dir,ROOT,treeOf(dir),qasOf(dir)); }
+function singleHTML(dir,structure='outline') {
+  const snapshot=keptPages(dir),base=(snapshot.topic.title||'学习讲义').replace(/[\\/:*?"<>|]/g,'');
+  return {html:htmlExport(snapshot,structure),name:base+(structure==='narrative'?'-连贯讲义':'')+'.html'};
 }
-function keptPages(dir) {
-  const qas = qasOf(dir).filter((q) => !q.thread || q.retention !== 'temporary');
-  // 只留还活着的页：临时页的问答不进导出
-  const byThread = new Map();
-  for (const q of qas) {
-    const t = q.thread || '';
-    if (!byThread.has(t)) byThread.set(t, []);
-    byThread.get(t).push(q);
-  }
-  const topic = readJson(path.join(dir, 'topic.json')) ?? {};
-  const pages = treeOf(dir).filter((p) => p.retention !== 'temporary');
-  return { topic, byThread, pages };
-}
-function singleHTML(dir) {
-  const { topic, byThread, pages } = keptPages(dir);
-  const groups = pages.map((p) => ({
-    title: p.id ? p.title : '',
-    items: (byThread.get(p.id) || []).map((q) => ({ q: q.q, blocks: exportBlocks(q) })),
-  })).filter((g) => g.items.some((it) => it.blocks.length));
-  const html = standaloneHTML({ title: topic.title || '学习讲义', subtitle: topic.scope || '', groups });
-  return { html, name: (topic.title || '学习讲义').replace(/[\\/:*?"<>|]/g, '') + '.html' };
-}
-function zipMarkdown(dir) {
-  const { topic, byThread, pages } = keptPages(dir);
-  const figs = [];
-  let n = 0;
-  const lines = ['# ' + (topic.title || '学习讲义'), '', topic.scope ? '> ' + topic.scope : '', ''].filter((x) => x !== undefined);
-  for (const p of pages) {
-    const qs = byThread.get(p.id) || [];
-    if (!qs.length) continue;
-    if (p.id) lines.push('', '## ' + p.title, '');
-    for (const q of qs) {
-      lines.push('### ' + q.q, '');
-      for (const b of exportBlocks(q)) {
-        if (b.t === 'text') { lines.push(b.md, ''); continue; }
-        const fname = 'figures/f' + (++n) + '.svg';
-        figs.push({ name: fname, data: Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n' + b.svg, 'utf8') });
-        lines.push('![' + (b.alt || b.title || '图') + '](' + fname + ')');
-        if (b.title) lines.push('*' + b.title + '*');
-        if (b.kind === 'steps') {
-          const caps = arr(b.steps).map((s, i) => (s.md || s.say) ? (i + 1) + '. ' + (s.md || s.say) : '').filter(Boolean);
-          if (caps.length) lines.push('', ...caps);
-        }
-        lines.push('');
-      }
-    }
-  }
-  const files = [{ name: '讲义.md', data: Buffer.from(lines.join('\n').trim() + '\n', 'utf8') }, ...figs];
-  return { zip: zipFiles(files), name: (topic.title || '学习讲义').replace(/[\\/:*?"<>|]/g, '') + '-讲义.zip' };
+function zipMarkdown(dir,structure='outline') {
+  const snapshot=keptPages(dir),base=(snapshot.topic.title||'学习讲义').replace(/[\\/:*?"<>|]/g,'');
+  return {zip:markdownExport(snapshot,structure),name:base+(structure==='narrative'?'-连贯讲义.zip':'-讲义.zip')};
 }
 function download(res, name, buf, type) {
   res.writeHead(200, {
@@ -807,12 +756,9 @@ function exportProject(res, slug, format) {
   return json(res, 400, { error: 'format' });
 }
 function zipProject(res, slug) {
-  const dir = projectDir(slug);
-  if (!dir) return json(res, 404, { error: 'not_found' });
-  const base = path.basename(dir);
-  const files = readTree(dir).map((f) => ({ name: base + '/' + f.name, data: f.data }));
-  files.push({ name: base + '/迁移说明.txt', data: Buffer.from('这是「一问生枝」的一个学习项目。\n解压后把 ' + base + ' 文件夹放进另一台电脑的数据目录（默认是本软件文件夹下的 data\\），再打开首页就能看到它。\n模型密钥不在这里：那台电脑要自己填一次接口。\n', 'utf8') });
-  return download(res, base + '.zip', zipFiles(files), 'application/zip');
+  const dir=projectDir(slug);if(!dir)return json(res,404,{error:'not_found'});
+  const base=path.basename(dir),snapshot=keptPages(dir);
+  return download(res,base+'.zip',zipFiles(projectFiles(dir,snapshot).map(f=>({...f,name:base+'/'+f.name}))),'application/zip');
 }
 
 // ---------- 文件工厂：一个话题，一键出一个能带走的独立学习页 ----------
