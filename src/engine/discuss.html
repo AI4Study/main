@@ -155,9 +155,29 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 
 .bring label{display:block;margin:12px 0 5px;font-size:13px;color:var(--ink-2)}.bring select,.bring input{display:block;width:100%;max-width:620px;margin-top:5px;padding:9px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit}.bring .row{margin:12px 0}.bring h3{margin:10px 0}.bring [hidden]{display:none}
 .diagram-fallback{padding:12px;border:1px dashed var(--rule);border-radius:10px;color:var(--ink-2)}.diagram-fallback p{margin:0 0 6px}
+.perspective-filters { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 15px; }
+.perspective-filters button { border:1px solid var(--rule); border-radius:8px; background:var(--sheet); color:var(--ink); min-height:36px; padding:6px 11px; font:inherit; font-size:13px; cursor:pointer; }
+.perspective-filters button:hover { border-color:var(--accent); }
+.perspective-filters button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); color:var(--ink); }
+.map .perspective-map { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+.perspective-map .perspective-relation { --relation-color:#3e7185; display:flex; align-items:stretch; gap:0; cursor:default; padding:0; margin:0; }
+.perspective-map .perspective-relation[hidden] { display:none; }
+.perspective-relation[data-relation-type="agreement"] {--relation-color:var(--r-contains,#327967);}
+.perspective-relation[data-relation-type="difference"] {--relation-color:var(--r-contrast,#ad4d55);}
+.perspective-relation[data-relation-type="unresolved"] {--relation-color:var(--accent);}
+.perspective-roles { display:flex; flex-direction:column; justify-content:space-around; gap:5px; width:clamp(68px,21%,144px); }
+.perspective-roles button { min-height:34px; border:1px solid var(--rule); border-radius:8px; background:var(--sheet); font:inherit; font-size:13px; color:var(--ink); padding:5px; overflow-wrap:anywhere; }
+.perspective-roles button:hover { border-color:var(--relation-color); }
+.perspective-lines { color:var(--relation-color); flex:0 0 clamp(20px,7%,58px); height:auto; align-self:stretch; }
+.perspective-claim { border:1px solid var(--rule); border-left:3px solid var(--relation-color); border-radius:10px; min-width:0; flex:1; background:var(--paper); padding:10px 12px; }
+.perspective-claim .relation-type { display:inline-block; font-size:12px; font-weight:700; color:var(--relation-color); margin-bottom:2px; }
+.map .perspective-claim p { color:var(--ink); margin:0; overflow-wrap:anywhere; }
+.perspective-claim .ids { display:flex; flex-wrap:wrap; gap:5px; margin:8px 0 0; }
+@media(max-width:540px) { .perspective-roles button { font-size:12px; } .perspective-claim { padding:8px; } }
 .evidence-hit{background:var(--marker);color:var(--marker-ink)}[data-evidence]{scroll-margin-top:80px}.source-notes{padding:14px;border:1px solid var(--rule);border-radius:10px;font-size:13px}.source-notes blockquote{white-space:pre-wrap;border-left:3px solid var(--rule);padding-left:12px}.source-notes section{margin:16px 0}.material-choice{display:block;margin:8px 0}
 .quick>label,.quick>select{margin:4px 16px}.quick .qf{overflow:auto;max-height:54%}
 </style>
+<link rel="stylesheet" href="/workspace-theme.css">
 <main class="page">
   <header class="discussion-hero">
     <a class="back" href="/">← 返回工作台</a>
@@ -290,19 +310,41 @@ __SOURCES_SCRIPT__
     if (!$('quick').hidden) fixQuick();
   }
   const nameOf = (id) => (arr(window.__statements).find((s) => s.id === id) || {}).name || id;
-  function showMap(map, note) {
+  const mapSections = [
+    ['consensus','共识','agreement'], ['premise','前提不同','difference'], ['evidence','依据不同','difference'],
+    ['terms','用词不同','difference'], ['open','待解决','unresolved'],
+  ];
+  function mapConnections(roles) {
+    const y = i => (i+.5)*100/roles.length;
+    const paths=roles.map((_,i)=>'<path d="M0 '+y(i)+' C57 '+y(i)+',44 50,88 50" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/>').join('');
+    return '<svg class="perspective-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'+paths+'<path d="M83 43 L91 50 L83 57" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/></svg>';
+  }
+  function mapRelation(point,title,type) {
+    const roles=arr(point.ids);
+    const names=roles.map(role=>'<button type="button" data-jump="'+esc(role)+'">'+esc(nameOf(role))+'</button>').join('');
+    const evidence=arr(point.refs).map(ref=>'<button type="button" class="idchip" data-evidence-ref="'+esc(JSON.stringify(ref))+'">'+esc(nameOf(ref.role))+' · '+(ref.wholeClaim?'核对主张':'核对原句')+'</button>').join('');
+    const follow=roles.map(id=>'<button type="button" class="idchip" data-map-follow="'+esc(id)+'">追问 '+esc(nameOf(id))+'</button>').join('');
+    return '<li class="perspective-relation" data-relation-type="'+type+'" data-ids="'+esc(roles.join(','))+'" data-point="'+esc(point.point)+'">'+
+      (roles.length?'<div class="perspective-roles" aria-label="涉及视角">'+names+'</div>'+mapConnections(roles):'')+
+      '<div class="perspective-claim"><span class="relation-type">'+title+'</span><p>'+esc(point.point)+'</p>'+
+      (evidence||follow?'<div class="ids">'+evidence+follow+'</div>':'')+'</div></li>';
+  }
+  function showMap(map,note) {
+    const container=$('map');
+    container.hidden=false;
     if (!map) {
-      $('map').hidden = false;
-      $('map').innerHTML = '<h2>整理</h2><p>' + esc(note || '尚未整理出多视角结论，已保存的发言仍可用于学习。') + '</p><div class="bring" id="bring"></div>';
-      renderBring();return;
+      container.innerHTML='<h2>讨论关系图</h2><p>'+esc(note||'整理出分歧与共识后，会显示它们与各个视角的关系。')+'</p><div class="bring" id="bring"></div>';
+      renderBring();
+      return;
     }
-    const block = (title, items) => '<h3>' + title + '</h3>' + (items.length
-      ? '<ul>' + items.map((it) => '<li data-ids="' + esc((it.ids || []).join(',')) + '" data-point="' + esc(it.point) + '">' + esc(it.point) +
-        '<span class="ids">' + (it.refs||[]).map(ref=>'<button type="button" class="idchip" data-evidence-ref="'+esc(JSON.stringify(ref))+'">'+esc(nameOf(ref.role))+' · '+(ref.wholeClaim?'核对主张':'核对原句')+'</button>').join('')+(it.ids||[]).map(id=>'<button type="button" class="idchip" data-map-follow="'+esc(id)+'">追问 '+esc(nameOf(id))+'</button>').join('') + '</span></li>').join('') + '</ul>'
-      : '<p>没有。</p>');
-    $('map').hidden = false;
-    $('map').innerHTML = '<h2>' + (map.agreement ? '他们大体同意' : '还有没对齐的地方') + '</h2>' + block('共识', map.consensus) + block('前提不同', map.premise) +
-      block('依据不同', map.evidence) + block('用词不同', map.terms) + block('还没解决', map.open) + '<div class="bring" id="bring"></div>';
+    const relations=mapSections.flatMap(([key,title,type])=>arr(map[key]).map(point=>mapRelation(point,title,type)));
+    const counts=new Map();
+    for(const [key,,type] of mapSections)counts.set(type,(counts.get(type)||0)+arr(map[key]).length);
+    const filters=[['all','全部',relations.length],['agreement','共识',counts.get('agreement')],['difference','分歧',counts.get('difference')],['unresolved','待解决',counts.get('unresolved')]];
+    const toolbar=filters.filter(([,,count])=>count).map(([type,label,count])=>'<button type="button" class="btn sm" data-map-filter="'+type+'" aria-pressed="'+(type==='all')+'">'+label+' '+count+'</button>').join('');
+    container.innerHTML='<h2>讨论关系图</h2>' +
+      (relations.length?'<div class="perspective-filters" role="group" aria-label="筛选讨论关系">'+toolbar+'</div><ul class="perspective-map">'+relations.join('')+'</ul>':
+        '<p>这场讨论暂时没有能定位到原发言的关系。</p>')+'<div class="bring" id="bring"></div>';
     renderBring();
   }
   function jumpEvidence(ref){
@@ -330,6 +372,13 @@ __SOURCES_SCRIPT__
     }
   }
   $('map').addEventListener('click', (e) => {
+    const filter=e.target.closest('[data-map-filter]');
+    if(filter){
+      const type=filter.dataset.mapFilter;
+      for(const button of $('map').querySelectorAll('[data-map-filter]'))button.setAttribute('aria-pressed',String(button===filter));
+      for(const relation of $('map').querySelectorAll('[data-relation-type]'))relation.hidden=type!=='all'&&relation.dataset.relationType!==type;
+      return;
+    }
     const follow = e.target.closest('[data-map-follow]');
     if (follow) {
       if (!currentId||discussionRunning) { $('status').textContent = '等这场探讨写完再追问。'; return; }
@@ -342,8 +391,9 @@ __SOURCES_SCRIPT__
     }
     const chip = e.target.closest('[data-jump]');
     if (chip) { jump([chip.dataset.jump]); return; }
+    if(e.target.closest('.perspective-claim button'))return;
     const li = e.target.closest('li[data-ids]');
-    if (li) jump(li.dataset.ids.split(',').filter(Boolean));
+    if (li && li.dataset.ids) jump(li.dataset.ids.split(',').filter(Boolean));
   });
 
   // ---------- 把一段讲懂：侧栏，不离开这场探讨 ----------

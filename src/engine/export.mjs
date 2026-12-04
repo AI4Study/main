@@ -29,15 +29,41 @@ export function answerHTML(qa, root) {
   const shortHeading = Array.from(heading).slice(0,48).join('');
   const title = shortHeading ? shortHeading+(shortHeading!==heading?'…':'') : '学习页';
   const filename = shortHeading.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim();
-  const extra = arr(qa.extra).flatMap(item => arr(item?.blocks));
-  const blocks = exportBlocks({blocks:[...arr(qa.blocks),...extra]});
-  const sources = structuredClone(arr(qa.sources));
-  embedSourcePreviews(sources, new FileStore(root));
-  const item = {q:question===title?'':question,blocks,sources,knowledge:qa.knowledge,offline:true};
+  const item = offlineAnswer(qa,new FileStore(root),question===title?'':question);
   return {
     name: (filename ? filename+' - ' : '')+'学习页.html',
     html: standaloneHTML({title,groups:[{items:[item]}]}),
   };
+}
+
+function offlineAnswer(qa,store,question=qa.q) {
+  const extra = arr(qa.extra).flatMap(item => arr(item?.blocks));
+  const blocks = exportBlocks({blocks:[...arr(qa.blocks),...extra]});
+  const sources = structuredClone(arr(qa.sources));
+  embedSourcePreviews(sources,store);
+  return {id:id('q',qa.id),q:question,blocks,sources,knowledge:qa.knowledge,offline:true};
+}
+
+export function selectedAnswersHTML(qas,topic,root,name='') {
+  const title = String(name || topic?.title || '离线学习页').trim().slice(0,100) || '离线学习页';
+  const store = new FileStore(root);
+  const selected = new Set(qas.map(qa => qa.id));
+  const items = qas.map(qa => {
+    const item = offlineAnswer(qa,store);
+    const sourceId = qa.guideFigure?.qa || qa.anchor?.qa || qa.retell?.qa || qa.origin?.sourceQa;
+    if (sourceId && sourceId !== qa.id && selected.has(sourceId)) {
+      item.provenance = {
+        label:'从所选问答继续',
+        source:id('q',sourceId),
+        quote:qa.anchor?.text || qa.origin?.quote || '',
+        ...(Number.isInteger(qa.guideFigure?.block) ? {figure:qa.guideFigure.block+1} : {}),
+        ...(Number.isInteger(qa.guideFigure?.step) ? {step:qa.guideFigure.step} : {}),
+      };
+    }
+    return item;
+  });
+  const filename = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'').trim().replace(/[. ]+$/g,'') || '学习';
+  return {name:filename+' - 学习页.html',html:standaloneHTML({title,groups:[{items}]})};
 }
 
 export function exportSnapshot(dir,root,pages,qas){

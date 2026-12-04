@@ -27,5 +27,26 @@
     }
   }
   function fallback(v={},live=false){return '<div class="diagram-fallback" role="status"><p>'+ (live?'图解生成中…':'图解未能显示：数据缺失、格式无效或包含无法显示的内容。')+'</p>'+(!live&&v.alt?'<p>图意：'+esc(v.alt)+'</p>':'')+(!live?'<small>文字内容仍可阅读；可以回到学习页追问并重新生成这张图。</small>':'')+'</div>';}
-  window.Diagram={svg,hasData,fallback};
+  function stepTarget(node){
+    const control=node?.closest?.('[data-visual-step]');
+    const player=control?.closest('.st');
+    const index=Number(control?.getAttribute('data-visual-step'))-1;
+    if(!player||!Number.isInteger(index)||index<0||index>=player.querySelectorAll('.st-frame').length)return null;
+    return {control,player,index};
+  }
+  function prepareSteps(root){
+    for(const node of root.querySelectorAll('[data-visual-step]')){
+      const target=stepTarget(node);
+      if(!target||target.control!==node)continue;
+      node.setAttribute('tabindex','0');
+      node.setAttribute('role','button');
+      node.setAttribute('aria-label',node.querySelector('title')?.textContent||'查看第 '+(target.index+1)+' 步');
+    }
+  }
+  function markStep(player,index){
+    for(const control of player.querySelectorAll('[role="button"][data-visual-step]')){
+      control.setAttribute('aria-pressed',String(Number(control.getAttribute('data-visual-step'))===index+1));
+    }
+  }
+  window.Diagram={svg,hasData,fallback,stepTarget,prepareSteps,markStep};
 })();

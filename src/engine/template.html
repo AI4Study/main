@@ -139,10 +139,20 @@ a { color: var(--accent); }
 select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cursor: pointer; }
 /* 从多视角探讨带回来的卡片：和普通回答区分开，但不用另一种版式 */
 .answer-download { align-self: flex-start; text-underline-offset: 3px; }
-.guided-tools:not([hidden]) { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 8px; }
-.guided-tools input { flex: 1; min-width: 12ch; }
-#guide-current { flex-basis: 100%; margin: 0; }
-.guide-options, .guide-visual { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.answer-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:4px; }
+.answer-actions .guide-visual { margin:0; }
+.answer-actions .linkish { min-height:32px; }
+.guide-next { margin: 14px 0 4px; padding: 15px 16px 16px; border: 1px solid var(--rule); border-radius: 15px; background: var(--sheet); }
+.guide-next h3 { margin: 0 0 10px; font: 650 15px/1.45 var(--f-body); }
+.guide-next #guide-current { margin: -3px 0 9px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.guide-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr)); gap: 8px; }
+.guide-options .guide-choice { min-height: 46px; padding: 10px 12px; text-align: left; white-space: normal; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.guide-options .guide-choice.primary-option { background: var(--accent-soft); color: var(--ink); border-color: color-mix(in srgb,var(--accent) 35%,var(--rule)); }
+.guide-options .guide-choice:hover { border-color: var(--accent); }
+.guide-other:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.guide-other input { flex: 1 1 14ch; min-width: 0; min-height: 42px; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; font: inherit; }
+.guide-other button { min-height: 42px; }
+.guide-visual { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .guide-visual { margin-top:8px; }
 .guide-visual .hint { margin:0; }
 .guide-context { margin:0 0 6px; font-size:13px; }
@@ -306,7 +316,42 @@ tspan.cm.on { fill: var(--accent); }
 .mapview { position: absolute; inset: 0; z-index: 40; background: var(--paper); display: flex; flex-direction: column; }
 .map-head { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--rule); background: var(--sheet); }
 .map-head b { flex: 1; }
-.map-scroll { flex: 1; min-height: 0; overflow: auto; padding: 28px 32px 40px; }
+.map-scroll { flex: 1; min-height: 0; overflow: auto; padding: 24px 22px 40px; }
+.mapview .map-head { flex-wrap: wrap; gap: 8px; min-height: 52px; height:auto; padding-block:8px; }
+.map-tabs { display:flex; gap:5px; }
+.map-tabs button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); }
+.map-search { max-width:18rem; min-width:0; flex:1 1 12rem; border:1px solid var(--rule); border-radius:9px; background:var(--paper); color:var(--ink); padding:8px 10px; font:inherit; }
+.relation-explorer { max-width:1050px; margin:auto; }
+.relation-toolbar { display:flex; align-items:center; gap:9px; flex-wrap:wrap; margin-bottom:13px; }
+.relation-results { display:flex; gap:7px; flex-wrap:wrap; max-height:165px; overflow:auto; margin-bottom:13px; }
+.relation-results button { text-align:left; overflow-wrap:anywhere; }
+.relation-grid { position:relative; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:clamp(20px,5vw,66px); padding:0 1px 16px; }
+.relation-col { z-index:1; min-width:0; display:flex; gap:10px; align-items:stretch; flex-direction:column; }
+.relation-col h3 { margin:0 0 2px; color:var(--ink-2); font:650 13px/1.4 var(--f-body); }
+.relation-grid .relation-edges { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; color:var(--ink-3); }
+.relation-card { position:relative; display:block; min-width:0; width:100%; text-align:left; white-space:normal; border:1px solid var(--rule); border-radius:12px; background:var(--sheet); color:var(--ink); padding:10px 12px; text-decoration:none; overflow-wrap:anywhere; }
+.relation-card > span { display:block; color:var(--ink-2); font-size:12px; margin-bottom:4px; }
+.relation-card > small { display:block; margin-top:4px; color:var(--ink-2); font-size:12px; }
+.relation-card strong { display:block; font:600 14px/1.5 var(--f-body); }
+button.relation-card:hover,a.relation-card:hover { border-color:var(--accent); }
+.relation-card.current { border-color:var(--accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 15%,transparent); padding:13px; }
+.relation-card.current p { margin:9px 0 12px; font-size:13px; color:var(--ink-2); line-height:1.6; }
+.relation-empty { font-size:13px; color:var(--ink-2); margin-top:4px; }
+#selection-export input:not([type="checkbox"]) { width:100%; border:1px solid var(--rule); border-radius:8px; padding:8px 10px; background:var(--paper); color:var(--ink); font:inherit; }
+.selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; font-size:13px; }
+.selection-list { max-height:min(38vh,340px); overflow:auto; border:1px solid var(--rule); border-radius:10px; }
+.selection-row { display:flex; gap:10px; align-items:flex-start; padding:9px 10px; cursor:pointer; font-size:14px; }
+.selection-row + .selection-row { border-top:1px solid var(--rule); }
+.selection-row input { width:18px; height:18px; flex-shrink:0; accent-color:var(--accent); }
+.selection-row small { display:block; color:var(--ink-2); margin-top:3px; font-size:12px; }
+.selection-row span { overflow-wrap:anywhere; }
+@media (max-width:680px) {
+  .map-scroll { padding:14px 10px 24px; }
+  .relation-grid { display:flex; flex-direction:column; gap:15px; }
+  .relation-col.focus-column { order:-1; }
+  .relation-grid .relation-edges { display:none; }
+  .relation-col:not(.focus-column) { border-left:2px solid var(--rule); padding-left:10px; }
+}
 .map-scroll.panning, .map-scroll.panning * { cursor: grabbing; user-select: none; }
 .mm { position: relative; }
 .mm svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
@@ -550,7 +595,9 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 /* 一张图分几页亮出来：说明叠在第一格，图在第二格只有一张，图里标着 data-step 的东西翻到那一页才出来，出来时淡入 */
 .st.layer .st-pic { grid-area: 2 / 1; }
 .st.layer .st-bar { grid-area: 3 / 1; }
-.st-pic [data-step] { transition: opacity .35s; }
+.st-pic [data-step] { transition: opacity .24s; }
+[role="button"][data-visual-step] { cursor:pointer; }
+[role="button"][data-visual-step]:focus-visible { outline:2px solid var(--accent); }
 .st-pic .st-off { opacity: 0; visibility: hidden; transition: none; }
 /* 边讲边画：每页的话画在图里（data-say），上面不放说明；翻过去以后那句话变淡，眼睛只落在这一页的新话上 */
 .st.says .st-frame { display: none; }
@@ -628,6 +675,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 .diagram-fallback{padding:14px 16px;border:1px dashed var(--warn);border-radius:10px;color:var(--ink-2);background:var(--sheet)}.diagram-fallback p{margin:0 0 6px}.diagram-fallback small{color:var(--ink-3)}
 .source-notes{margin-top:16px;font-size:13px;color:var(--ink-2)}.source-notes blockquote{white-space:pre-wrap;border-left:3px solid var(--rule);padding-left:12px}.source-notes section{padding:12px;scroll-margin-top:40px}.source-notes section:target{background:var(--accent-soft)}
 </style>
+<link rel="stylesheet" href="/workspace-theme.css">
 
 <div class="app" id="app">
   <header class="top">
@@ -652,29 +700,27 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     <div class="scroll" id="stream-scroll"><div class="grid" id="stream"></div></div>
     <form class="composer" id="ask-form">
       <div class="grid"><div class="composer-in">
-        <div id="guided-tools" class="guided-tools" hidden>
-          <p id="guide-current" class="hint"></p>
-          <div class="guide-options" id="guide-options" aria-label="接下来怎么学"></div>
-          <button type="button" class="btn sm" id="guide-edit" aria-expanded="false" aria-controls="guide-goal-form">其他</button>
-        </div>
-        <div id="guide-goal-form" class="guided-tools" hidden>
-          <label for="guide-goal">你想怎么学？</label><input id="guide-goal" maxlength="4000" placeholder="写下你的学习方向">
-          <button class="btn sm" type="button" id="guide-confirm">继续</button>
-          <button class="btn sm" type="button" id="guide-cancel">取消</button>
-        </div>
         <p class="guide-context hint" id="guide-context" hidden><span id="guide-context-label"></span><button type="button" class="linkish" id="guide-context-clear">移除图解引用</button></p>
         <div data-chat-file-list hidden aria-label="本次附件"></div>
         <div class="ask-row">
           <div data-chat-attachments></div>
           <label class="sr" for="ask-input">你的问题</label>
-          <textarea id="ask-input" rows="1" placeholder="想到什么就问"></textarea>
+          <textarea id="ask-input" rows="1" maxlength="4000" placeholder="想到什么就问"></textarea>
           <button type="button" class="send stop" id="btn-stop" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg></button>
           <button type="submit" class="send" id="btn-send" title="问（Enter）" aria-label="问"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
         <p class="hint" id="ask-status"></p>
       </div></div>
     </form>
-    <div class="mapview" id="mapview" hidden><div class="map-head"><b>地图</b><button type="button" class="btn sm" id="map-close">关闭</button></div><div class="map-scroll" id="map-scroll"></div></div>
+    <div class="mapview" id="mapview" hidden>
+      <div class="map-head">
+        <b>学习地图</b>
+        <div class="map-tabs" role="group" aria-label="地图视图"><button type="button" class="btn sm" id="map-relations" aria-pressed="true">关系</button><button type="button" class="btn sm" id="map-overview" aria-pressed="false">全局</button></div>
+        <button type="button" class="btn sm" id="map-export">选问答导出</button>
+        <button type="button" class="btn sm" id="map-close">关闭</button>
+      </div>
+      <div class="map-scroll" id="map-scroll"></div>
+    </div>
   </section>
 </div>
 <div class="selbar" id="selbar" role="toolbar" aria-label="选中的这段" hidden></div>
@@ -684,6 +730,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <div class="vid" id="vid" hidden><div class="vid-head" id="vid-head"><b id="vid-title">视频</b><button type="button" class="btn sm" id="vid-size">放大</button><button type="button" class="btn sm" id="vid-close">关闭</button></div><video id="vid-el" controls preload="none" playsinline></video></div>
 
 <script src="/shell.js"></script>
+<script src="/learning-map.js"></script>
 <script src="/files-ui.js"></script>
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
@@ -763,6 +810,7 @@ __SOURCES_SCRIPT__
     open: new Set(), // 课程里点开的折叠块（老师原话、自测题的答案）：重画后还开着
     stepAt: local.get('diagram-steps', {}),
     guideFigure: null,
+    guideDraft: {qa:'',open:false,value:''},
     mats: [], // 挂在主题上的材料（只存标题、大小，正文在 matText 里）
     matText: {},
     matSel: null, // 勾选的材料 id；null 表示全带上
@@ -921,6 +969,7 @@ __SOURCES_SCRIPT__
   // 画进页面以后：每张图里的 id 加上前缀（几张图都叫 arrow 也不会串）；宽度不超过它画的宽度
   let idSeq = 0;
   function fixDrawings(root) {
+    Diagram.prepareSteps(root);
     root.querySelectorAll('.dw svg').forEach((svg) => {
       if (svg.dataset.fixed) return;
       svg.dataset.fixed = '1';
@@ -1283,9 +1332,9 @@ __SOURCES_SCRIPT__
     const p = { id: newId(), at: now(), q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), ctl: new AbortController() };
     if(opt.recover){Object.assign(p,opt.recover.meta.qa,{t:opt.recover.meta.qa.thread||'',taskId:opt.recover.id,started:opt.recover.startedAt||Date.now()});S.qas=S.qas.filter(q=>q.id!==p.id);}
     const guideFigure = !t ? S.guideFigure : null;
-    if (!t) S.guideFigure = null;
+    if (!t) { S.guideFigure = null; S.guideDraft = {qa:'',open:false,value:''}; }
     S.pending = p;
-    if (p.card) { delete S.inputs[t]; S.active = t; } else { $('ask-input').value = ''; autosize(); }
+    if (p.card) { delete S.inputs[t]; S.active = t; } else if (!opt.recover) { $('ask-input').value = ''; autosize(); }
     renderStream(!p.card && !p.near);
     // 课程里在某一块旁边问的：回答接在那一块后面，滚过去看它
     if (p.near) { const el = $('pending'); if (el) el.closest('.qa').scrollIntoView({ block: 'start' }); }
@@ -1378,7 +1427,26 @@ __SOURCES_SCRIPT__
     const links=arr(S.discussions).filter(d=>d.qa===qa.id);
     return links.length?'<nav class="qa-discussions" aria-label="从这条问答分叉的讨论">'+links.map(d=>'<a href="/discuss/'+encodeURIComponent(d.id)+'/">◇ 分叉讨论：'+esc(d.question)+' <small>'+esc(discussionState(d.status))+' · 重开讨论</small></a>').join('')+'</nav>':'';
   }
-  function diagramControls(qa) {
+  function latestGuidedAnswer() {
+    return TOPIC.guided && !S.page ? pageQAs('').findLast(qa => qa.guideGoal && !qa.interrupted && !qa.generating) : null;
+  }
+  function guidedOptionsHTML(qa) {
+    const options = arr(qa.guideOptions).filter(option => option?.label && option?.prompt);
+    const draft = S.guideDraft;
+    const expanded = draft.qa === qa.id && draft.open;
+    const chips = options.length
+      ? options.map((option,index) => '<button class="btn guide-choice'+(index===0?' primary-option':'')+'" type="button" data-guide-option="'+index+'">'+esc(option.label)+'</button>').join('')
+      : '<button class="btn guide-choice primary-option" type="button" data-guide="next">继续学</button><button class="btn guide-choice" type="button" data-guide="hint">给我提示</button><button class="btn guide-choice" type="button" data-guide="direct">直接讲清楚</button>';
+    return '<section class="guide-next" id="guided-tools" data-guide-qa="'+esc(qa.id)+'" aria-labelledby="guide-next-title">' +
+      '<h3 id="guide-next-title">接下来怎么学？</h3>' +
+      '<p id="guide-current"'+(qa.guideGoal===TOPIC.scope?' hidden':'')+'>当前目标：'+esc(qa.guideGoal)+'</p>' +
+      '<div class="guide-options" id="guide-options" role="group" aria-label="可选的学习方向">'+chips +
+      '<button type="button" class="btn guide-choice" id="guide-edit" aria-expanded="'+expanded+'" aria-controls="guide-goal-form">其他…</button></div>' +
+      '<form id="guide-goal-form" class="guide-other"'+(expanded?'':' hidden')+'><label class="sr" for="guide-goal">填写学习方向</label>' +
+      '<input id="guide-goal" maxlength="4000" placeholder="写下你想继续学什么" value="'+esc(draft.qa===qa.id?draft.value:'')+'">' +
+      '<button type="submit" class="btn" id="guide-confirm">发送</button><button type="button" class="btn" id="guide-cancel">取消</button></form></section>';
+  }
+  function diagramControls(qa,hasFigure) {
     const status = qa.guideDiagram?.status;
     if (status === 'completed') return '';
     if (status === 'running') {
@@ -1386,9 +1454,9 @@ __SOURCES_SCRIPT__
     }
     const message = qa.guideDiagram?.message;
     return '<div class="guide-visual">' + (message ? '<span class="hint" role="status">'+esc(message)+'</span>' : '') +
-      '<button type="button" class="btn sm" data-guide-draw>' + (status ? '重新画图' : '画个图') + '</button></div>';
+      '<button type="button" class="btn sm" data-guide-draw>' + (status ? '重新画图' : hasFigure ? '补一张图' : '画个图') + '</button></div>';
   }
-  function qaHTML(qa) {
+  function qaHTML(qa,activeGuide='') {
     // 旧数据里「换个角度」加上的图，接在原回答后面
     const blocks = arr(qa.blocks).concat(...arr(qa.extra).map((ex) => arr(ex.blocks)));
     const t = pageOf(qa);
@@ -1416,8 +1484,12 @@ __SOURCES_SCRIPT__
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
     const offline = !isLesson(qa) && !qa.generating && !qa.interrupted && arr(qa.blocks).length
       ? '<a class="answer-download linkish" href="api/answer-html?id='+encodeURIComponent(qa.id)+'" download>生成离线学习页</a>' : '';
+    const copy=offline?'<button type="button" class="linkish" data-copy-answer>复制回答</button>':'';
+    const retry=qa.interrupted&&qa.taskId?'<button type="button" class="btn sm" data-retry-answer>重试这条</button>':'';
+    const drawing=guided?diagramControls(qa,blocks.some(block=>block.t==='view')):'';
+    const actions=(offline||copy||retry||drawing)?'<div class="answer-actions">'+drawing+copy+offline+retry+'</div>':'';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + SourceUI.notes(qa) + (guided ? diagramControls(qa) : '') + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + offline + rt + '</div>'+discussionNodes(qa)+'</article>';
+      '<div class="a">' + inner + SourceUI.notes(qa) + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + actions + rt + '</div>'+discussionNodes(qa)+(guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '')+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -1425,7 +1497,8 @@ __SOURCES_SCRIPT__
     const p = S.pending && S.pending.t === t ? S.pending : null;
     const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"><div class="q">' + esc(p.q) + '</div><div class="a" id="pending">' + pendingInner() + '</div></article>';
     const lessons = !t && COURSE() ? qs.filter(isLesson) : [];
-    if (!lessons.length) return qs.map(qaHTML).join('') + (p ? pend() : '');
+    const latest = latestGuidedAnswer()?.id;
+    if (!lessons.length) return qs.map(qa=>qaHTML(qa,latest)).join('') + (p ? pend() : '');
     const ids = new Set(lessons.map((q) => q.id));
     const after = {};
     const loose = [];
@@ -1569,6 +1642,8 @@ __SOURCES_SCRIPT__
     const top = box.scrollTop;
     const atBottom = box.scrollHeight - top - box.clientHeight < 80;
     const focused = document.activeElement && document.activeElement.classList.contains('card-input') ? document.activeElement.dataset.t : null;
+    const guideFocus = document.activeElement?.id === 'guide-goal';
+    const guideCaret = guideFocus ? document.activeElement.selectionStart : null;
     const qs = pageQAs(t);
     let main = t === RT ? retellsHTML() : (t ? headHTML(t) : '') + streamHTML(t, qs);
     if (!main) main = emptyHTML();
@@ -1595,6 +1670,10 @@ __SOURCES_SCRIPT__
     for (const qa of qs) { applyMarks(qa); applyAnchors(qa); }
     document.querySelectorAll('.card-input').forEach((el) => { if (el.value) fit(el, 120); });
     if (focused) { const el = document.querySelector('.card-input[data-t="' + CSS.escape(focused) + '"]'); if (el) el.focus({ preventScroll: true }); }
+    if (guideFocus && S.guideDraft.open && $('guide-goal')) {
+      $('guide-goal').focus({preventScroll:true});
+      $('guide-goal').setSelectionRange(guideCaret,guideCaret);
+    }
     ro.disconnect();
     ro.observe($('main'));
     document.querySelectorAll('#rail .card').forEach((c) => ro.observe(c));
@@ -1604,6 +1683,7 @@ __SOURCES_SCRIPT__
     renderCrumbs();
     markPart();
     renderComposer();
+    if (!$('mapview').hidden && document.activeElement?.id !== 'map-query') renderLearningMap();
   }
   function renderPending() {
     const el = $('pending');
@@ -1889,9 +1969,81 @@ __SOURCES_SCRIPT__
     show(opt);
   });
 
-  // 地图：一页一块，从左往右长。块的顶上一行是这一页从哪来，下面按先后一行一个问题；
-  // 从某个问题的回答里另开的备注（和那里的标记），从那一行往右分出去，接到下一列的块上
+  let mapMode='relations', mapFocus='', mapQuery='', mapObserver=null;
   function openMap() {
+    const current=here().qa;
+    const answer=qaById(current) || pageQAs(S.page).at(-1) || S.qas.at(-1);
+    if ($('mapview').hidden) { mapFocus=answer?'qa:'+answer.id:''; mapQuery=''; }
+    $('mapview').hidden=false;
+    renderLearningMap();
+    renderBack();
+  }
+  function renderLearningMap() {
+    mapObserver?.disconnect();
+    $('map-relations').setAttribute('aria-pressed',String(mapMode==='relations'));
+    $('map-overview').setAttribute('aria-pressed',String(mapMode==='overview'));
+    if (mapMode==='overview' || !window.LearningRelations) { renderMapOverview(); return; }
+    const model=window.LearningRelations.build(S.qas,S.discussions);
+    if (!model.nodes.size) { $('map-scroll').innerHTML='<p class="hint">完成一轮问答后，地图中就可以查看学习路径。</p>'; return; }
+    const center=model.nodes.get(mapFocus) || [...model.nodes.values()].find(node=>node.kind==='answer') || model.nodes.values().next().value;
+    mapFocus=center.key;
+    const related=(pairs,direction)=>{
+      if(!pairs.length)return '<p class="relation-empty">暂无连接</p>';
+      return pairs.map(edge=>{
+        const other=model.nodes.get(direction==='in'?edge.from:edge.to);
+        return '<button type="button" class="relation-card" data-relation-focus="'+esc(other.key)+'" data-relation-direction="'+direction+'"><span>'+esc(edge.label)+'</span><strong>'+esc(other.title)+'</strong>'+
+          (edge.note?'<small>'+esc(short(edge.note,100))+'</small>':'')+'</button>';
+      }).join('');
+    };
+    const qa=center.answer;
+    const summary=qa?short(answerText(qa),205):'来自本项目的多视角讨论。';
+    const open=qa
+      ? '<button type="button" class="btn" data-go="'+esc(pageOf(qa))+'" data-qa="'+esc(qa.id)+'">打开这条问答</button>'
+      : '<a class="btn" href="/discuss/'+encodeURIComponent(center.discussion)+'/">打开讨论</a>';
+    const before=model.incoming.get(center.key)||[], after=model.outgoing.get(center.key)||[];
+    $('map-scroll').innerHTML='<section class="relation-explorer" aria-label="问答关系"><div class="relation-toolbar">' +
+      '<label class="sr" for="map-query">查找地图中的问答</label><input class="map-search" id="map-query" type="search" value="'+esc(mapQuery)+'" placeholder="在地图中查找问答">' +
+      '<span class="hint">'+before.length+' 条来源 · '+after.length+' 条后续</span></div><div class="relation-results" id="map-results" hidden></div>' +
+      '<div class="relation-grid"><svg class="relation-edges" aria-hidden="true"></svg>'+
+      '<section class="relation-col"><h3>从这里来</h3>'+related(before,'in')+'</section>'+
+      '<section class="relation-col focus-column"><h3>当前查看</h3><div class="relation-card current"><strong>'+esc(center.title)+'</strong>'+
+      (summary?'<p>'+esc(summary)+'</p>':'')+open+'</div></section>'+
+      '<section class="relation-col"><h3>从这里继续</h3>'+related(after,'out')+'</section></div></section>';
+    const query=$('map-query');
+    function results(){
+      mapQuery=query.value;
+      const term=mapQuery.trim().toLowerCase();
+      const target=$('map-results');
+      target.hidden=!term;
+      if(!term)return;
+      const matching=[...model.nodes.values()].filter(node=>String(node.title||'').toLowerCase().includes(term)).slice(0,18);
+      target.innerHTML=matching.map(node=>'<button class="btn sm" type="button" data-relation-focus="'+esc(node.key)+'">'+esc(short(node.title,55))+'</button>').join('')||'<p>没有找到相关问答。</p>';
+    }
+    query.oninput=results;results();
+    const layout=$('map-scroll').querySelector('.relation-grid');
+    mapObserver=new ResizeObserver(()=>drawRelationLines(layout));
+    mapObserver.observe(layout);
+    drawRelationLines(layout);
+  }
+  function drawRelationLines(layout) {
+    const svg=layout.querySelector('.relation-edges');
+    const view=layout.getBoundingClientRect();
+    const center=layout.querySelector('.relation-card.current').getBoundingClientRect();
+    svg.setAttribute('viewBox','0 0 '+Math.max(1,view.width)+' '+Math.max(1,view.height));
+    svg.innerHTML='<defs><marker id="study-map-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="currentColor" stroke-width="1.4"/></marker></defs>'+
+      Array.from(layout.querySelectorAll('[data-relation-direction]'),node=>{
+        const rect=node.getBoundingClientRect();
+        const inbound=node.dataset.relationDirection==='in';
+        const [left,right]=inbound?[rect,center]:[center,rect];
+        const x1=left.right-view.left, x2=right.left-view.left-2;
+        const y1=left.top+left.height/2-view.top, y2=right.top+right.height/2-view.top;
+        const bend=(x1+x2)/2;
+        return '<path d="M'+x1+' '+y1+' C'+bend+' '+y1+','+bend+' '+y2+','+x2+' '+y2+'" stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#study-map-arrow)"/>';
+      }).join('');
+  }
+
+  // 全局保留原有长路径、批注和标签入口；关系视图用于局部探索。
+  function renderMapOverview() {
     const BW = 240;  // 块宽
     const GX = 48;   // 列和列之间
     const HH = 40;   // 块顶上那一行
@@ -1904,8 +2056,11 @@ __SOURCES_SCRIPT__
     let html = '';
     let paths = '';
     let width = BW;
+    const visited=new Set();
     // 画一页的块，放在第 d 列、从 top 往下；返回这一块连同它分出去的所有东西占到哪里
     const block = (t, d, top) => {
+      if(visited.has(t))return top;
+      visited.add(t);
       const qs = pageQAs(t);
       const x = colX(d);
       width = Math.max(width, x + BW);
@@ -1956,12 +2111,10 @@ __SOURCES_SCRIPT__
     $('map-scroll').innerHTML = S.qas.length
       ? '<div class="mm" style="width:' + width + 'px;height:' + height + 'px"><svg width="' + width + '" height="' + height + '" aria-hidden="true">' + paths + '</svg>' + html + '</div>'
       : '<p class="hint">还没有问题。</p>';
-    $('mapview').hidden = false;
-    renderBack();
     const cur = $('map-scroll').querySelector('.mblock.cur');
     if (cur) cur.scrollIntoView({ block: 'center', inline: 'center' });
   }
-  const closeMap = () => { $('mapview').hidden = true; renderBack(); };
+  const closeMap = () => { mapObserver?.disconnect(); $('mapview').hidden = true; renderBack(); };
   // 标颜色：一排色块弹在小圆圈下面（下面放不下就放上面）
   function openColorPop(btn, t) {
     const pop = $('cpop');
@@ -2019,22 +2172,7 @@ __SOURCES_SCRIPT__
     $('btn-stop').hidden = !busy;
     $('ask-input').disabled = off;
     const guided = !!TOPIC.guided && !S.page;
-    const recent = guided ? pageQAs('').filter(qa => qa.guideGoal && !qa.interrupted && !qa.generating).at(-1) : null;
-    $('guided-tools').hidden = !recent;
-    if (!guided) showOther(false);
-    if (recent) {
-      $('guide-current').textContent = '学习目标：'+recent.guideGoal;
-      const options = $('guide-options');
-      if (options.dataset.qa !== recent.id) {
-        options.dataset.qa = recent.id;
-        options.innerHTML = arr(recent.guideOptions).map((item,index) =>
-          '<button type="button" class="btn sm" data-guide-option="'+index+'">'+esc(item.label)+'</button>').join('') +
-          '<button type="button" class="btn sm" data-guide="next">继续学</button>' +
-          '<button type="button" class="btn sm" data-guide="hint">给我提示</button>';
-      }
-    }
-    for (const control of $('guided-tools').querySelectorAll('button')) control.disabled = busy || off;
-    $('guide-confirm').disabled = busy || off;
+    for (const control of document.querySelectorAll('#guided-tools button,#guided-tools input')) control.disabled = busy || off;
     $('ask-input').placeholder = guided ? '可以回答、插问，或说想换个方向' : '想到什么就问';
     $('guide-context').hidden = !guided || !S.guideFigure;
     if (guided && S.guideFigure) {
@@ -2145,7 +2283,8 @@ __SOURCES_SCRIPT__
   function openExport() {
     const s = encodeURIComponent(TOPIC.slug);
     $('modal-title').textContent = '导出';
-    $('modal-body').innerHTML = '<p class="hint">只带保留进学习树的内容，临时对话不带。</p>' +
+    $('modal-body').innerHTML = '<div class="mat-form"><button class="btn" id="export-select" type="button">选择问答，生成离线学习页</button></div>' +
+      '<p class="hint">下方的整份讲义和项目备份包含保留进学习树的内容。</p>' +
       '<label class="lbl" for="export-structure">讲义结构</label><select id="export-structure">' +
       '<option value="outline">大纲式（保留问题标题）</option><option value="narrative">连贯讲义式（去掉问答脚手架）</option></select><div class="mat-form">' +
       '<a class="btn" id="export-md" download>讲义：Markdown（图单独放，压缩包）</a>' +
@@ -2158,8 +2297,77 @@ __SOURCES_SCRIPT__
       $('export-html').href = '/api/export?slug=' + s + '&format=html&structure=' + structure;
     };
     $('export-structure').addEventListener('change', sync);
+    $('export-select').onclick=()=>openSelectedExport();
     sync();
     $('modal').hidden = false;
+  }
+
+  const canExportAnswer = qa=>!!qa && !qa.generating && !qa.interrupted && arr(qa.blocks).length>0;
+  let exportReturnFocus;
+  function openSelectedExport(initial=[]) {
+    const records=S.qas.filter(canExportAnswer);
+    const selected=new Set(initial.filter(id=>records.some(qa=>qa.id===id)));
+    exportReturnFocus=document.activeElement;
+    $('modal-title').textContent='选择离线学习内容';
+    $('modal-body').innerHTML='<form id="selection-export"><label class="lbl" for="selection-query">查找问答</label><input id="selection-query" type="search" placeholder="按问题或分支搜索">' +
+      '<div class="selection-actions"><button class="btn sm" id="selection-all" type="button">选择筛选结果</button><button class="btn sm" id="selection-clear" type="button">清空所选</button></div>' +
+      '<div id="selection-list" class="selection-list" aria-label="可导出的问答"></div>' +
+      '<label class="lbl" for="selection-title">学习页标题</label><input id="selection-title" maxlength="100" value="'+esc(TOPIC.title)+'">' +
+      '<div class="selection-actions"><button class="btn" type="submit" id="selection-download" disabled>下载离线学习页</button><span id="selection-count" aria-live="polite"></span></div>' +
+      '<p id="selection-status" class="hint" role="status"></p></form>';
+    const form=$('selection-export');
+    let exporting=false;
+    function matches(){
+      const term=$('selection-query').value.trim().toLowerCase();
+      return records.filter(qa=>!term || (qa.q+' '+(qa.thread?pageLabel(qa.thread):'主线')).toLowerCase().includes(term));
+    }
+    function updateCount() {
+      $('selection-count').textContent='已选 '+selected.size+' 条';
+      $('selection-download').disabled=exporting||!selected.size;
+      $('selection-clear').disabled=!selected.size;
+    }
+    function paint(){
+      const visible=matches();
+      $('selection-all').disabled=!visible.length||visible.every(qa=>selected.has(qa.id));
+      $('selection-list').innerHTML=visible.map(qa=>
+        '<label class="selection-row"><input type="checkbox" value="'+esc(qa.id)+'" '+(selected.has(qa.id)?'checked':'')+'><span><strong>'+esc(qa.q)+'</strong><small>'+esc(qa.thread?(pageLabel(qa.thread)||'学习分支'):'主线')+(isTemp(qa.thread||'')?' · 临时':'')+'</small></span></label>'
+      ).join('')||'<p class="hint">'+(records.length?'没有匹配的问答。':'完成一条问答后即可导出。')+'</p>';
+      updateCount();
+    }
+    $('selection-query').oninput=paint;
+    $('selection-all').onclick=()=>{for(const qa of matches())selected.add(qa.id);paint();};
+    $('selection-clear').onclick=()=>{selected.clear();paint();};
+    $('selection-list').onchange=event=>{
+      const check=event.target;
+      if(check.type!=='checkbox')return;
+      if(check.checked)selected.add(check.value);else selected.delete(check.value);
+      $('selection-all').disabled=matches().every(qa=>selected.has(qa.id));
+      updateCount();
+    };
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(exporting||!selected.size)return;
+      const ids=[...selected];
+      exporting=true;updateCount();
+      $('selection-status').textContent='正在整理已选问答…';
+      try{
+        const response=await fetch('api/answer-html',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids,title:$('selection-title').value})});
+        if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||'离线学习页生成失败。');}
+        const blob=await response.blob();
+        const url=URL.createObjectURL(blob);
+        const link=document.createElement('a');
+        link.href=url;
+        const filename=/filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition')||'')?.[1];
+        link.download=filename?decodeURIComponent(filename):'离线学习页.html';
+        document.body.append(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+        if(form.isConnected)$('selection-status').textContent='已生成 '+ids.length+' 条问答的离线学习页。';
+      }catch(error){if(form.isConnected)$('selection-status').textContent=error.message;}
+      finally{exporting=false;if(form.isConnected)updateCount();}
+    };
+    paint();
+    $('modal').hidden=false;
+    $('selection-query').focus();
   }
 
   // ---------- 选中一段：加备注、标记 ----------
@@ -2408,6 +2616,7 @@ __SOURCES_SCRIPT__
       el.classList.toggle('st-off', k + 1 < n);
       el.classList.toggle('st-said', k + 1 > n);
     });
+    Diagram.markStep(st,k);
     if (st.dataset.key) S.stepAt[st.dataset.key] = k;
     if (!quiet) { rememberDiagramSteps(); layoutRail(); }
   }
@@ -2517,6 +2726,8 @@ __SOURCES_SCRIPT__
   // ---------- 点击和输入 ----------
   document.addEventListener('click', (e) => {
     const x = e.target;
+    const answerAction=x.closest('[data-copy-answer],[data-retry-answer]');
+    if(answerAction){runAnswerAction(answerAction);return;}
     const diagram = x.closest('[data-guide-draw], [data-guide-draw-stop], [data-guide-figure]');
     if (diagram) { handleDiagram(diagram); return; }
     // 删除备注：第一下变成「确定删除」，再点一下才删；点到别处就恢复
@@ -2529,6 +2740,8 @@ __SOURCES_SCRIPT__
     // 课程：点时间，视频跳过去；一步步的图翻页；截图看大图；顶栏跳到预习、学、复习
     const ts = x.closest('.ts');
     if (ts && window.getSelection().isCollapsed) { e.preventDefault(); openVideo(+ts.dataset.ts); return; }
+    const visual=Diagram.stepTarget(x);
+    if(visual){setStep(visual.player,visual.index);return;}
     const sm = x.closest('[data-stmove], [data-stgo]');
     if (sm) { const st = sm.closest('.st'); setStep(st, sm.dataset.stgo != null ? +sm.dataset.stgo : stepOf(st) + +sm.dataset.stmove); return; }
     const zm = x.closest('img[data-zoom]');
@@ -2582,6 +2795,10 @@ __SOURCES_SCRIPT__
     if (x.closest('#stream')) { if (!dropDraft()) activate(null); }
   });
   $('stream').addEventListener('keydown', (e) => {
+    if(e.key==='Enter'||e.key===' '){
+      const visual=Diagram.stepTarget(e.target);
+      if(visual){e.preventDefault();setStep(visual.player,visual.index);return;}
+    }
     const el = e.target.closest && e.target.closest('.card-input');
     if (!el) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask(el.value, { t: el.dataset.t, card: true }); }
@@ -2592,35 +2809,68 @@ __SOURCES_SCRIPT__
     S.inputs[e.target.dataset.t] = e.target.value;
     fit(e.target, 120);
   });
-  $('guided-tools').onclick = event => {
-    const button = event.target.closest('button');
+  $('stream').addEventListener('click',event=>{
+    const button = event.target.closest('#guided-tools button');
     if (!button || button.disabled) return;
+    const qa = qaById(button.closest('[data-guide-qa]').dataset.guideQa);
+    if (button.id === 'guide-edit') { setOther(qa,!S.guideDraft.open); return; }
+    if (button.id === 'guide-cancel') { setOther(qa,false); $('guide-edit')?.focus(); return; }
     const action = button.dataset.guide;
     if (action) {
-      showOther(false);
-      ask(action === 'hint' ? '请给我一点提示' : '请继续下一步',{guideAction:action});
+      const prompts = {next:'请继续下一步',hint:'请给我一点提示',direct:'请直接讲清这个问题'};
+      ask(prompts[action],{guideAction:action==='direct'?'respond':action});
     } else if (button.dataset.guideOption != null) {
-      const qa = qaById($('guide-options').dataset.qa);
-      const selected = qa?.guideOptions?.[Number(button.dataset.guideOption)];
-      if (selected?.prompt) { showOther(false); ask(selected.prompt,{guideAction:'respond'}); }
+      const options=arr(qa?.guideOptions).filter(option=>option?.label&&option?.prompt);
+      const selected=options[Number(button.dataset.guideOption)];
+      if (selected?.prompt) ask(selected.prompt,{guideAction:'respond'});
     }
-  };
-  function showOther(open) {
-    $('guide-goal-form').hidden = !open;
+  });
+  function setOther(qa,open) {
+    if (!qa) return;
+    if (S.guideDraft.qa!==qa.id) S.guideDraft={qa:qa.id,open:false,value:''};
+    S.guideDraft.open=open;
+    $('guide-goal-form').hidden=!open;
     $('guide-edit').setAttribute('aria-expanded',String(open));
-    if (open) $('guide-goal').focus();
+    if(open)$('guide-goal').focus();
   }
-  $('guide-edit').onclick = () => showOther($('guide-goal-form').hidden);
-  $('guide-cancel').onclick = () => { showOther(false); $('guide-edit').focus(); };
-  $('guide-confirm').onclick = () => {
-    const goal = $('guide-goal').value.trim();
-    if (!goal) return $('guide-goal').focus();
-    if (!ready()) return;
-    showOther(false);
-    $('guide-goal').value = '';
-    ask(goal,{guideAction:'goal'});
-  };
+  $('stream').addEventListener('input',event=>{
+    if(event.target.id==='guide-goal')S.guideDraft.value=event.target.value;
+  });
+  $('stream').addEventListener('submit',event=>{
+    if(event.target.id!=='guide-goal-form')return;
+    event.preventDefault();
+    const goal=$('guide-goal').value.trim();
+    if(goal)ask(goal,{guideAction:'goal'});
+    else $('guide-goal').focus();
+  });
   $('guide-context-clear').onclick = () => { S.guideFigure=null; renderComposer(); $('ask-input').focus(); };
+
+  async function runAnswerAction(button) {
+    const qa=qaById(button.closest('[data-qa]')?.dataset.qa);
+    if(!qa)return;
+    if(button.hasAttribute('data-copy-answer')){
+      try {
+        const text=answerText(qa).trim();
+        if(!text){toast('这条回答没有可复制的文字。');return;}
+        if(window.desktop){
+          const result=await window.desktop.invoke('copyAnswer',{text});
+          if(!result.ok)throw Error(result.error||'复制失败');
+        }else await navigator.clipboard.writeText(text);
+        toast('已复制回答。');
+      }catch{toast('无法访问剪贴板，可以选中文字手动复制。');}
+      return;
+    }
+    if(!ready()||!qa.taskId)return;
+    button.disabled=true;
+    const page=S.page;
+    try {
+      const response=await fetch('/api/tasks/'+encodeURIComponent(qa.taskId)+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      const task=await response.json();
+      if(!response.ok)throw Error(task.message||'这条任务无法重试。');
+      if(!S.pending&&S.page===page)ask(qa.q,{t:page,recover:task});
+    }catch(error){toast(error.message);}
+    finally{button.disabled=false;}
+  }
 
   async function handleDiagram(button) {
     const qa = qaById(button.closest('[data-qa]')?.dataset.qa);
@@ -2660,9 +2910,6 @@ __SOURCES_SCRIPT__
     S.qas = S.qas.map(qa => qa.id === id ? data : qa);
     renderStream();
   }
-  $('guide-goal').onkeydown = event => {
-    if (event.key==='Enter' && !event.isComposing) {event.preventDefault();$('guide-confirm').click();}
-  };
   $('ask-form').addEventListener('submit', (e) => { e.preventDefault(); ask($('ask-input').value); });
   $('ask-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask($('ask-input').value); }
@@ -2689,9 +2936,34 @@ __SOURCES_SCRIPT__
   // 返回：开着地图就先关上地图；不然退回上一步
   $('btn-back').addEventListener('click', goBack);
   $('map-close').addEventListener('click', closeMap);
-  $('modal-close').addEventListener('click', () => { $('modal').hidden = true; });
-  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').hidden = true; });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('modal').hidden = true; hideBar(); closeColorPop(); closeMap(); } });
+  $('map-relations').onclick=()=>{mapMode='relations';renderLearningMap();};
+  $('map-overview').onclick=()=>{mapMode='overview';renderLearningMap();};
+  $('map-export').onclick=()=>openSelectedExport(mapFocus.startsWith('qa:')?[mapFocus.slice(3)]:[]);
+  $('map-scroll').addEventListener('click',event=>{
+    const trigger=event.target.closest('[data-relation-focus]');
+    if(!trigger)return;
+    mapFocus=trigger.dataset.relationFocus;mapQuery='';renderLearningMap();
+    $('map-scroll').querySelector('.relation-card.current .btn')?.focus({preventScroll:true});
+  });
+  function closeModal() {
+    $('modal').hidden=true;
+    if(exportReturnFocus?.isConnected)exportReturnFocus.focus({preventScroll:true});
+    exportReturnFocus=null;
+  }
+  $('modal-close').addEventListener('click',closeModal);
+  $('modal').addEventListener('click',event=>{if(event.target===$('modal'))closeModal();});
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Tab' && !$('modal').hidden && $('selection-export')){
+      const controls=[...$('modal').querySelectorAll('button,input')].filter(element=>!element.disabled&&element.getClientRects().length);
+      const first=controls[0],last=controls.at(-1);
+      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+      return;
+    }
+    if(event.key!=='Escape')return;
+    if(!$('modal').hidden){closeModal();return;}
+    hideBar();closeColorPop();closeMap();
+  });
 
   // ---------- 启动 ----------
   S.page = pageFromHash();

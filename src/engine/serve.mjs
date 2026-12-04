@@ -17,7 +17,7 @@ import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, setPro
 import { MODES, rolePrompt, mapPrompt, summaryPrompt, parseObject as parseModelObject, asStatement, asMap } from './perspectives.mjs';
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
-import {answerHTML,exportSnapshot,htmlExport,markdownExport,projectFiles} from './export.mjs';
+import {answerHTML,selectedAnswersHTML,exportSnapshot,htmlExport,markdownExport,projectFiles} from './export.mjs';
 
 import { complete, safeError } from '../core/provider.mjs';
 import {discussionLinks,discussionRevision,integrateDiscussion} from '../core/discussion-links.mjs';
@@ -118,7 +118,7 @@ async function handle(req, res) {
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
-  if(['/files-ui.js','/files-ui.css'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
+  if(['/files-ui.js','/files-ui.css','/learning-map.js','/workspace-theme.css'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
   if(url.pathname==='/tasks.js'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,'tasks.js')).pipe(res);}
   if (url.pathname === '/shell.js' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -212,6 +212,19 @@ async function handle(req, res) {
       if (qa.generating || qa.interrupted) return json(res, 409, {message:'答完后就能生成离线学习页。'});
       const page = answerHTML(qa, ROOT);
       return download(res, page.name, page.html, 'text/html; charset=utf-8');
+    }
+    case 'POST answer-html': {
+      const body = await readBody(req,res);
+      if (body === undefined) return;
+      const ids = body?.ids;
+      if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== 'string' || !ID.test(id))) {
+        return json(res,400,{message:'请选择要导出的问答。'});
+      }
+      const requested = new Set(ids);
+      const answers = qasOf(dir).filter(qa => requested.has(qa.id) && !qa.generating && !qa.interrupted && arr(qa.blocks).length);
+      if (answers.length !== requested.size) return json(res,409,{message:'有问答已删除或尚未完成，请刷新后重新选择。'});
+      const page = selectedAnswersHTML(answers,readJson(path.join(dir,'topic.json')),ROOT,str(body.title));
+      return download(res,page.name,page.html,'text/html; charset=utf-8');
     }
     case 'GET discussions':
       return json(res,200,{discussions:discussionLinks(ROOT,slug)});

@@ -53,7 +53,9 @@ figure.view-fig figcaption{font-size:13px;color:var(--ink-3);margin-bottom:8px}
 .st.layer .st-pic{grid-area:2/1}
 .st.layer .st-frame{grid-area:1/1}
 .st-pic{min-height:0}
-.st-pic [data-step]{transition:opacity .35s}
+.st-pic [data-step]{transition:opacity .24s}
+[role="button"][data-visual-step]{cursor:pointer}
+[role="button"][data-visual-step]:focus-visible{outline:2px solid var(--accent)}
 .st-pic .st-off{opacity:0;visibility:hidden;transition:none}
 .st.says .st-frame{display:none}
 .st.says .st-pic{grid-area:1/1}
@@ -105,7 +107,7 @@ const SCRIPT = `
     return '<div class="st' + (layer ? ' layer' : '') + '">' + frames + (layer ? '<div class="st-pic">' + draw(v) + '</div>' : '') +
       '<div class="st-bar"><button type="button" class="btn" data-move="-1" disabled>上一步</button><span class="st-dots">' + dots + '</span><button type="button" class="btn" data-move="1"' + (ss.length > 1 ? '' : ' disabled') + '>下一步</button></div></div>';
   }
-  function view(b) {
+  function view(b,index) {
     let inner = '';
     try {
       if (b.kind === 'draw') inner = draw(b);
@@ -113,12 +115,12 @@ const SCRIPT = `
       else inner = Diagram.fallback(b);
     } catch { inner = Diagram.fallback(b); }
     if(!inner || !inner.trim()) inner=Diagram.fallback(b);
-    return '<figure class="view-fig">' + (b.title ? '<figcaption>' + esc(b.title) + '</figcaption>' : '') + inner + '</figure>';
+    return '<figure class="view-fig" data-offline-block="'+(index+1)+'">' + (b.title ? '<figcaption>' + esc(b.title) + '</figcaption>' : '') + inner + '</figure>';
   }
-  function block(b) {
+  function block(b,index) {
     if (!b || typeof b !== 'object') return '';
     if (b.t === 'text') return '<div class="md a-text">' + md(b.md) + '</div>';
-    if (b.t === 'view') return view(b);
+    if (b.t === 'view') return view(b,index);
     if (b.t === 'fold') return '<details><summary>'+esc(b.title)+'</summary><div class="md">'+md(b.md)+'</div></details>';
     if (b.t === 'saved') return '<p class="hint">存下的文件：' + esc(b.path) + (b.note ? '（' + esc(b.note) + '）' : '') + '，在原项目里。</p>';
     return '';
@@ -155,9 +157,23 @@ const SCRIPT = `
       el.classList.toggle('st-off', k + 1 < n);
       el.classList.toggle('st-said', k + 1 > n);
     });
+    Diagram.markStep(st,k);
     st.dataset.k = String(k);
   }
   document.addEventListener('click', (e) => {
+    const source=e.target.closest('[data-offline-figure]');
+    if(source){
+      const origin=document.getElementById(source.hash.slice(1));
+      const index=Number(source.dataset.offlineFigure);
+      const figure=Number.isInteger(index)?origin?.querySelector('[data-offline-block="'+index+'"]'):null;
+      if(figure){
+        const player=figure.querySelector('.st'),step=Number(source.dataset.offlineStep);
+        if(player&&Number.isInteger(step)&&step>0)setStep(player,step-1);
+        e.preventDefault();figure.scrollIntoView({block:'center'});return;
+      }
+    }
+    const visual=Diagram.stepTarget(e.target);
+    if(visual){setStep(visual.player,visual.index);return;}
     const st = e.target.closest('.st');
     if (!st) return;
     const dot = e.target.closest('[data-go]');
@@ -165,9 +181,15 @@ const SCRIPT = `
     if (dot) setStep(st, +dot.dataset.go);
     else if (mv) setStep(st, (+st.dataset.k || 0) + +mv.dataset.move);
   });
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Enter'&&e.key!==' ')return;
+    const visual=Diagram.stepTarget(e.target);
+    if(visual){e.preventDefault();setStep(visual.player,visual.index);}
+  });
   function provenance(o){
     if(!o)return '';
-    return '<aside class="provenance"><p>'+esc(o.label||'探索来源')+(o.source?' · <a href="#'+esc(o.source)+'">回到原问答</a>':'')+(o.figure?' · 图 '+o.figure:'')+(o.step?' · 第 '+o.step+' 步':'')+'</p>'+(o.quote?'<blockquote>'+esc(o.quote)+'</blockquote>':'')+(o.discussion?'<a href="#'+esc(o.discussion)+'">查看对应讨论记录</a>':'')+'</aside>';
+    const anchor=o.figure?' data-offline-figure="'+esc(o.figure)+'" data-offline-step="'+esc(o.step||'')+'"':'';
+    return '<aside class="provenance"><p>'+esc(o.label||'探索来源')+(o.source?' · <a href="#'+esc(o.source)+'"'+anchor+'>'+(o.figure?'查看原图':'回到原问答')+'</a>':'')+(o.figure?' · 图 '+o.figure:'')+(o.step?' · 第 '+o.step+' 步':'')+'</p>'+(o.quote?'<blockquote>'+esc(o.quote)+'</blockquote>':'')+(o.discussion?'<a href="#'+esc(o.discussion)+'">查看对应讨论记录</a>':'')+'</aside>';
   }
   const doc = document.getElementById('doc');
   doc.innerHTML = DATA.groups.map((g, gi) => '<section class="page" id="'+esc(g.id||'p'+gi)+'">' +
@@ -176,6 +198,7 @@ const SCRIPT = `
     '</section>').join('');
   SourceUI.enhance(doc,DATA.groups.flatMap(g=>g.items||[]));
   fix(doc);
+  Diagram.prepareSteps(doc);
   doc.querySelectorAll('.st').forEach((st) => setStep(st, 0));
   const toc = document.getElementById('toc');
   if(toc){
@@ -195,7 +218,7 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">\n" +
-    '<title>' + escapeHtml(title || '学习页') + '</title>\n<style>' + STYLE + '</style>\n</head>\n<body>\n<div class="wrap">\n' +
+    '<title>' + escapeHtml(title || '学习页') + '</title>\n<style>' + STYLE + fs.readFileSync(path.join(HERE,'workspace-theme.css'),'utf8') + '</style>\n</head>\n<body class="study-offline">\n<div class="wrap">\n' +
     '<header class="top"><h1>' + escapeHtml(title || '学习页') + '</h1>' +
     (subtitle ? '<p>' + escapeHtml(subtitle) + '</p>' : '') +
     '<p class="meta">' + escapeHtml(date) + ' · 由一问生枝生成，双击就能看，不用联网</p></header>\n' +
