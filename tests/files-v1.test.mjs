@@ -25,7 +25,15 @@ test('file context obeys explicit units and image opt-in and both API protocols 
  for(const protocol of ['chat','responses'])await complete({...cfg,protocol},{system:'s',user:'u',images:context.images},async(_u,o)=>{const b=JSON.parse(o.body),parts=protocol==='chat'?b.messages[1].content:b.input[0].content;assert.ok(parts.some(p=>p.type===(protocol==='chat'?'image_url':'input_image')));return new Response(JSON.stringify(protocol==='chat'?{choices:[{message:{content:'图片已收到'}}]}:{output:[{content:[{text:'图片已收到'}]}]}));});
  const tfile=store.upload('library','长文.txt',Buffer.from(Array.from({length:240},(_,i)=>'第'+i+'行').join('\n')).toString('base64'));await store.parse('library',tfile.id,{}).done;
  const ctx=store.context([{id:tfile.id,units:[3]}],'');assert.match(ctx.text,/第160行/);assert.ok(!ctx.text.includes('第0行'));assert.equal(ctx.used[0].units.length,1);
- assert.throws(()=>store.upload('../escape','x.txt','eA=='),/找不到/);assert.throws(()=>store.upload('library','x.exe','eA=='),/不支持/);
+ assert.throws(()=>store.upload('../escape','x.txt','eA=='),/找不到/);const arbitrary = store.upload('library','data.unknown',Buffer.from([0,1,255]).toString('base64'),'课程/实践/data.unknown');
+ assert.equal(arbitrary.opaque,true);
+ assert.equal(arbitrary.relativePath,'课程/实践/data.unknown');
+ assert.equal(arbitrary.status,'ready');
+ assert.deepEqual(await fs.readFile(store.asset('library',arbitrary.id,'original').file),Buffer.from([0,1,255]));
+ const metadata=store.context([{id:arbitrary.id}]);
+ assert.match(metadata.text,/实践\/data\.unknown.*只提供文件名/);
+ assert.equal(metadata.used[0].metadataOnly,true);
+ assert.equal(metadata.images.length,0);
 });
 test('upload APIs run in background, ground learning/discussion/OCR in selected files and export original bytes',async t=>{
  const root=await temp(t);await fs.mkdir(path.join(root,'sample'),{recursive:true});await fs.writeFile(path.join(root,'sample/topic.json'),JSON.stringify({schema:2,slug:'sample',title:'文件验收'}));

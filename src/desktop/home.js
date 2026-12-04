@@ -4,6 +4,7 @@
   const choices = [...document.querySelectorAll('[data-workspace]')];
   const input = $('workspace-question');
   const submit = $('workspace-send');
+  window.ChatHistory.mountSide(document.querySelector('.sidebar'));
   const modes = {
     discussion: { name: '交叉探讨', heading: '你想探讨什么？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
     learning: { name: '循序渐进学习', heading: '你想学懂什么？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
@@ -86,8 +87,8 @@
         });
         target = '/discuss/' + encodeURIComponent(discussion.id) + '/';
       } else {
-        const project = await UI.request('/api/new', {q:question,guided:true,files});
-        target = '/' + encodeURIComponent(project.slug) + '/?start=1';
+        const project = await UI.request('/api/new', {q:question,guided:true,files,background:true});
+        target = '/' + encodeURIComponent(project.slug) + '/';
       }
       window.FileUI?.clearSelection(files);
       input.value = '';
@@ -105,7 +106,7 @@
     updateInput();
   }
 
-  $('settings-open').onclick = run(() => UI.settings());
+  $('settings-open').onclick = $('connection-state').onclick = run(() => UI.settings());
   $('quick-open').onclick = run(() => window.desktop ? UI.desktop('quick') : location.assign('/quick/'));
   $('prompts-open').onclick = run(() => window.desktop ? UI.desktop('prompts') : location.assign('/prompts/'));
   $('import').onclick = run(() => {
@@ -114,18 +115,11 @@
   });
 
   async function load() {
-    const [home, provider] = await Promise.all([UI.request('/api/home'), UI.request('/api/provider')]);
+    const provider = await UI.request('/api/provider');
     const connection = $('connection-state');
     connection.textContent = UI.connectionLabel(provider);
+    connection.hidden = provider.keySet && provider.connection?.status !== 'error';
     connection.dataset.state = provider.connection?.status || (provider.keySet ? 'saved' : 'empty');
-    const items = [
-      ...(home.topics || []).map(topic => ({title:topic.title,url:'/'+encodeURIComponent(topic.slug)+'/',at:topic.at})),
-      ...(home.discussions || []).map(discussion => ({title:discussion.question,url:'/discuss/'+encodeURIComponent(discussion.id)+'/',at:discussion.at})),
-    ].sort((a,b) => (b.at || '').localeCompare(a.at || '')).slice(0,16);
-    $('tree').hidden = !items.length;
-    $('tree').innerHTML = items.length ? '<h2 class="side-label">最近对话</h2>' + items.map(item =>
-      '<a class="treeitem action-link" href="' + UI.esc(item.url) + '" title="' + UI.esc(item.title) + '">' + UI.esc(item.title) + '</a>'
-    ).join('') : '';
   }
 
   addEventListener('pageshow',event => { if (event.persisted) { status(); unlockComposer(); run(load)(); } });

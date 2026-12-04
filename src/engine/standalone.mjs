@@ -6,6 +6,17 @@ import { HERE, embed, escapeHtml } from './render.mjs';
 import {sanitizeSVG} from '../core/svg.mjs';
 
 const read = (name) => fs.readFileSync(path.join(HERE, 'vendor', name), 'utf8');
+let offlineMath;
+function mathAssets() {
+  if (!offlineMath) {
+    const fonts = read('katex/katex.min.css').replace(/url\(fonts\/([\w-]+\.woff2)\) format\("woff2"\)(?:,url\([^)]*\) format\("[^"]*"\))*/g, (_, file) => {
+      const data = fs.readFileSync(path.join(HERE, 'vendor/katex/fonts', file)).toString('base64');
+      return 'url(data:font/woff2;base64,' + data + ') format("woff2")';
+    });
+    offlineMath = { fonts, script: read('katex/katex.min.js') + '\n' + fs.readFileSync(path.join(HERE, 'math.js'), 'utf8') };
+  }
+  return offlineMath;
+}
 
 // 导出的 SVG 先去一遍最危险的东西。页面和独立文件里还有 DOMPurify 再清一遍；
 // Markdown 包里的 .svg 是单独的文件，只能在这里挡
@@ -92,7 +103,7 @@ const SCRIPT = `
   const md = (src) => {
     const text = String(src ?? '');
     if (window.marked && window.DOMPurify) {
-      try { return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true })); } catch {}
+      try { return StudyMath.markdown(text); } catch {}
     }
     return '<p>' + esc(text) + '</p>';
   };
@@ -112,7 +123,11 @@ const SCRIPT = `
     try {
       if (b.kind === 'draw') inner = draw(b);
       else if (b.kind === 'steps') inner = steps(b);
-      else inner = Diagram.fallback(b);
+      else if (b.kind === 'formula' && typeof b.tex === 'string') {
+        inner = StudyMath.formula(b.tex, true, b.tex);
+        if (Array.isArray(b.parts)) inner += '<dl>' + b.parts.map(part => '<dt>'+esc(part.sym)+'</dt><dd>'+esc(part.means)+'</dd>').join('') + '</dl>';
+        if (b.read) inner += '<p>'+esc(b.read)+'</p>';
+      } else inner = Diagram.fallback(b);
     } catch { inner = Diagram.fallback(b); }
     if(!inner || !inner.trim()) inner=Diagram.fallback(b);
     return '<figure class="view-fig" data-offline-block="'+(index+1)+'">' + (b.title ? '<figcaption>' + esc(b.title) + '</figcaption>' : '') + inner + '</figure>';
@@ -214,11 +229,12 @@ const SCRIPT = `
 
 export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt = '' }) {
   const data = { title, groups };
+  const math = mathAssets();
   const date = generatedAt || new Date().toLocaleDateString('zh-CN');
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-    "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">\n" +
-    '<title>' + escapeHtml(title || '学习页') + '</title>\n<style>' + STYLE + fs.readFileSync(path.join(HERE,'workspace-theme.css'),'utf8') + '</style>\n</head>\n<body class="study-offline">\n<div class="wrap">\n' +
+    "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">\n" +
+    '<title>' + escapeHtml(title || '学习页') + '</title>\n<style>' + STYLE + math.fonts + fs.readFileSync(path.join(HERE,'workspace-theme.css'),'utf8') + '</style>\n</head>\n<body class="study-offline">\n<div class="wrap">\n' +
     '<header class="top"><h1>' + escapeHtml(title || '学习页') + '</h1>' +
     (subtitle ? '<p>' + escapeHtml(subtitle) + '</p>' : '') +
     '<p class="meta">' + escapeHtml(date) + ' · 由一问生枝生成，双击就能看，不用联网</p></header>\n' +
@@ -227,6 +243,7 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
     '<script id="doc-data" type="application/json">' + embed(data) + '</script>\n' +
     '<script>' + read('marked.min.js') + '</script>\n' +
     '<script>' + read('purify.min.js') + '</script>\n' +
+    '<script>' + math.script + '</script>\n' +
     '<script>' + fs.readFileSync(path.join(HERE,'diagram.js'),'utf8') + '</script>\n' +
     '<script>' + fs.readFileSync(path.join(HERE,'sources.js'),'utf8') + '</script>\n' +
     '<script>' + SCRIPT + '</script>\n</body>\n</html>\n';

@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {DOMParser} from '@xmldom/xmldom';
 import {unzipSync} from 'fflate';
 const require=createRequire(import.meta.url);
-export const EXTENSIONS=['pdf','pptx','ppt','docx','doc','xlsx','odt','odp','ods','txt','md','csv','json','html','htm','png','jpg','jpeg','webp','gif','bmp'];
+export const EXTENSIONS=['pdf','pptx','ppt','docx','doc','xlsx','odt','odp','ods','txt','md','csv','tsv','json','jsonl','yaml','yml','xml','html','htm','log','tex','bib','ini','toml','py','js','mjs','ts','java','c','cpp','h','cs','r','sql','ps1','sh','svg','png','jpg','jpeg','webp','gif','bmp'];
 export const MAX_UPLOAD=25*1024*1024;
 const MAX_TEXT=500000,MAX_UNITS=300,MAX_IMAGES=8;
 const elements=(node,local)=>Array.from(node.getElementsByTagName('*')).filter(n=>n.localName===local);

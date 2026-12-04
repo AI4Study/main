@@ -7,6 +7,8 @@ src/engine/ 保留新版完整图解、学习树、复述、讨论、材料、�
 DOMPurify、marked、KaTeX 及字体位于 src/engine/vendor/，各许可证保留在原目录。@xmldom/xmldom（MIT）用于离线SVG结构清理，分发包中的许可证随依赖保留。
 Electron 及 Chromium、Node.js 等运行时许可证由 Electron 打包产物附带。
 
+DeepSeek Harness 的会话侧栏结构和样式改编自上游提交 `841f76d3c51966375ebed9b25512ebce4ac02079`。版权归 DeepSeek 所有，MIT 许可证保存在 `src/engine/vendor/deepseek-harness.LICENSE`。
+
 CodexControl 仅作为桌面软件形态参考，没有复制其账户管理或平台代码。
 
 1.0 文件解析工具（随 npm 依赖分发，许可证保留在对应包目录）：

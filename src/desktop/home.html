@@ -6,26 +6,37 @@
   <title>一问生枝｜探索式学习工作台</title>
   <link rel="stylesheet" href="/desktop-assets/styles.css"><link rel="stylesheet" href="/workspace-theme.css">
 </head>
-<body class="desktop-home">
+<body class="desktop-home chat-app">
   <div class="layout">
     <aside class="sidebar" aria-label="工作台侧栏">
-      <div class="brand"><span class="brandmark" aria-hidden="true">◈</span>一问生枝</div>
+      <a class="brand" href="/">一问生枝</a>
+      <a class="navitem chat-new" href="/">新对话</a>
       <nav class="workspace-modes" aria-label="切换学习模式">
         <button class="navitem active" id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace">交叉探讨</button>
         <button class="navitem" id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace">循序渐进学习</button>
       </nav>
-      <div class="workspace-history" id="tree" aria-label="最近的对话" hidden></div>
-      <div class="sidebar-bottom">
-        <a class="navitem action-link" href="/learn/">全部记录</a>
-        <button class="navitem" id="quick-open" type="button">快速讲解</button>
-        <button class="navitem" id="prompts-open" type="button">内置 Prompt 文档</button>
-        <button class="navitem" id="settings-open" type="button">模型与设置</button>
+      <a class="navitem action-link history-link" href="/learn/">全部记录</a>
+      <div class="workspace-history" data-chat-recent hidden>
+        <div class="side-label">最近对话</div>
+        <nav data-chat-items aria-label="最近对话"></nav>
+      </div>
+      <div class="sidebar-bottom chat-utility">
+        <button class="navitem" id="settings-open" type="button">设置</button>
+        <details class="chat-overflow">
+          <summary aria-label="更多功能" title="更多功能">⋯</summary>
+          <div class="chat-menu">
+            <button class="navitem" id="quick-open" type="button">快速讲解</button>
+            <button class="navitem" id="import" type="button">导入项目</button>
+            <a class="navitem action-link" href="/library/">课程与收藏</a>
+            <button class="navitem" id="prompts-open" type="button">提示词</button>
+          </div>
+        </details>
       </div>
     </aside>
     <main class="main" id="workspace" aria-labelledby="workspace-title">
       <header class="topbar">
         <span class="workspace-mode-label" id="workspace-mode-label">交叉探讨</span>
-        <div class="row"><span class="connect-state" id="connection-state">正在读取模型设置</span><button class="small" id="import" type="button">导入项目</button></div>
+        <button type="button" class="connect-state" id="connection-state" hidden></button>
       </header>
       <div class="workspace-chat">
         <div class="workspace-start">
@@ -54,6 +65,7 @@
   <script src="/desktop-assets/provider-form.js"></script>
   <script src="/files-ui.js"></script>
   <script src="/desktop-assets/shared.js"></script>
+  <script src="/chat-history.js"></script>
   <script src="/desktop-assets/home.js"></script>
 </body>
 </html>

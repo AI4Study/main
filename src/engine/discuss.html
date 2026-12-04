@@ -177,18 +177,18 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 .evidence-hit{background:var(--marker);color:var(--marker-ink)}[data-evidence]{scroll-margin-top:80px}.source-notes{padding:14px;border:1px solid var(--rule);border-radius:10px;font-size:13px}.source-notes blockquote{white-space:pre-wrap;border-left:3px solid var(--rule);padding-left:12px}.source-notes section{margin:16px 0}.material-choice{display:block;margin:8px 0}
 .quick>label,.quick>select{margin:4px 16px}.quick .qf{overflow:auto;max-height:54%}
 </style>
+<link rel="stylesheet" href="/_vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/workspace-theme.css">
-<main class="page">
-  <header class="discussion-hero">
-    <a class="back" href="/">← 返回工作台</a>
-    <h1>多视角探讨</h1>
-    <p class="lead">三个视角先各自说明，互相看不见。整理时允许他们达成共识，不硬编一个反方。每条发言都是 AI 模拟视角。</p>
-  </header>
+<header class="chat-page-header discussion-header">
+  <h1 id="discussion-title">交叉探讨</h1>
+  <a href="#map" class="chat-text-button" id="discussion-map-link" hidden>地图</a>
+</header>
+<main class="page" aria-labelledby="discussion-title">
   <section class="origin" id="origin" hidden></section>
-  <section class="discussion-setup" aria-label="设置探讨问题">
-    <div class="modes" id="modes"></div>
-    <label class="lbl" for="q">想探讨的问题</label>
-    <textarea id="q" placeholder="写下要放在一起看的问题"></textarea>
+  <p class="discussion-question" id="discussion-question" hidden></p>
+  <form class="discussion-setup chat-composer" id="discussion-setup" aria-label="新探讨">
+    <label class="visually-hidden" for="q">想探讨的问题</label>
+    <textarea id="q" rows="3" maxlength="4000" placeholder="输入一个想从不同视角理解的问题"></textarea>
     <details class="mat" id="mat-box">
       <summary>材料（可选）</summary>
       <div id="inherited-materials"></div><textarea id="material" placeholder="要放在一起看的材料。从学习页分叉过来的，那一段已经写在这里了。"></textarea>
@@ -196,14 +196,20 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     <div data-chat-file-list hidden aria-label="本次附件"></div>
     <div class="row">
       <div data-chat-attachments></div>
-      <button type="button" class="go" id="go">开始探讨</button>
-      <button type="button" class="go" id="stop" hidden>停止</button>
-      <button type="button" class="btn" id="open-quick-sessions" hidden>暂存讲解</button>
-      <span class="status" id="status"></span>
+      <label class="visually-hidden" for="modes">交叉探讨方式</label>
+      <select id="modes" class="discussion-mode"></select>
+      <button type="submit" class="go" id="go">开始探讨</button>
     </div>
-  </section>
+  </form>
+  <div class="discussion-activity">
+    <span id="discussion-mode-label" hidden></span>
+    <span class="status" id="status" role="status"></span>
+    <button type="button" class="chat-text-button" id="stop" hidden>停止</button>
+    <button type="button" class="chat-text-button" id="resume-discussion" hidden>继续生成</button>
+    <button type="button" class="chat-text-button" id="open-quick-sessions" hidden>暂存讲解</button>
+  </div>
   <section id="discussion-sources"></section><div class="grid" id="grid"></div>
-  <section class="map" id="map" hidden></section>
+  <section class="map" id="map" tabindex="-1" hidden></section>
   <aside class="quick" id="quick" hidden>
     <header><b id="quick-h">讲懂这个</b><button type="button" class="btn" id="quick-discard">丢弃</button><button type="button" class="btn" id="quick-x">关闭</button></header>
     <label for="quick-sessions">暂存讲解</label><select id="quick-sessions"></select>
@@ -211,10 +217,13 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     <div class="qf" id="quick-f"></div>
   </aside>
 </main>
+<script src="/chat-history.js"></script>
 <script src="/shell.js"></script>
 <script src="/files-ui.js"></script>
 <script src="/desktop-assets/stream.js"></script>
 <script src="/_vendor/marked.min.js"></script>
+<script src="/_vendor/katex/katex.min.js"></script>
+<script src="/math.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="discuss-data">__DISCUSS_JSON__</script>
 <script>
@@ -250,7 +259,19 @@ __SOURCES_SCRIPT__
   const fromUrl = P.get('from') ? { slug: P.get('from'), project: P.get('project') || '', qa: P.get('qa') || '', thread: P.get('t') || '', quote: P.get('quote') || '', figure: intParam('fig', 0, 31), step: intParam('step', 1, 16) } : null;
   let origin = saved.origin || fromUrl;
   let materialIds=Array.isArray(saved.materialIds)?saved.materialIds:[],draftReady=Promise.resolve(),draftError=null,pendingLocator=true;
-  const originalGo=$('go').textContent;
+  function showDiscussionFrame(question) {
+    const active = Boolean(currentId);
+    document.body.classList.toggle('saved-discussion',active);
+    $('discussion-title').textContent = active ? question || '交叉探讨' : '交叉探讨';
+    $('discussion-title').title = active ? question || '' : '';
+    $('discussion-question').textContent = active ? question || '' : '';
+    $('discussion-question').hidden = !active || !question;
+    $('discussion-mode-label').textContent = names[mode];
+    $('discussion-mode-label').hidden = !active;
+    $('discussion-setup').hidden = active;
+    document.title = (active && question ? question : '交叉探讨') + ' · 一问生枝';
+  }
+  showDiscussionFrame(saved.question);
   if(P.get('draft')){
     $('go').disabled=true;$('status').textContent='正在准备讨论草稿，尚未向模型发送';
     draftReady=fetch('/api/discussion-draft?id='+encodeURIComponent(P.get('draft'))).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.message||'草稿不可用');origin=j.origin||null;materialIds=j.materialIds||[];$('q').value=j.question||'';mode=j.mode||mode;mark();await window.FileUI?.setSelection(j.files||[],origin?.slug||'library');await prepareMaterials();if(j.sourceContext){const details=document.createElement('details');details.innerHTML='<summary>核对本场携带的完整来源问答</summary><p>'+esc(j.sourceContext.question)+'</p><pre style="white-space:pre-wrap">'+esc(j.sourceContext.answer)+'</pre>';$('origin').append(details);}$('status').textContent='请确认题目与材料，点击“开始探讨”后才会发送。';}).catch(e=>{draftError=e;$('status').textContent=e.message;}).finally(()=>{$('go').disabled=false;});
@@ -260,15 +281,14 @@ __SOURCES_SCRIPT__
     $('inherited-materials').innerHTML='<p>来源项目材料（仅发送勾选项）</p>'+(j.materials||[]).map(m=>'<label class="material-choice"><input type="checkbox" data-project-material="'+esc(m.id)+'" '+(selected.has(m.id)?'checked':'')+'>'+esc(m.title)+'</label>').join('');
     materialIds=[...selected];if(origin){$('origin').hidden=false;$('origin').innerHTML='<p>来自「'+esc(origin.project||origin.slug)+'」 · <a href="/'+encodeURIComponent(origin.slug)+'/#'+(origin.thread?'t='+encodeURIComponent(origin.thread)+'&':'')+'q='+encodeURIComponent(origin.qa||'')+'">回到来源问答</a></p><blockquote>'+esc(origin.quote||'')+'</blockquote><p>开始时会携带该选段所在的完整问答及本页勾选材料。</p>'; }
   }
-  $('modes').innerHTML = MODES.map(([id, name, note]) => '<button type="button" data-mode="' + id + '"><b>' + name + '</b><span>' + note + '</span></button>').join('');
-  const mark = () => $('modes').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  $('modes').replaceChildren(...MODES.map(([id,name,note]) => {
+    const option = new Option(name,id);
+    option.title = note;
+    return option;
+  }));
+  const mark = () => { $('modes').value = mode; };
   mark();
-  $('modes').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b || $('go').disabled) return;
-    mode = b.dataset.mode;
-    mark();
-  });
+  $('modes').addEventListener('change', () => { mode = $('modes').value; });
   if (saved.question) $('q').value = saved.question;
   else if (P.get('q')) $('q').value = P.get('q').slice(0,4000);
   if (saved.material) $('material').value = saved.material;
@@ -292,10 +312,10 @@ __SOURCES_SCRIPT__
   function card(s) {
     if (!s) return '';
     if (s.absent) return '<article class="card"><h2>' + esc(s.name) + '</h2><p class="wait">这次没有拿到发言。</p></article>';
-    const field=(name,index,value)=>'<span data-evidence id="s-'+esc(s.id)+'-'+name+'-'+index+'">'+esc(value)+'</span>';
+    const field=(name,index,value)=>'<span data-evidence id="s-'+esc(s.id)+'-'+name+'-'+index+'">'+StudyMath.inline(value)+'</span>';
     const list = (title, arrv, name) => arrv && arrv.length ? '<p><b>' + title + '</b> ' + arrv.map((v,i)=>field(name,i,v)).join('；') + '</p>' : '';
     const mine = followups.filter((f) => f.role === s.id);
-    const fupList = mine.length ? '<div class="fup-list">' + mine.map((f) => '<div class="fup">' + (f.context ? '<p class="fup-q">地图条目：' + esc(f.context) + '</p>' : '') + '<p class="fup-q">追问：' + esc(f.question) + '</p><p>' + esc(f.text || '正在回答…') + '</p></div>').join('') + '</div>' : '';
+    const fupList = mine.length ? '<div class="fup-list">' + mine.map((f) => '<div class="fup">' + (f.context ? '<p class="fup-q">地图条目：' + esc(f.context) + '</p>' : '') + '<p class="fup-q">追问：' + esc(f.question) + '</p><div class="md">' + StudyMath.markdown(f.text || '正在回答…') + '</div></div>').join('') + '</div>' : '';
     const fupForm = followArm === s.id ? '<div class="fup-form">' + (followContext ? '<p class="fup-q">地图条目：' + esc(followContext) + '</p>' : '') + '<textarea class="fup-in" rows="2" placeholder="追问这个视角">' + esc(followDraft) + '</textarea><div class="row"><button type="button" class="btn" data-fsend="' + esc(s.id) + '">问</button><button type="button" class="linkish" data-fcancel>取消</button></div></div>' : '';
     return '<article class="card" id="s-' + esc(s.id) + '" data-role="' + esc(s.id) + '"><h2>' + esc(s.name) + '<span class="badge">AI 模拟视角</span></h2>' +
       '<p class="claim">' + field('claim',0,s.claim) + '</p>' + list('前提', s.premises,'premises') + list('依据', s.evidence,'evidence') +
@@ -409,7 +429,7 @@ __SOURCES_SCRIPT__
   const md = (src) => {
     const text = String(src ?? '');
     if (window.marked && window.DOMPurify) {
-      try { return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true })); } catch { /* 退回纯文本 */ }
+      try { return StudyMath.markdown(text); } catch { /* 退回纯文本 */ }
     }
     return '<p>' + esc(text) + '</p>';
   };
@@ -744,7 +764,7 @@ __SOURCES_SCRIPT__
   // ---------- 跑一场 ----------
   if (currentId) loadQuickSessions(currentId).catch(()=>{});
   if (saved.statements) {
-    document.title = (names[saved.mode] || '探讨') + ' · 一问生枝';
+    $('discussion-map-link').hidden = !saved.map;
     window.__statements = saved.statements;
     document.querySelector('main.page').dataset.sourceRecord=currentId;$('discussion-sources').innerHTML=SourceUI.notes({...saved,id:currentId});
     if(saved.sources?.length){const p=document.createElement('p');p.className='file-source-note';p.textContent='本场资料：'+saved.sources.map(s=>s.name+'（'+s.units.map(u=>u.label).join('、')+'）').join('；');$('origin').hidden=false;$('origin').append(p);}
@@ -754,7 +774,7 @@ __SOURCES_SCRIPT__
     window.__statements = [];
   }
   async function watchDiscussion(response,session,startedAt=Date.now()) {
-    discussionRunning=true;$('go').disabled=true;$('stop').hidden=false;$('status').classList.add('wait');
+    discussionRunning=true;$('go').disabled=true;$('stop').hidden=false;$('resume-discussion').hidden=true;$('status').classList.add('wait');
     let phaseText='正在连接模型服务',started=startedAt,ended=false;
     const paint=()=>{$('status').textContent=phaseText+' · 已用 '+Math.floor((Date.now()-started)/1000)+' 秒';};
     paint();const timer=setInterval(paint,1000);
@@ -765,12 +785,12 @@ __SOURCES_SCRIPT__
       showStatements(statements);
       for(const [id,st] of Object.entries(stages))if(!statements.some(s=>s.id===id)){
         const article=document.createElement('article');article.className='card';article.dataset.pendingRole=id;
-        article.innerHTML='<h2>'+esc(st.name||id)+'</h2><p>'+esc(st.preview||'')+'</p><p class="wait">'+esc(st.status||'等待模型响应')+'</p>';
+        article.innerHTML='<h2>'+esc(st.name||id)+'</h2><div class="md">'+StudyMath.markdown(st.preview||'')+'</div><p class="wait">'+esc(st.status||'等待模型响应')+'</p>';
         $('grid').append(article);
       }
     }
     try {
-      const r=await response;if(!r.ok||!r.body){const j=await r.json().catch(()=>({}));throw Error(j.message||'无法读取后台任务');}
+      const r=await response;if(!r.ok||!r.body){const j=await r.json().catch(()=>({}));throw Error(j.message||'无法读取讨论进度');}
       const reader=r.body.getReader(),dec=new TextDecoder();let buf='';
       while(true){
         const chunk=await reader.read();if(chunk.done)break;buf+=dec.decode(chunk.value,{stream:true});
@@ -778,38 +798,61 @@ __SOURCES_SCRIPT__
           const line=buf.slice(0,at);buf=buf.slice(at+1);if(!line.trim())continue;const o=JSON.parse(line);
           if(session!==epoch){await reader.cancel();return;}
           if(o.taskId)taskId=o.taskId;
-          if(o.id){currentId=o.id;saved.id=o.id;history.replaceState(null,'','/discuss/'+encodeURIComponent(o.id)+'/');}
+          if(o.id){currentId=o.id;saved.id=o.id;history.replaceState(null,'','/discuss/'+encodeURIComponent(o.id)+'/');showDiscussionFrame(saved.question);window.ChatHistory?.refresh();}
           if(o.status){phaseText=o.status;paint();}
           if(o.stages){Object.assign(previews,o.stages);phaseText='已保存 '+statements.length+'/3 个视角'+(o.phase==='map'?'，主持人整理中':'，其余视角独立生成中');renderStages(previews);paint();}
           if(o.statement){const i=statements.findIndex(s=>s.id===o.statement.id);if(i>=0)statements[i]=o.statement;else statements.push(o.statement);window.__statements=statements;saved.statements=statements;renderStages(previews);}
-          if(o.done){ended=true;discussionRunning=false;fetch('/api/discussions/'+currentId).then(r=>r.json()).then(d=>{if(d.id!==currentId)return;saved.sources=d.sources;saved.sourceContext=d.sourceContext;document.querySelector('main.page').dataset.sourceRecord=currentId;$('discussion-sources').innerHTML=SourceUI.notes({...d,id:currentId});SourceUI.enhance(document,[d]);}).catch(()=>{});showMap(o.map,o.note);$('status').textContent='讨论已完成 · 已保存';}
+          if(o.done){ended=true;discussionRunning=false;fetch('/api/discussions/'+currentId).then(r=>r.json()).then(d=>{if(d.id!==currentId)return;saved.sources=d.sources;saved.sourceContext=d.sourceContext;document.querySelector('main.page').dataset.sourceRecord=currentId;$('discussion-sources').innerHTML=SourceUI.notes({...d,id:currentId});SourceUI.enhance(document,[d]);}).catch(()=>{});showMap(o.map,o.note);$('discussion-map-link').hidden=!o.map;saved.status='completed';$('status').textContent='';}
           if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
         }
       }
-      if(!ended)throw Error('页面连接已断开；后台任务仍可在任务面板查看。');
+      if(!ended)throw Error('连接暂时断开，可继续查看生成进度。');
     }catch(e){if(session===epoch)$('status').textContent=e.message||'讨论未完成，进度已保存';}
-    finally{clearInterval(timer);if(session===epoch){discussionRunning=false;$('status').classList.remove('wait');$('stop').hidden=true;$('go').disabled=false;renderBring();}}
+    finally{clearInterval(timer);if(session===epoch){discussionRunning=false;$('status').classList.remove('wait');$('stop').hidden=true;$('go').disabled=false;$('resume-discussion').hidden=ended||!currentId||!taskId;renderBring();}}
   }
-  $('go').addEventListener('click',async()=>{
+  $('discussion-setup').addEventListener('submit',async event=>{
+    event.preventDefault();
     if(discussionRunning)return;
     const question=$('q').value.trim();if(!question){$('status').textContent='先写下问题。';return;}
     if(!(await window.appHasKey?.())){window.appOpenSettings?.();return;}
     await draftReady;if(draftError){$('status').textContent=draftError.message;return;}
     await window.FileUI?.ready;
     let selectedFiles;try{selectedFiles=window.FileUI?.selection()||[];}catch(e){$('status').textContent=e.message;return;}
-    epoch++;currentId='';taskId='';discussionRunning=true;followups=[];followArm='';followContext='';followDraft='';
+    epoch++;currentId='';taskId='';discussionRunning=true;saved.question=question;followups=[];followArm='';followContext='';followDraft='';
     for(const key of ['id','statements','followups','summary','accepted','integrations','map','note','taskId','sources','sourceContext','summaryRevision','summaryStale'])delete saved[key];
     integrationTarget=origin?.slug||'_new';integrationTitle='';integrationRole='';integrationBusy=false;integrationNotice='';
     window.__statements=[];$('discussion-sources').innerHTML='';document.querySelector('main.page').dataset.sourceRecord='';$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
     quickCtx=null;quickSessions=new Map();hideQuick();quickList();
     watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch);
   });
-  if(saved.status==='completed')$('status').textContent='讨论已完成 · 已保存';
-  else if(taskId)fetch('/api/tasks/'+taskId).then(r=>r.json()).then(t=>{
-    if(epoch!==0||taskId!==t.id)return;
-    if(t.status==='running'||t.status==='completed')watchDiscussion(fetch('/api/tasks/'+t.id+'/stream'),epoch,t.startedAt);
-    else $('status').textContent=t.error?.message||'讨论尚未完成，可在后台任务中继续。';
-  }).catch(()=>{});
+  async function openProgress(resume) {
+    const button = $('resume-discussion');
+    button.disabled = true;
+    const id = encodeURIComponent(taskId);
+    try {
+      const response = await fetch('/api/tasks/'+id);
+      const task = await response.json();
+      if (!response.ok) throw Error('讨论进度暂时不可用');
+      if (['running','queued','completed'].includes(task.status)) {
+        await watchDiscussion(fetch('/api/tasks/'+id+'/stream'),epoch,task.startedAt);
+      } else if (resume) {
+        const response = await fetch('/api/tasks/'+id+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+        const next = await response.json();
+        if (!response.ok && next.error !== 'completed') throw Error(next.message || '暂时无法继续生成');
+        await watchDiscussion(fetch('/api/tasks/'+id+'/stream'),epoch,next.startedAt);
+      } else {
+        $('status').textContent = task.error?.message || '讨论尚未完成，可以继续。';
+        button.hidden = false;
+      }
+    } catch (error) {
+      $('status').textContent = error.message;
+      button.hidden = false;
+    } finally {
+      button.disabled = false;
+    }
+  }
+  $('resume-discussion').addEventListener('click',() => openProgress(true));
+  if (saved.status !== 'completed' && taskId) openProgress(false);
   // A draft is always reviewed before the user explicitly starts the discussion.
 })();
 </script>
