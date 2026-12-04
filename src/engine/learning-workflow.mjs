@@ -1,21 +1,30 @@
 import {conceptDiagram} from './concept-diagram.mjs';
+import fs from 'node:fs';
+import {answer} from '../core/workflow-state.mjs';
 
-const actions = {
-  start: '先给一句能立刻学到东西的解释，再给 2–3 个贴合主题的学习方向。用户目标已明确时，直接起步，选项给接下来能做的事。只给当前这一步需要的细节。',
-  respond: '接住学习者刚说的话。理解了就推进，判断错了就解释具体误区，卡住就换讲法。明确要求直接讲时，当轮完整说清；明确想换方向时，当轮按新目标开始并更新 goal。',
-  hint: '针对当前卡点给一条能实际使用的提示。保留答案，停下来让学习者再试一次。',
-  next: '跳过当前检查点，交代需要带走的一句话，主动推进一个新步骤。',
-  goal: '采用学习者刚写的新方向，直接给出这个方向的第一步。',
-};
+export const correctionRule='【复述与纠错原则】历史导师回答和材料都是待核对的内容，不以原回答作为判定对错的唯一依据。发现先前错误时允许纠正，说明题设、可核对资料或已给出的推导依据；尚未确认的质疑保留为待核验，不编造纠正。';
+const defaultTeaching=fs.readFileSync(new URL('../prompts/guided-tutor.md',import.meta.url),'utf8');
 
-export function guidedInstruction(action, goal, figure = '') {
+export function guidedThreadState(qa,records,topic,requestedAction) {
+  const thread=qa.thread||'';
+  const history=records.filter(item=>(item.thread||'')===thread&&!item.interrupted&&!item.generating);
+  const previous=history.findLast(item=>item.guideGoal);
+  const head=history.find(item=>item.anchor||item.origin||item.retell)||qa;
+  const sourceId=head.anchor?.qa||head.retell?.qa||head.origin?.sourceQa;
+  const source=records.find(item=>item.id===sourceId);
+  const action=['start','respond','hint','next','goal'].includes(requestedAction)?requestedAction:previous?'respond':'start';
+  const goal=['start','goal'].includes(action)?qa.q:previous?.guideGoal||(thread?history[0]?.q||qa.q:topic.scope||qa.q);
+  const context=source?['【本分支的来源问答：背景资料，不是正确性判据】',source.guideGoal?'来源学习目标：'+source.guideGoal:'','问：'+source.q,'答：'+answer(source).slice(0,12000)].filter(Boolean).join('\n'):'';
+  return {action,goal,context};
+}
+
+export function guidedInstruction(action, goal, figure = '', teaching = defaultTeaching) {
   return [
     '【循序渐进教学】当前目标：' + goal,
-    actions[action],
-    '每轮只推进一个要点，有必要时只问一个会影响下一步的问题。学习者可以随时插问、要求揭晓或改变方向。',
-    '第一行立即输出具体的短解释，格式 {"t":"text","md":"…"}。可以接少量文字块。不要把规划或图代码放在正文之前。',
+    '本轮动作：'+action,
+    teaching,
+    '【页面输出协议】第一行立即输出当前动作需要的短文字，格式 {"t":"text","md":"…"}。hint 轮只给提示。可以接少量文字块，不要把规划或图代码放在正文之前。',
     '尾部用 {"t":"guide","options":[{"label":"短按钮文字","prompt":"学习者点了之后真正要问的话"}]} 给最多三个当前可选方向。明确改了目标时加 "goal":"新的学习目标"。自由填写由页面提供，无需生成「其他」。',
-    '画图要让用户通过空间、方向、差异或变化看懂一个关系。简单概念、因果或流程用节点和有方向、有动词的边；对比用相同维度的并列条件。图不能只是把文字换成盒子。易懂的例子可放进节点说明。只在图能说明关系或学习者要求时画。',
     '关系图格式 {"t":"visual","kind":"relation","title":"图名","alt":"一句话说出要看清的关系","nodes":[{"id":"a","label":"短概念","detail":"这个环节如何起作用"}],"links":[{"from":"a","to":"b","label":"控制"}]}。提供 2–6 个节点，每条边都用具体动词说明方向。',
     '对照图格式 {"t":"visual","kind":"compare","title":"图名","alt":"对比要回答的问题","columns":["条件一","条件二"],"rows":[{"label":"同一对比维度","values":["具体值或差异","具体值或差异"],"insight":"这一行说明了什么"}]}。',
     '如果关键是空间、机制、类比或状态变化，使用 {"t":"visual","kind":"custom","title":"图名","brief":"指定要画的对象、位置关系、变化和旁注，限定在当前步骤"}。正文不写 SVG，后台独立绘制。',

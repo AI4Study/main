@@ -9,6 +9,15 @@ const arr=x=>Array.isArray(x)?x:[];
 const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
 const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,24);
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
+function integrationSources(d,store,slug,warnings=[]) {
+ return arr(d.sources).map(source=>{
+  const snapshot=structuredClone(source);
+  if(source.type==='material'||!source.scope)return snapshot;
+  try{store.copy({scope:source.scope,id:source.id,units:arr(source.units).map(u=>u.index),vision:arr(source.images).length>0},slug);snapshot.scope=slug;}
+  catch{warnings.push('附件「'+source.name+'」未能复制；已保存的引用快照仍可核对。');}
+  return snapshot;
+ });
+}
 export function discussionLinks(root,slug){
  const result=[];let names=[];try{names=fs.readdirSync(path.join(root,'discussions'));}catch{return [];}
  for(const name of names){
@@ -57,7 +66,7 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
  if(previous?.qa&&fs.existsSync(path.join(dir,'data','qa',previous.qa+'.json'))){
   const existingFile=path.join(dir,'data','qa',previous.qa+'.json'),qa=read(existingFile);
   if(kind==='summary'&&qa&&qa.blocks?.[0]?.md!==text){
-   qa.summaryHistory=arr(qa.summaryHistory).concat([{at:qa.updatedAt||qa.at,blocks:qa.blocks}]);qa.blocks=[{t:'text',md:text}];qa.updatedAt=new Date().toISOString();qa.knowledge='model-unverified';write(existingFile,qa);
+   qa.summaryHistory=arr(qa.summaryHistory).concat([{at:qa.updatedAt||qa.at,blocks:qa.blocks,sources:qa.sources}]);qa.blocks=[{t:'text',md:text}];qa.sources=integrationSources(d,new FileStore(root),slug);qa.updatedAt=new Date().toISOString();qa.knowledge='model-unverified';write(existingFile,qa);
    return {...previous,updated:true,project:topic?.title||previous.project||slug};
   }
   return {...previous,project:topic?.title||previous.project||slug,reused:true};
@@ -70,11 +79,7 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
   const sameSource=slug===d.origin?.slug;
   const origin={discussionId:id,quote:role?arr(d.statements).find(s=>s.id===role)?.claim||d.question:d.question,role,sourceQa:sameSource?d.origin.qa||'':'',sourceThread:sameSource?d.origin.thread||'':'',project:slug};
   const qa={id:qaId,at,q:(kind==='summary'?'多视角探讨：':'从讨论继续学习：')+String(d.question).slice(0,100),...(thread?{thread}:{}),kind:kind==='summary'?'summary':'discussion',origin,retention:'kept',blocks:[{t:'text',md:text}]};
-  const warnings=[],store=new FileStore(root);qa.sources=[];
-  for(const source of arr(d.sources)){
-   try{store.copy({scope:source.scope,id:source.id,units:arr(source.units).map(u=>u.index),vision:arr(source.images).length>0},slug);qa.sources.push({...source,scope:slug});}
-   catch{warnings.push('附件「'+source.name+'」未能复制；已保存的讨论文字仍可学习。');}
-  }
+  const warnings=[];qa.sources=integrationSources(d,new FileStore(root),slug,warnings);qa.knowledge='model-unverified';
   write(path.join(dir,'data','qa',qaId+'.json'),qa);
   const link={key,kind,role,slug,qa:qaId,thread,project:topic.title,at,warnings};
   d.integrations=arr(d.integrations).filter(x=>x.key!==key).concat(link);

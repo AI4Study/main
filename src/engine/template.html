@@ -1298,7 +1298,7 @@ __SOURCES_SCRIPT__
     // 复述页里的备注：说一句它在哪一页复述里
     const inRetell = !retell && pathTo(t).find((x) => retellOf(x));
     const o = originOf(t);
-    const guided = TOPIC.guided && !t;
+    const guided = !!TOPIC.guided;
     return [
       guided ? '根据这次学习者的问题与已经学到的内容继续教学。' : '你是学习者的导师。他在自己电脑上的学习页面里问你问题；页面会把你的输出画成带图的回答。',
       '学习者：' + (TOPIC.learner || '没有说明'),
@@ -1337,8 +1337,9 @@ __SOURCES_SCRIPT__
     const draft = S.draft && S.draft.t === t ? S.draft : null;
     const p = { id: newId(), at: now(), q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', status: '', started: Date.now(), ctl: new AbortController() };
     if(opt.recover){Object.assign(p,opt.recover.meta.qa,{t:opt.recover.meta.qa.thread||'',taskId:opt.recover.id,started:opt.recover.startedAt||Date.now()});S.qas=S.qas.filter(q=>q.id!==p.id);}
-    const guideFigure = !t ? S.guideFigure : null;
-    if (!t) { S.guideFigure = null; S.guideDraft = {qa:'',open:false,value:''}; }
+    const guideFigure = (S.guideFigure?.thread||'')===t ? S.guideFigure : null;
+    if (guideFigure) S.guideFigure = null;
+    S.guideDraft = {qa:'',open:false,value:''};
     S.pending = p;
     if (p.card) { delete S.inputs[t]; S.active = t; } else if (!opt.recover) { $('ask-input').value = ''; autosize(); }
     renderStream(!p.card && !p.near);
@@ -1372,7 +1373,7 @@ __SOURCES_SCRIPT__
       if (blocks.length || opt.recover?.meta?.qa.guideAction === 'start') await settle(p, blocks, true);
       else {
         S.pending = null;
-        if (!t && guideFigure && !S.guideFigure) S.guideFigure = guideFigure;
+        if (guideFigure && !S.guideFigure) S.guideFigure = guideFigure;
         if (p.card) S.inputs[t] = question;
         else if (!$('ask-input').value) { $('ask-input').value = question; autosize(); }
         renderStream();
@@ -1433,8 +1434,8 @@ __SOURCES_SCRIPT__
     const links=arr(S.discussions).filter(d=>d.qa===qa.id);
     return links.length?'<nav class="qa-discussions" aria-label="从这条问答分叉的讨论">'+links.map(d=>'<a href="/discuss/'+encodeURIComponent(d.id)+'/">◇ 分叉讨论：'+esc(d.question)+' <small>'+esc(discussionState(d.status))+' · 重开讨论</small></a>').join('')+'</nav>':'';
   }
-  function latestGuidedAnswer() {
-    return TOPIC.guided && !S.page ? pageQAs('').findLast(qa => qa.guideGoal && !qa.interrupted && !qa.generating) : null;
+  function latestGuidedAnswer(t=S.page) {
+    return TOPIC.guided ? pageQAs(t).findLast(qa => qa.guideGoal && !qa.interrupted && !qa.generating) : null;
   }
   function guidedOptionsHTML(qa) {
     const options = arr(qa.guideOptions).filter(option => option?.label && option?.prompt);
@@ -1468,7 +1469,7 @@ __SOURCES_SCRIPT__
     const t = pageOf(qa);
     // 复述页里 AI 画的图，可以收进思维模型（首页上有一栏）；别的页里的回答，白框右上角能开始复述
     const inRetell = !!retellOf(t);
-    const guided = TOPIC.guided && !t && !qa.generating && !qa.interrupted && !!qa.guideGoal;
+    const guided = TOPIC.guided && !qa.generating && !qa.interrupted && !!qa.guideGoal;
     const inner = blocks.map((b, i) => {
       let h = blockHTML(b, qa.id + ':' + i);
       if (b.t==='view') h=h.replace(/^<figure /,'<figure data-block-index="'+i+'" ');
@@ -1503,7 +1504,7 @@ __SOURCES_SCRIPT__
     const p = S.pending && S.pending.t === t ? S.pending : null;
     const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"><div class="q">' + esc(p.q) + '</div><div class="a" id="pending">' + pendingInner() + '</div></article>';
     const lessons = !t && COURSE() ? qs.filter(isLesson) : [];
-    const latest = latestGuidedAnswer()?.id;
+    const latest = latestGuidedAnswer(t)?.id;
     if (!lessons.length) return qs.map(qa=>qaHTML(qa,latest)).join('') + (p ? pend() : '');
     const ids = new Set(lessons.map((q) => q.id));
     const after = {};
@@ -2177,10 +2178,10 @@ __SOURCES_SCRIPT__
     $('btn-send').hidden = busy;
     $('btn-stop').hidden = !busy;
     $('ask-input').disabled = off;
-    const guided = !!TOPIC.guided && !S.page;
+    const guided = !!TOPIC.guided && S.page!==RT;
     for (const control of document.querySelectorAll('#guided-tools button,#guided-tools input')) control.disabled = busy || off;
     $('ask-input').placeholder = guided ? '可以回答、插问，或说想换个方向' : '想到什么就问';
-    $('guide-context').hidden = !guided || !S.guideFigure;
+    $('guide-context').hidden = !guided || !S.guideFigure || (S.guideFigure.thread||'')!==S.page;
     if (guided && S.guideFigure) {
       $('guide-context-label').textContent = '追问「'+S.guideFigure.title+'」'+(S.guideFigure.step ? '第 '+S.guideFigure.step+' 步' : '');
     }
@@ -2824,11 +2825,11 @@ __SOURCES_SCRIPT__
     const action = button.dataset.guide;
     if (action) {
       const prompts = {next:'请继续下一步',hint:'请给我一点提示',direct:'请直接讲清这个问题'};
-      ask(prompts[action],{guideAction:action==='direct'?'respond':action});
+      ask(prompts[action],{t:qa.thread||'',guideAction:action==='direct'?'respond':action});
     } else if (button.dataset.guideOption != null) {
       const options=arr(qa?.guideOptions).filter(option=>option?.label&&option?.prompt);
       const selected=options[Number(button.dataset.guideOption)];
-      if (selected?.prompt) ask(selected.prompt,{guideAction:'respond'});
+      if (selected?.prompt) ask(selected.prompt,{t:qa.thread||'',guideAction:'respond'});
     }
   });
   function setOther(qa,open) {
@@ -2846,7 +2847,8 @@ __SOURCES_SCRIPT__
     if(event.target.id!=='guide-goal-form')return;
     event.preventDefault();
     const goal=$('guide-goal').value.trim();
-    if(goal)ask(goal,{guideAction:'goal'});
+    const qa=qaById(event.target.closest('[data-guide-qa]')?.dataset.guideQa);
+    if(goal&&qa)ask(goal,{t:qa.thread||'',guideAction:'goal'});
     else $('guide-goal').focus();
   });
   $('guide-context-clear').onclick = () => { S.guideFigure=null; renderComposer(); $('ask-input').focus(); };
@@ -2885,7 +2887,9 @@ __SOURCES_SCRIPT__
       const block = Number(button.dataset.guideFigure);
       const figure = button.previousElementSibling;
       const player = figure?.querySelector('.st');
-      S.guideFigure = {qa:qa.id,block,title:figure?.querySelector('figcaption')?.textContent || '图解',step:player ? stepOf(player)+1 : undefined};
+      const selection = {qa:qa.id,block,thread:qa.thread||'',title:figure?.querySelector('figcaption')?.textContent || '图解',step:player ? stepOf(player)+1 : undefined};
+      if(S.page!==(qa.thread||''))navigate(qa.thread||'');
+      S.guideFigure = selection;
       renderComposer();
       $('ask-input').focus();
       return;

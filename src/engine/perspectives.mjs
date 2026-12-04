@@ -1,4 +1,13 @@
 // 多视角探讨：三种提示词，同一套编排。角色都是 AI 模拟视角。
+import fs from 'node:fs';
+const defaultSummary=fs.readFileSync(new URL('../prompts/summary-guidance.md',import.meta.url),'utf8');
+
+export function summarySources(sources=[]) {
+  return sources.map(source=>({id:source.id,name:source.name,type:source.type||'file',
+    units:(source.units||[]).map(unit=>({key:unit.key,label:unit.label,text:unit.text||''})),
+    images:(source.images||[]).map(image=>({key:image.key,label:image.label||image.name||'原图；本次摘要未重新识图'})),
+  }));
+}
 
 export const MODES = {
   cross: {
@@ -57,14 +66,14 @@ ${body}
 每个地图条目必须包含 refs：[{"role":"角色 id","field":"claim/premises/evidence/scope/uncertainty","index":0,"quote":"该字段里逐字一致的支撑原句"}]。claim/scope/uncertainty 的 index 为 0，数组字段按 0 起计。不要伪造或改写引文。共识至少有两个不同视角的有效原句支持；单方意见放入 open。ids 与 refs 的角色一致。
 
 只输出一个 JSON 对象：
-{"agreement":true或false,"consensus":[{"point":"","ids":[]}],"premise":[{"point":"前提哪里不同","ids":[]}],"evidence":[{"point":"依据哪里不同","ids":[]}],"terms":[{"point":"同一个词是否被用成不同意思","ids":[]}],"open":[{"point":"还没解决的问题","ids":[]}]}`;
+{"agreement":true或false,"consensus":[{"point":"","ids":["角色 id"],"refs":[{"role":"角色 id","field":"claim","index":0,"quote":"逐字原句"}]}],"premise":[],"evidence":[],"terms":[],"open":[]}。其他数组条目同样使用 point、ids、refs。`;
 }
 
 // 探讨完的摘要：让他带回原来的学习页，作为一张卡片挂回去。
-// 只整理已经发生的发言和地图，不新增事实，不站边，不打分。
-export function summaryPrompt(d) {
+// 保留已发生的发言、依据、追问纠正和地图原句，不新增事实。
+export function summaryPrompt(d,guidance=defaultSummary) {
   const mode = MODES[d.mode];
-  const st = (d.statements || []).filter((s) => !s.absent).map((s) => `【${s.name}】主张：${s.claim}\n前提：${(s.premises || []).join('；') || '（无）'}\n范围：${s.scope || '（没写）'}\n不确定：${s.uncertainty || '（没写）'}`).join('\n\n');
+  const st = (d.statements || []).filter((s) => !s.absent).map((s) => `【${s.id} ${s.name}】主张：${s.claim}\n前提：${(s.premises || []).join('；') || '（无）'}\n依据：${(s.evidence || []).join('；') || '（无）'}\n范围：${s.scope || '（没写）'}\n不确定：${s.uncertainty || '（没写）'}`).join('\n\n');
   const m = d.map;
   const map = m ? [
     '共识：' + (m.consensus || []).map((x) => x.point).join('；'),
@@ -74,8 +83,8 @@ export function summaryPrompt(d) {
     '还没解决：' + (m.open || []).map((x) => x.point).join('；'),
   ].join('\n') : '（没有整理出地图）';
   return `你是整理者。下面是一场多视角探讨（模式：${mode ? mode.name : d.mode}）。学习者要把结论带回他原来的学习页，后面学同一个主题时会看到这张卡片。
-写一份摘要，150 到 300 字，用大白话，不要标题、不要列表、不要 JSON。开头一句说清这场探讨在问什么；然后分视角点名说各自的主张（一两句一个）；再说哪些地方一致、分歧出在前提还是依据还是用词；最后说还没解决什么。
-只写这场探讨里已经出现的内容，不新增事实，不替他们下结论，不站边，不打分。三个角色都是 AI 模拟视角，摘要里不要说成三位专家。
+${guidance}
+写一份摘要：开头一句说清这场探讨在问什么，再说明仍有效的结论、依据与条件、明确发生的纠正和未决问题。只返回 Markdown 摘要，不返回 JSON。可用少量列表保留关键来源和纠正，不以中立复述延续已纠正的错误。
 
 【题目】
 ${d.question}
@@ -89,8 +98,14 @@ ${st}
 【已完成的追问与回答：摘要必须吸收其中的新结论、纠正与未决问题】
 ${(d.followups||[]).map(f=>`角色 ${f.role} 问：${f.question}\n答：${f.text}`).join("\n\n")}
 
+【已发送的资料快照：引用编号必须存在；原图未在摘要任务重新识别】
+${JSON.stringify(summarySources(d.sources))}
+
 【整理出的地图】
-${map}`;
+${map}
+
+【地图的支撑原句与角色索引】
+${JSON.stringify(d.map||{})}`;
 }
 
 export function parseObject(text) {
