@@ -125,7 +125,8 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
 
 <main class="home" id="home">
   <header class="course-head" id="course-head" hidden></header>
-  <h1 id="home-title">循序渐进</h1>
+  <h1 id="home-title">循序渐进学习</h1>
+  <p id="library-empty" hidden>这里会显示已保存的学习项目和收藏。</p>
   <form class="ask-row" id="new">
     <label for="q" hidden>想学什么</label>
     <textarea id="q" rows="1" placeholder="想学什么？" autofocus></textarea>
@@ -133,9 +134,9 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
   </form>
   <div class="starters" id="starters" hidden></div>
   <p class="status" id="status" hidden></p>
-  <div id="projects" hidden><p class="list-h">学过的主题</p><div class="list" id="list"></div></div>
-  <div id="discussions"><div class="history-tools"><label>搜索讨论记录<input id="discussion-search" type="search" placeholder="搜索题目、发言或追问"></label><button type="button" id="discussion-refresh">刷新</button></div><p id="discussion-count" role="status"></p><p class="list-h">多视角探讨</p><div class="list" id="dlist"></div><div class="row"><button type="button" id="discussion-prev">上一页</button><span id="discussion-page"></span><button type="button" id="discussion-next">下一页</button></div></div>
-  <div id="models" hidden><p class="list-h">思维模型</p><div class="mlist" id="mlist"></div></div>
+  <div id="projects" hidden><h2 class="list-h">学过的主题</h2><div class="list" id="list"></div></div>
+  <div id="discussions"><div class="history-tools"><label>搜索讨论记录<input id="discussion-search" type="search" placeholder="搜索题目、发言或追问"></label><button type="button" id="discussion-refresh">刷新</button></div><p id="discussion-count" role="status"></p><h2 class="list-h">交叉探讨</h2><div class="list" id="dlist"></div><div class="row"><button type="button" id="discussion-prev">上一页</button><span id="discussion-page"></span><button type="button" id="discussion-next">下一页</button></div></div>
+  <div id="models" hidden><h2 class="list-h">思维模型</h2><div class="mlist" id="mlist"></div></div>
 </main>
 <script src="/shell.js"></script>
 <script src="/_vendor/purify.min.js"></script>
@@ -148,6 +149,12 @@ __DIAGRAM_SCRIPT__
   'use strict';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const library = location.pathname === '/library/';
+  if (library) {
+    $('home-title').textContent = '课程与收藏';
+    $('new').hidden = true;
+    document.title = '课程与收藏 · 一问生枝';
+  }
   let data = { topics: [], models: [], page: 0 };
   try { data = JSON.parse($('home-data').textContent); } catch { /* 直接双击打开的文件，没有数据 */ }
 
@@ -214,14 +221,14 @@ __DIAGRAM_SCRIPT__
   let discussionState=null,historyEpoch=0;
   function renderDiscussions() {
     const ds = discussionState?.discussions || data.discussions || [];
-    $('discussions').hidden = !!data.course;
-    if(data.course)return;
+    $('discussions').hidden = !!data.course || library;
+    if(data.course || library)return;
     if(discussionState){$('discussion-count').textContent=discussionState.total+' 条讨论';$('discussion-page').textContent=discussionState.page+' / '+discussionState.pages;$('discussion-prev').disabled=discussionState.page<=1;$('discussion-next').disabled=discussionState.page>=discussionState.pages;}
     $('dlist').innerHTML = ds.map((d) => '<a class="proj" href="/discuss/' + encodeURIComponent(d.id) + '/"><b>' + esc(d.question) + '</b><p>' + esc(MODENAMES[d.mode] || '多视角探讨') + '</p><span>' + ago(d.at) + '</span></a>').join('');
   }
   async function loadDiscussionHistory(page=1){const epoch=++historyEpoch;try{const r=await fetch('/api/discussions?q='+encodeURIComponent($('discussion-search').value)+'&page='+page);const j=await r.json();if(epoch!==historyEpoch)return;discussionState=j;renderDiscussions();}catch{$('discussion-count').textContent='记录加载失败，可点击刷新重试';}}
   let searchTimer;$('discussion-search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>loadDiscussionHistory(1),250);};
-  $('discussion-prev').onclick=()=>loadDiscussionHistory((discussionState?.page||1)-1);$('discussion-next').onclick=()=>loadDiscussionHistory((discussionState?.page||1)+1);$('discussion-refresh').onclick=()=>loadDiscussionHistory(discussionState?.page||1);loadDiscussionHistory();
+  $('discussion-prev').onclick=()=>loadDiscussionHistory((discussionState?.page||1)-1);$('discussion-next').onclick=()=>loadDiscussionHistory((discussionState?.page||1)+1);$('discussion-refresh').onclick=()=>loadDiscussionHistory(discussionState?.page||1);if(!library&&!data.course)loadDiscussionHistory();
   function render() {
     const ts = data.topics || [];
     renderDiscussions();
@@ -237,7 +244,8 @@ __DIAGRAM_SCRIPT__
     }
     $('projects').hidden = !ts.length;
     $('home').classList.toggle('has-list', ts.length > 0);
-    $('starters').hidden = ts.length > 0;
+    $('starters').hidden = library || ts.length > 0;
+    $('library-empty').hidden = !library || ts.length>0 || (data.models||[]).length>0;
     $('list').innerHTML = items.map((it) => {
       if (!it.group) return card(it);
       const ls = it.lessons;

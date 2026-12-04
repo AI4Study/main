@@ -12,3 +12,23 @@
 .file-chip-name { min-width:0; max-width:26ch; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .file-chip-status { flex-shrink:0; color:var(--ink-2,#536079); }
 .file-chip .file-chip-remove { display:grid; place-items:center; flex-shrink:0; width:27px; padding-inline:0; font-size:17px; }
+
+.file-menu { position:relative; }
+.file-menu > summary {
+  display:grid; place-items:center; box-sizing:border-box; list-style:none; border:0; border-radius:8px;
+  cursor:pointer; color:var(--ink-2); background:transparent;
+}
+.file-menu > summary::-webkit-details-marker { display:none; }
+.file-menu > summary:hover,.file-menu[open] > summary { color:var(--ink); background:var(--accent-soft); }
+.file-menu-items {
+  position:absolute; z-index:45; left:0; bottom:calc(100% + 7px); display:grid; gap:1px;
+  min-width:148px; padding:4px; border:1px solid var(--rule); border-radius:9px;
+  background:var(--sheet); box-shadow:var(--shadow);
+}
+.file-menu:not([open]) > .file-menu-items { display:none; }
+.file-menu-items button { width:100%; padding:7px 10px; text-align:left; white-space:nowrap; }
+.file-drag-over { outline:2px dashed var(--accent); outline-offset:-3px; border-radius:14px; }
+.file-drop.file-drag-over { border-color:var(--accent); background:var(--accent-soft); }
+.quick-composer { border-radius:14px; }
+.quick-composer .quick-row { flex-wrap:wrap; align-items:center; }
+.quick-composer .quick-row > button { flex:1 0 auto; }

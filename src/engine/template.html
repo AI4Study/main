@@ -679,21 +679,26 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
 <div class="app" id="app">
   <header class="top">
-    <a class="btn home" href="/" title="首页" aria-label="首页"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></a>
-    <button type="button" class="btn" id="btn-back">← 返回</button>
+    <button type="button" class="chat-icon-button" id="btn-back" aria-label="返回">←</button>
     <nav class="crumbs" id="crumbs" aria-label="在哪一页"></nav>
-    <nav class="parts-nav" id="parts-nav" aria-label="这一集分几段" hidden><button type="button" data-part="pre">预习</button><button type="button" data-part="learn">学</button><button type="button" data-part="review">复习</button></nav>
-    <button type="button" class="btn" id="btn-video" hidden>视频</button>
-    <button type="button" class="btn" id="btn-retells" data-go="~r" hidden>复述</button>
-    <select class="btn" id="btn-order" title="讲解顺序，只影响后面的回答" aria-label="讲解顺序">
-      <option value="concrete">具体到抽象</option>
-      <option value="abstract">抽象到具体</option>
-      <option value="deps">依赖递进</option>
-      <option value="overview">总分展开</option>
-    </select>
-    <button type="button" class="btn" id="btn-mats" title="这个主题的材料">材料</button>
-    <button type="button" class="btn" id="btn-export" title="导出讲义或整个项目">导出</button>
-    <button type="button" class="btn" id="btn-map" title="所有页和问题画成一张地图">地图</button>
+    <button type="button" class="chat-text-button" id="btn-map" title="打开学习地图">地图</button>
+    <details class="chat-overflow">
+      <summary aria-label="对话操作" title="对话操作">⋯</summary>
+      <div class="chat-menu">
+        <label class="chat-menu-field" for="btn-order">讲解顺序</label>
+        <select class="btn" id="btn-order" title="只影响后面的讲解">
+          <option value="concrete">具体到抽象</option>
+          <option value="abstract">抽象到具体</option>
+          <option value="deps">依赖递进</option>
+          <option value="overview">总分展开</option>
+        </select>
+        <button type="button" class="btn" id="btn-mats">项目材料</button>
+        <button type="button" class="btn" id="btn-export">导出</button>
+        <button type="button" class="btn" id="btn-video" hidden>视频</button>
+        <button type="button" class="btn" id="btn-retells" data-go="~r" hidden>复述</button>
+        <nav class="parts-nav" id="parts-nav" aria-label="课程章节" hidden><button type="button" data-part="pre">预习</button><button type="button" data-part="learn">学习</button><button type="button" data-part="review">复习</button></nav>
+      </div>
+    </details>
   </header>
 
   <section class="view" aria-label="问答">
@@ -714,7 +719,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     </form>
     <div class="mapview" id="mapview" hidden>
       <div class="map-head">
-        <b>学习地图</b>
+        <h2>学习地图</h2>
         <div class="map-tabs" role="group" aria-label="地图视图"><button type="button" class="btn sm" id="map-relations" aria-pressed="true">关系</button><button type="button" class="btn sm" id="map-overview" aria-pressed="false">全局</button></div>
         <button type="button" class="btn sm" id="map-export">选问答导出</button>
         <button type="button" class="btn sm" id="map-close">关闭</button>
@@ -729,12 +734,14 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="vid" id="vid" hidden><div class="vid-head" id="vid-head"><b id="vid-title">视频</b><button type="button" class="btn sm" id="vid-size">放大</button><button type="button" class="btn sm" id="vid-close">关闭</button></div><video id="vid-el" controls preload="none" playsinline></video></div>
 
+<script src="/chat-history.js"></script>
 <script src="/shell.js"></script>
 <script src="/learning-map.js"></script>
 <script src="/files-ui.js"></script>
 <script src="/_vendor/marked.min.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script src="/_vendor/katex/katex.min.js"></script>
+<script src="/math.js"></script>
 <script type="application/json" id="topic-data">__TOPIC_JSON__</script>
 <script type="application/json" id="spec-data">__SPEC_JSON__</script>
 <script type="application/json" id="discussion-links-data">__DISCUSSIONS_JSON__</script>
@@ -791,7 +798,7 @@ __SOURCES_SCRIPT__
   function md(src) {
     const text = String(src == null ? '' : src);
     if (window.marked && window.DOMPurify) {
-      try { return DOMPurify.sanitize(marked.parse(text, { breaks: true, gfm: true })); } catch { /* 退回纯文本 */ }
+      try { return StudyMath.markdown(text); } catch { /* 退回纯文本 */ }
     }
     return text.split(/\n{2,}/).map((p) => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
   }
@@ -952,8 +959,7 @@ __SOURCES_SCRIPT__
       return svg ? '<div class="dw">' + svg + '</div>' : Diagram.fallback(v,live);
     },
     formula(v) {
-      let tex = '<code>' + esc(v.tex) + '</code>';
-      if (window.katex) { try { tex = katex.renderToString(String(v.tex || ''), { throwOnError: false, displayMode: true }); } catch { /* 用原文 */ } }
+      const tex = StudyMath.formula(String(v.tex || ''), true, String(v.tex || ''));
       return '<div class="fm">' + tex + '</div>' +
         (arr(v.parts).length ? '<dl class="fm-parts">' + arr(v.parts).map((p) => '<div><dt>' + esc(p.sym) + '</dt><dd>' + esc(p.means) + '</dd></div>').join('') + '</dl>' : '') +
         (v.read ? '<p class="v-bottom">' + esc(v.read) + '</p>' : '');
@@ -1363,7 +1369,7 @@ __SOURCES_SCRIPT__
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
       const blocks = toBlocks(parseObjects((e && e.text) || p.text), '');
-      if (blocks.length) await settle(p, blocks, true);
+      if (blocks.length || opt.recover?.meta?.qa.guideAction === 'start') await settle(p, blocks, true);
       else {
         S.pending = null;
         if (!t && guideFigure && !S.guideFigure) S.guideFigure = guideFigure;
@@ -1412,7 +1418,7 @@ __SOURCES_SCRIPT__
   // ---------- 画一页：左边问答，右边备注 ----------
   function emptyHTML() {
     const starters = arr(TOPIC.starters).filter(str);
-    return '<section class="empty"><h1>' + esc(TOPIC.title) + '</h1>' + (TOPIC.scope ? '<p class="lead">' + esc(TOPIC.scope) + '</p>' : '') +
+    return '<section class="empty">' + (TOPIC.scope && TOPIC.scope !== TOPIC.title ? '<p class="lead">' + esc(TOPIC.scope) + '</p>' : '') +
       (starters.length ? '<div class="starters">' + starters.map((q, i) => '<button type="button" class="fq" data-starter="' + i + '">' + esc(q) + '</button>').join('') + '</div>' : '') + '</section>';
   }
   // 复述的图标：一个对话气泡，里面一个绕回来的箭头。收进思维模型的图标：一枚书签，没收是加号，收了是勾
@@ -1438,7 +1444,7 @@ __SOURCES_SCRIPT__
       ? options.map((option,index) => '<button class="btn guide-choice'+(index===0?' primary-option':'')+'" type="button" data-guide-option="'+index+'">'+esc(option.label)+'</button>').join('')
       : '<button class="btn guide-choice primary-option" type="button" data-guide="next">继续学</button><button class="btn guide-choice" type="button" data-guide="hint">给我提示</button><button class="btn guide-choice" type="button" data-guide="direct">直接讲清楚</button>';
     return '<section class="guide-next" id="guided-tools" data-guide-qa="'+esc(qa.id)+'" aria-labelledby="guide-next-title">' +
-      '<h3 id="guide-next-title">接下来怎么学？</h3>' +
+      '<h2 id="guide-next-title">接下来怎么学？</h2>' +
       '<p id="guide-current"'+(qa.guideGoal===TOPIC.scope?' hidden':'')+'>当前目标：'+esc(qa.guideGoal)+'</p>' +
       '<div class="guide-options" id="guide-options" role="group" aria-label="可选的学习方向">'+chips +
       '<button type="button" class="btn guide-choice" id="guide-edit" aria-expanded="'+expanded+'" aria-controls="guide-goal-form">其他…</button></div>' +
@@ -1489,7 +1495,7 @@ __SOURCES_SCRIPT__
     const drawing=guided?diagramControls(qa,blocks.some(block=>block.t==='view')):'';
     const actions=(offline||copy||retry||drawing)?'<div class="answer-actions">'+drawing+copy+offline+retry+'</div>':'';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + SourceUI.notes(qa) + (qa.interrupted ? '<p class="hint">回答中断了，上面是收到的部分。</p>' : '') + actions + rt + '</div>'+discussionNodes(qa)+(guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '')+'</article>';
+      '<div class="a">' + inner + SourceUI.notes(qa) + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + actions + rt + '</div>'+discussionNodes(qa)+(guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '')+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -1516,7 +1522,7 @@ __SOURCES_SCRIPT__
     const c = COURSE();
     const where = [c.name, c.no ? '第 ' + c.no + ' 集' + (c.total ? '（共 ' + c.total + ' 集）' : '') : ''].filter(str).join(' · ');
     const meta = [c.teacher, c.duration ? '视频 ' + c.duration : ''].filter(str);
-    return '<header class="lesson-head">' + (where ? '<p class="lh-course">' + esc(where) + '</p>' : '') + '<h1>' + esc(TOPIC.title) + '</h1>' +
+    return '<header class="lesson-head">' + (where ? '<p class="lh-course">' + esc(where) + '</p>' : '') + '<h2>课程笔记</h2>' +
       (meta.length ? '<p class="lh-meta">' + meta.map((x) => '<span>' + esc(x) + '</span>').join('') + '</p>' : '') + '</header>';
   }
   // 左边的目录：只列页，一页一行，写这一页从哪段选出来；同一页里的追问不列。
@@ -1570,7 +1576,7 @@ __SOURCES_SCRIPT__
   // 复述合集：这个项目里所有的复述，一次一张卡片，最近说过话的在前
   function retellsHTML() {
     const ts = retellPages().filter((t) => pageQAs(t).length);
-    return '<section class="rt-list"><h1>复述</h1>' + (ts.length ? '<div class="rt-grid">' + ts.map((t) => {
+    return '<section class="rt-list"><h2>复述</h2>' + (ts.length ? '<div class="rt-grid">' + ts.map((t) => {
       const qs = pageQAs(t);
       const head = headOf(t);
       const kept = qs.reduce((n, q) => n + arr(q.blocks).filter((b) => b.kept).length, 0);
@@ -1586,7 +1592,7 @@ __SOURCES_SCRIPT__
     const r = retellOf(t);
     if (r) {
       const src = qaById(r.qa);
-      return '<section class="thread-head rt-head"' + tagAttr(t) + '><h1 class="rt-title">' + ICON_RETELL + '<span>复述「' + esc(src ? short(src.q, 60) : '') + '」</span></h1><p class="hint">' +
+      return '<section class="thread-head rt-head"' + tagAttr(t) + '><h2 class="rt-title">' + ICON_RETELL + '<span>复述「' + esc(src ? short(src.q, 60) : '') + '」</span></h2><p class="hint">' +
         (src ? '<button type="button" class="linkish" data-goqa="' + esc(src.id) + '">看原回答</button>' : '原来的回答找不到了') + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') : '') + '</p></section>';
     }
     const o = originOf(t);
@@ -1825,7 +1831,7 @@ __SOURCES_SCRIPT__
     // 课程的一集：标题前面是课名，点了回到这门课的页
     const c = COURSE();
     $('crumbs').innerHTML = (courseUrl() ? '<a class="crumb-up" href="' + courseUrl() + '" title="这门课的每一集">' + esc(c.name) + '</a><span class="crumb-sep" aria-hidden="true">/</span>' : '') +
-      '<button type="button" class="crumb" data-go="" title="回到开头那一页">' + esc(TOPIC.title) + '</button>';
+      '<h1 class="chat-title"><button type="button" class="crumb" data-go="" title="回到对话开头">' + esc(TOPIC.title) + '</button></h1>';
     $('ask-input').placeholder = retellOf(S.page) && !pageQAs(S.page).length ? '用自己的话讲讲' : S.page ? '在这一页接着问' : '想到什么就问';
     // 复述合集页上没有可问的；有过复述，顶栏才有「复述」
     $('ask-form').hidden = S.page === RT;

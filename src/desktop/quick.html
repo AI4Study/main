@@ -1,13 +1,15 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>一问生枝 · 快速讲解</title><link rel="stylesheet" href="/desktop-assets/styles.css"><link rel="stylesheet" href="/workspace-theme.css"><body>
 <main class="quick-body">
-  <div class="row spread"><span class="mode-label teal">+ Vibe Learning</span><a class="action-link" href="/">工作台</a></div>
-  <h1 style="margin-top:14px">先把这里讲懂。</h1>
+  <header class="row spread"><h1>快速讲解</h1><a class="action-link" href="/">工作台</a></header>
   <section id="result" class="quick-output" hidden><iframe title="快速讲解对话" id="preview" sandbox="allow-scripts"></iframe></section>
   <p id="live" class="quick-live" hidden></p>
-  <label for="question">要讲懂的问题</label>
+  <div class="quick-composer" data-attachment-composer>
+  <label class="visually-hidden" for="question">要讲懂的问题</label>
   <textarea id="question" aria-label="要讲懂的问题" rows="3" placeholder="问一个概念，或沿着刚才的解释继续追问…"></textarea>
   <label class="check-row"><input type="checkbox" id="fast" checked>优先快速响应</label>
-  <div class="quick-row"><button class="teal" id="generate">讲懂这个</button><button id="stop" hidden>停止</button><button id="new">新对话</button><button id="settings">模型设置</button></div>
+  <div data-chat-file-list hidden aria-label="本次附件"></div>
+  <div class="quick-row"><div data-chat-attachments></div><button class="teal" id="generate">讲懂这个</button><button id="stop" hidden>停止</button><button id="new">新对话</button><button id="settings">模型设置</button></div>
+  </div>
   <p id="status" role="status" class="notification"></p>
   <details class="quick-context"><summary>主对话与学习树</summary>
     <div class="field"><label for="project">目标学习项目</label><select id="project"><option value="">新建学习项目</option></select></div>

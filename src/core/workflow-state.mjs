@@ -48,8 +48,13 @@ export function acceptBranchDraft(root,input){
  write(file,{id,at:new Date().toISOString(),q:'学习结论：'+(qas(dir).find(q=>q.id===draft.head)?.q||'分支摘要'),kind:'learning-summary',retention:'kept',origin:{branchThread:draft.thread,branchQa:draft.head,sourceQa:draft.sourceQa,sourceThread:''},blocks:[{t:'text',md:text}],sources:draft.sources,knowledge:'model-unverified'});
  return {qa:id,thread:'',slug:input.slug};
 }
+export function discussionRecords(root, q = '') {
+ let names=[];try{names=fs.readdirSync(path.join(root,'discussions'));}catch{}const query=String(q).trim().toLocaleLowerCase();
+ return names.filter(n=>/^[\w-]+\.json$/.test(n)).map(n=>{const d=read(path.join(root,'discussions',n));return d?{...d,id:n.slice(0,-5)}:null;}).filter(d=>d&&(!query||JSON.stringify([d.question,d.material,d.statements,d.followups,d.summary]).toLocaleLowerCase().includes(query))).map(d=>({id:d.id,question:d.question,mode:d.mode,status:d.status||'completed',at:[d.updatedAt,d.createdAt,...array(d.followups).map(f=>f.at),...array(d.integrations).map(x=>x.at)].filter(Boolean).sort().at(-1)||''})).sort((a,b)=>b.at.localeCompare(a.at)||String(a.id).localeCompare(String(b.id)));
+}
+
 export function discussionHistory(root,{q='',page=1,limit=24}={}){
- let names=[];try{names=fs.readdirSync(path.join(root,'discussions'));}catch{}const query=String(q).trim().toLocaleLowerCase(),size=Math.max(1,Math.min(50,Number(limit)||24));
- const all=names.filter(n=>/^[\w-]+\.json$/.test(n)).map(n=>{const d=read(path.join(root,'discussions',n));return d?{...d,id:n.slice(0,-5)}:null;}).filter(d=>d&&(!query||JSON.stringify([d.question,d.material,d.statements,d.followups,d.summary]).toLocaleLowerCase().includes(query))).map(d=>({id:d.id,question:d.question,mode:d.mode,status:d.status||'completed',at:[d.updatedAt,d.createdAt,...array(d.followups).map(f=>f.at),...array(d.integrations).map(x=>x.at)].filter(Boolean).sort().at(-1)||''})).sort((a,b)=>b.at.localeCompare(a.at)||String(a.id).localeCompare(String(b.id)));
- const pages=Math.max(1,Math.ceil(all.length/size)),p=Math.max(1,Math.min(pages,Number(page)||1));return {discussions:all.slice((p-1)*size,p*size),total:all.length,page:p,pages};
+ const all = discussionRecords(root,q);
+ const size = Math.max(1,Math.min(50,Math.trunc(Number(limit))||24));
+ const pages=Math.max(1,Math.ceil(all.length/size)),p=Math.max(1,Math.min(pages,Math.trunc(Number(page))||1));return {discussions:all.slice((p-1)*size,p*size),total:all.length,page:p,pages};
 }

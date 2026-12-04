@@ -21,7 +21,7 @@ import {answerHTML,selectedAnswersHTML,exportSnapshot,htmlExport,markdownExport,
 
 import { complete, safeError } from '../core/provider.mjs';
 import {discussionLinks,discussionRevision,integrateDiscussion} from '../core/discussion-links.mjs';
-import {learningOrigin,materialContext,citationRule,projectMemory,branchInput,saveBranchDraft,acceptBranchDraft,discussionHistory,discussionRevision as contentRevision} from '../core/workflow-state.mjs';
+import {learningOrigin,materialContext,citationRule,projectMemory,branchInput,saveBranchDraft,acceptBranchDraft,discussionHistory,discussionRecords,discussionRevision as contentRevision} from '../core/workflow-state.mjs';
 import {FileStore} from '../core/files.mjs';
 import {EXTENSIONS,MAX_UPLOAD} from '../core/file-parser.mjs';
 import {TaskStore} from '../core/tasks.mjs';
@@ -114,12 +114,12 @@ async function handle(req, res) {
   }
   const url = new URL(req.url, BASE);
   if (await desktopHooks.onRequest?.(req, res, url)) return;
-  if (url.pathname === '/learn/' && req.method === 'GET') return html(res, homePage());
+  if (url.pathname === '/learn/' && req.method === 'GET') return html(res, fs.readFileSync(path.join(HERE, 'history.html'), 'utf8'));
+  if (url.pathname === '/library/' && req.method === 'GET') return html(res, homePage());
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
-  if(['/files-ui.js','/files-ui.css','/learning-map.js','/workspace-theme.css'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
-  if(url.pathname==='/tasks.js'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,'tasks.js')).pipe(res);}
+  if(['/files-ui.js','/files-ui.css','/learning-map.js','/workspace-theme.css','/chat-history.js','/math.js'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
   if (url.pathname === '/shell.js' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     const script = fs.readFileSync(path.join(HERE,'shell.js'),'utf8');
@@ -148,6 +148,7 @@ async function handle(req, res) {
   if (parts[0] === 'api') {
     if (parts[1] === 'files') return fileAPI(req,res,url,parts);
     if (parts[1] === 'tasks') return taskAPI(req,res,url,parts);
+    if (parts[1] === 'chat-history' && req.method === 'GET') return json(res,200,chatHistory(url.searchParams));
     if(req.method==='GET'&&parts[1]==='discussions'&&parts[2]&&ID.test(parts[2])){const d=readJson(path.join(ROOT,'discussions',parts[2]+'.json'));return d?json(res,200,discussionPublic(d)):json(res,404,{message:'讨论不存在'});}
     if(req.method==='GET'&&parts[1]==='discussions')return json(res,200,discussionHistory(ROOT,Object.fromEntries(url.searchParams)));
     if(parts[1]==='discussion-draft')return discussionDraft(req,res,url);
@@ -293,6 +294,29 @@ async function handle(req, res) {
 }
 
 // 首页：学过的项目、收进来的思维模型
+function chatHistory(params) {
+  const active = new Set();
+  for (const id of tasks.live.keys()) {
+    const task = tasks.tasks.get(id);
+    if (!['running','queued'].includes(task.status)) continue;
+    const { discussionId, slug } = task.meta;
+    if (discussionId) active.add('/discuss/'+encodeURIComponent(discussionId)+'/');
+    else if (slug) active.add('/'+encodeURIComponent(slug)+'/');
+  }
+  const status = { active: [...active] };
+  if (params.has('status')) return status;
+  const query = (params.get('q') || '').trim().toLocaleLowerCase().slice(0,200);
+  const history = [
+    ...listTopics(ROOT).filter(item => !query || [item.title,item.scope,item.last].some(value => value.toLocaleLowerCase().includes(query)))
+      .map(item => ({ url:'/'+encodeURIComponent(item.slug)+'/', title:item.title, at:item.at, mode:'learning' })),
+    ...discussionRecords(ROOT,query).map(item => ({ url:'/discuss/'+encodeURIComponent(item.id)+'/', title:item.question || '未命名探讨', at:item.at, mode:item.mode || 'cross' })),
+  ].sort((a,b) => b.at.localeCompare(a.at) || a.url.localeCompare(b.url));
+  const limit = Math.max(1,Math.min(80,Math.trunc(Number(params.get('limit')))||30));
+  const pages = Math.max(1,Math.ceil(history.length/limit));
+  const page = Math.max(1,Math.min(pages,Math.trunc(Number(params.get('page')))||1));
+  return { ...status, records: history.slice((page-1)*limit,page*limit), page, pages, total:history.length };
+}
+
 const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), discussions: listDiscussions(), page: codeRev() });
 function discussionPublic(d){return {...d,summaryStale:!!d.summary&&!!arr(d.followups).length&&d.summaryRevision!==contentRevision(d),map:d.map?asMap(d.map,arr(d.statements).filter(x=>!x.absent).map(x=>x.id),d.statements):null};}
 function listDiscussions(){return discussionHistory(ROOT).discussions;}
@@ -329,7 +353,22 @@ async function newTopic(req, res) {
   };
   writeJson(path.join(dir, 'topic.json'), topic);
   fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
-  if(Array.isArray(body.files)){try{for(const ref of body.files.slice(0,12))files.copy(ref,slug);}catch(e){fs.rmSync(dir,{recursive:true,force:true});return json(res,400,{error:'files',message:safeError(e)});}}
+  const refs = [];
+  try {
+    if (Array.isArray(body.files)) {
+      for (const ref of body.files.slice(0,12)) refs.push(files.copy(ref,slug));
+    }
+    if (topic.guided && body.background === true) {
+      const task = startLearningAsk(dir,{
+        qa:{q}, files:refs, guideAction:'start',
+        turns:[{role:'user',content:'学习者想弄懂的问题：\n'+q}],
+      },true);
+      return json(res,202,{slug,taskId:task.id});
+    }
+  } catch (error) {
+    fs.rmSync(dir,{recursive:true,force:true});
+    return json(res,error.status||400,{error:error.code||'files',message:safeError(error)});
+  }
   if (!topic.guided) prepareTopic(dir, q).catch((e) => console.error(new Date().toISOString(), '开题', slug, e));
   return json(res, 200, { slug });
 }
@@ -773,7 +812,7 @@ async function quickLearn(req, res) {
     prompt:quickPrompt(question,history,[context,roleContext].filter(Boolean).join('\n\n'))+'\n'+attachments.text,
     images:attachments.images,fast:body.fast!==false,question,
     ...(session ? {quickDiscussion:body.discussionId,quickSession:session.id} : {}),
-  },{title:question,slug:body.slug||'',url});
+  },{title:question,slug:dir ? body.slug : '',...(session ? {discussionId:body.discussionId} : {}),url});
   if (session) updateQuickSession(body.discussionId,{...session,pendingTask:t.id,pendingQuestion:question});
   launchTask(t);
   if(body.stream===true)return tasks.stream(t,res);
@@ -1143,12 +1182,23 @@ function rev(dir) {
 // ---------- 提问：交给本机的 AI，一行一行流回页面 ----------
 async function ask(req,res,dir) {
   const body=await readBody(req,res);if(body===undefined)return;
-  const turns=arr(body.turns).filter(t=>t&&typeof t.content==='string');
-  if(!turns.length)return json(res,400,{error:'turns'});
+  let task;
+  try { task = startLearningAsk(dir,body); }
+  catch (error) {
+    if (!error.status) throw error;
+    return json(res,error.status,{error:error.code,message:safeError(error)});
+  }
+  return tasks.stream(task,res);
+}
+function startLearningAsk(dir,body,persistEmpty=false) {
+  const turns=arr(body?.turns).filter(t=>t&&typeof t.content==='string');
+  if(!turns.length)throw Object.assign(Error('缺少提问内容'),{status:400,code:'turns'});
   const q=body.qa&&typeof body.qa==='object'?body.qa:{};
   const qa={id:ID.test(q.id||'')?q.id:newId(),at:new Date().toISOString(),q:String(q.q||'学习提问').slice(0,4000)};
   for(const key of ['thread','near','anchor','origin','retell','retention'])if(q[key]!==undefined)qa[key]=q[key];
-  let attachments;try{attachments=files.context(body.files||[],qa.q);}catch(e){return json(res,400,{error:'files',message:safeError(e)});}
+  let attachments;
+  try { attachments = files.context(body.files || [],qa.q); }
+  catch (error) { throw Object.assign(error,{status:400,code:'files'}); }
   const selected=materialContext(dir,Array.isArray(body.materialIds)?body.materialIds:[]),memory=body.qa?projectMemory(dir,qa.thread||''):{text:'',entries:[]};
   qa.sources=[...selected.sources,...attachments.used];qa.knowledge='model-unverified';qa.memoryCoverage=memory.entries;
   const topic = readJson(path.join(dir,'topic.json'));
@@ -1164,8 +1214,8 @@ async function ask(req,res,dir) {
     guidance = guidedInstruction(action,qa.guideGoal,figure?.text);
   }
   const prompt = [guidance,flatten(turns),attachments.text,selected.text,memory.text,body.qa ? citationRule : ''].filter(Boolean).join('\n');
-  const t=tasks.create('ask',{prompt,images:attachments.images,qa,guided:!!guidance,outputPacing:!!body.qa&&!guidance},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
-  launchTask(t);return tasks.stream(t,res);
+  const t=tasks.create('ask',{prompt,images:attachments.images,qa,guided:!!guidance,outputPacing:!!body.qa&&!guidance,persistEmpty},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  launchTask(t);return t;
 }
 async function executeLearning(t,ctx) {
   const dir=projectDir(t.meta.slug);if(!dir)throw new Error('学习项目已不存在');
@@ -1175,7 +1225,7 @@ async function executeLearning(t,ctx) {
     const {qa,guided} = t.input;
     const objects = scanObjects(raw);
     const blocks = toBlocks(raw,{learning:true,guided,objects,allowPlain:final});
-    if (!blocks.length) return;
+    if (!blocks.length && !(interrupted && t.input.persistEmpty)) return;
     const file = guideQAFile(dir,qa.id);
     const old = readJson(file) || {};
     const meta = guided && final && !interrupted ? guideOptions(objects) : null;
@@ -1303,7 +1353,8 @@ async function fileAPI(req,res,url,parts){
   if(req.method==='GET'&&!id)return json(res,200,{files:files.summaries(scope),formats:EXTENSIONS,maxBytes:MAX_UPLOAD});
   if(req.method==='POST'&&!id){
    const b=await readBody(req,res,36*1024*1024);if(b===undefined)return;
-   const record=files.upload(scope,b.name,b.base64);
+   const record=files.upload(scope,b.name,b.base64,b.relativePath);
+   if(record.opaque)return json(res,201,{id:record.id,opaque:true});
    const t=tasks.create('file-parse',{scope,id:record.id,options:{}},{fileScope:scope,fileId:record.id,title:'解析：'+record.name,url:scope==='library'?'/?files=1':'/'+scope+'/?files=1'});
    files.write(scope,record.id,{...record,taskId:t.id});launchTask(t);return json(res,202,{id:record.id,taskId:t.id});
   }
@@ -1318,6 +1369,7 @@ async function fileAPI(req,res,url,parts){
   }
   if(req.method==='POST'&&['parse','ocr'].includes(parts[3])){
    const b=await readBody(req,res);if(b===undefined)return;const record=files.get(scope,id);
+   if(record.opaque)return json(res,400,{message:'这个格式仅保存原文件。'});
    if(tasks.list().some(t=>t.meta.fileId===id&&t.meta.fileScope===scope&&t.status==='running'))return json(res,409,{error:'running',message:'这个文件的任务仍在运行'});
    const pages=Array.isArray(b.pages)?b.pages.filter(p=>Number.isInteger(p)&&p>=1&&p<=300).slice(0,8):[];
    const t=tasks.create(parts[3]==='ocr'?'file-ocr':'file-parse',{scope,id,options:{renderPages:pages},units:Array.isArray(b.units)?b.units:[]},{fileScope:scope,fileId:id,title:(parts[3]==='ocr'?'识图：':'解析：')+record.name,url:scope==='library'?'/?files=1':'/'+scope+'/?files=1'});
