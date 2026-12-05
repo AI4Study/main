@@ -88,7 +88,7 @@
    items=j.files||[];
    for(const f of items)if(!explicitSelection&&f.autoSelect&&!Object.hasOwn(selected,f.id)){selected[f.id]={on:true,vision:f.defaultVision,units:f.defaultUnits||[]};persist();}
    const signature=JSON.stringify(items);
-   if(signature!==lastSignature){lastSignature=signature;paintList();if(detailId)await preview(detailId);}
+   if(signature!==lastSignature){lastSignature=signature;document.dispatchEvent(new CustomEvent('project-files-changed',{detail:{scope}}));paintList();if(detailId)await preview(detailId);}
    paintBar();
    if(detailId){
     const openedFile=detailId,f=items.find(f=>f.id===openedFile);
@@ -248,7 +248,7 @@
   persist();
   paintList();
  }
- window.FileUI={importFiles:list=>upload(()=>picked(list),{attach:false}),selection:refs,open,refresh,clearSelection,get scope(){return scope;},isUploading:()=>busy,useDraftScope(nextScope){
+ window.FileUI={importFiles:list=>upload(()=>picked(list),{attach:false}),selection:refs,open,view:preview,refresh,clearSelection,get scope(){return scope;},isUploading:()=>busy,useDraftScope(nextScope){
   const next=nextScope||defaultScope;
   if(next===scope)return;
   draftSelections.set(scope,{selected,explicitSelection});

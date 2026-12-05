@@ -484,7 +484,8 @@ async function workspaceAPI(req,res,url,parts){
   }
   if(req.method==='GET'){
    const workspace=workspaces.get(id),query=(url.searchParams.get('q')||'').trim().toLocaleLowerCase();
-   const all=workspaces.records(workspace).filter(r=>!query||[r.title,r.mode].join(' ').toLocaleLowerCase().includes(query));
+   const selectedMode=url.searchParams.get('mode')||'';
+   const all=workspaces.records(workspace).filter(r=>!selectedMode||(selectedMode==='discussion'?r.kind==='discussion':r.mode===selectedMode)).filter(r=>!query||[r.title,r.mode].join(' ').toLocaleLowerCase().includes(query));
    const pages=Math.max(1,Math.ceil(all.length/30)),page=Math.min(pages,Math.max(1,Math.trunc(Number(url.searchParams.get('page')))||1));
    return json(res,200,{workspace,records:all.slice((page-1)*30,page*30),page,pages,total:all.length});
   }

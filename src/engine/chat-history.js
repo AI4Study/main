@@ -1,6 +1,7 @@
 (() => {
   const icons = {
     new: '<path d="M12 5v14M5 12h14"/>',
+    library: '<path d="M4 4h6v16H4zM13 4h6v16h-6M7 8h.01M16 8h.01"/>',
     history: '<path d="M9 7h10M9 12h10M9 17h10M5 7h.01M5 12h.01M5 17h.01"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3m0 13v3m9.5-9.5h-3m-13 0h-3m16.2-6.7-2.1 2.1m-9.2 9.2-2.1 2.1m0-13.4 2.1 2.1m9.2 9.2 2.1 2.1"/>',
     panel: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M9 5v14"/>',
@@ -18,7 +19,7 @@
     element.innerHTML = glyph(name);
     element.append(label);
   }
-  const modes = {learning:'延伸（循序渐进）', cross:'文理交叉', levels:'高低层次（偏向理科）', branches:'学科分支（偏向文科）'};
+  const modes = {learning:'延伸（循序渐进）', cross:'文理交叉', levels:'原理到实现', branches:'制度到文化'};
   const formatDate = new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'});
   const fullDate = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const $ = id => document.getElementById(id);
@@ -242,7 +243,7 @@
     const recent = aside.querySelector('[data-chat-recent]');
     const items = aside.querySelector('[data-chat-items]');
     const revision=++recentVersion;
-    const data = await fetchHistory({limit:18,ungrouped:'1'});
+    const data = await fetchHistory({limit:18});
     if(revision!==recentVersion)return;
     updateActive(data.active);
     lastRead = Date.now();
@@ -251,7 +252,8 @@
       lastItems = next;
       if(recordMenu?.matches(':popover-open')&&items.contains(menuButton))recordMenu.hidePopover();
       items.replaceChildren(...data.records.map(item => rowOf(item)));
-      recent.hidden = data.records.length === 0;
+      recent.hidden=false;
+      if(!data.records.length)items.append(node('p','side-label','还没有对话。先提出一个问题。'));
     }
   }
 
@@ -262,17 +264,41 @@
       if (Date.now() - lastRead > 30000) await loadRecent();
       else updateActive((await fetchHistory({status:'1'})).active);
     } catch {
-      if (lastItems === undefined) aside.querySelector('[data-chat-recent]').hidden = true;
+      if(lastItems===undefined){const items=aside.querySelector('[data-chat-items]'),retry=node('button','chat-text-button','重试');retry.onclick=()=>loadRecent().catch(()=>{});items.replaceChildren(node('p','side-label','记录暂时无法读取。'),retry);aside.querySelector('[data-chat-recent]').hidden=false;}
     } finally {
       reading = false;
     }
   }
 
+  function lastMode(){try{const value=localStorage.getItem('last-learning-mode');if(['learning','discussion'].includes(value))return value;}catch{}return 'discussion';}
+  function newURL(mode=lastMode(),workspace=''){const query=new URLSearchParams({mode});if(workspace)query.set('workspace',workspace);return '/?'+query;}
+  function updateNewLinks(){if(!aside)return;const workspace=window.ProjectUI?.workspaceId||'';aside.querySelector('.chat-new').href=newURL(lastMode(),workspace);aside.querySelectorAll('[data-new-mode]').forEach(link=>link.href=newURL(link.dataset.newMode,workspace));}
+  function rememberMode(mode){if(!['learning','discussion'].includes(mode))return;try{localStorage.setItem('last-learning-mode',mode);}catch{}updateNewLinks();}
+  function selectSideTab(value,focus=false){
+    if(!aside)return;aside.dataset.sideTab=value;try{localStorage.setItem('chat-side-tab',value);}catch{}
+    const tabs=[...aside.querySelectorAll('[data-side-tab]')];tabs.forEach(tab=>{const active=tab.dataset.sideTab===value;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;if(active&&focus)tab.focus();});
+    aside.querySelectorAll('[data-side-panel]').forEach(panel=>panel.hidden=panel.dataset.sidePanel!==value);
+  }
+  function sharedSide(side){
+    const settings=side.querySelector('#settings-open,#app-open-settings'),dialogs=[...side.querySelectorAll('dialog')];
+    side.replaceChildren();side.innerHTML=`<a class="brand" href="/">一问生枝</a>
+    <div class="chat-new-row"><a class="chat-new" href="/">新对话</a><details class="chat-overflow chat-new-options"><summary aria-label="选择新对话模式" title="选择新对话模式">⌄</summary><div class="chat-menu"><a data-new-mode="learning" href="/?mode=learning">延伸 · 逐步理解</a><a data-new-mode="discussion" href="/?mode=discussion">分枝 · 多角度分析</a></div></details></div>
+    <div class="chat-side-browser"><div class="chat-side-tabs" role="tablist" aria-label="侧栏内容"><button id="side-recent-tab" role="tab" aria-controls="side-recent-panel" data-side-tab="recent">最近</button><button id="side-projects-tab" role="tab" aria-controls="side-projects-panel" data-side-tab="projects">项目</button></div>
+    <section id="side-recent-panel" role="tabpanel" aria-labelledby="side-recent-tab" data-side-panel="recent"><div data-chat-recent><nav data-chat-items aria-label="最近对话"></nav></div></section>
+    <section id="side-projects-panel" role="tabpanel" aria-labelledby="side-projects-tab" data-side-panel="projects" hidden></section></div>
+    <nav class="chat-global-nav" aria-label="全局导航"><a class="mode history-link" href="/learn/">全部记录</a><a class="mode library-link" href="/library/">课程与收藏</a></nav>
+    <div class="chat-utility"><details class="chat-overflow"><summary aria-label="更多功能" title="更多功能">⋯</summary><div class="chat-menu"></div></details></div>`;
+    if(settings)side.querySelector('.chat-utility').prepend(settings);dialogs.forEach(dialog=>side.append(dialog));
+    const tabs=[...side.querySelectorAll('[data-side-tab]')];tabs.forEach((tab,index)=>{tab.onclick=()=>selectSideTab(tab.dataset.sideTab);tab.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;selectSideTab(tabs[next].dataset.sideTab,true);};});
+    let initial=location.pathname==='/projects/'?'projects':'recent';try{initial=localStorage.getItem('chat-side-tab')||initial;}catch{}selectSideTab(initial==='projects'?'projects':'recent');
+  }
   function mountSide(side) {
     if (!side || aside) return;
     aside = side;
     aside.classList.add('chat-sidebar');
     aside.id ||= 'chat-sidebar';
+    sharedSide(aside);
+    updateNewLinks();
     const brand = aside.querySelector('.brand');
     const brandText = document.createElement('span');
     brandText.textContent = brand.textContent.trim();
@@ -284,8 +310,11 @@
     const newLink = aside.querySelector('.chat-new');
     withIcon(newLink,'new');
     withIcon(aside.querySelector('.history-link'),'history');
+    withIcon(aside.querySelector('.library-link'),'library');
+    if(location.pathname==='/library/')aside.querySelector('.library-link').setAttribute('aria-current','page');
     withIcon(aside.querySelector('#settings-open, #app-open-settings'),'settings');
     const toolsMenu = aside.querySelector('.chat-utility .chat-menu');
+    if(!window.desktop?.invoke)toolsMenu.closest('details').hidden=true;
     if (window.desktop?.invoke && toolsMenu) {
       const feedback = node('p','side-label');
       feedback.setAttribute('role','status');
@@ -309,11 +338,11 @@
       });
       toolsMenu.append(button);
     }
-    document.querySelector('.desktop-home .chat-new')?.addEventListener('click',event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      $('workspace-question').focus();
-    });
+    aside.querySelectorAll('.chat-new,[data-new-mode]').forEach(link=>link.addEventListener('click',event=>{
+      if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      const mode=link.dataset.newMode||lastMode();rememberMode(mode);
+      if(document.body.classList.contains('desktop-home')){event.preventDefault();document.dispatchEvent(new CustomEvent('chat-new-draft',{detail:{mode}}));}
+    }));
     const header = node('div','chat-mobile-bar');
     const toggle = node('button','chat-icon-button chat-mobile-toggle');
     toggle.type = 'button';
@@ -468,7 +497,7 @@
     document.body.classList.toggle('has-side-answer',open);
     updateSideInert();
   }
-  window.ChatHistory = {mountSide,temporaryMode,showSideAnswer};
+  window.ChatHistory = {mountSide,temporaryMode,showSideAnswer,lastMode,newURL,rememberMode,selectSideTab,updateNewLinks};
   if (page) {
     const search = $('history-search');
     const status = $('history-message');

@@ -7,8 +7,10 @@ await t.test('private desktop server rejects missing token and cross origin',asy
 await t.test('workbench modes switch around one main composer with attachments',async()=>{
   const html=await (await get('/')).text();
   const sidebar=html.match(/<aside[^>]+>[\s\S]*?<\/aside>/)?.[0] || '';
-  assert.match(sidebar,/data-workspace="discussion" aria-pressed="true"/);
-  assert.match(sidebar,/data-workspace="learning" aria-pressed="false"/);
+  assert.doesNotMatch(sidebar,/data-workspace/);
+  assert.match(html,/aria-label="选择学习模式"/);
+  assert.match(html,/data-workspace="discussion" aria-pressed="true"/);
+  assert.match(html,/data-workspace="learning" aria-pressed="false"/);
   assert.doesNotMatch(sidebar,/<(?:form|textarea|select)/);
   const composer=html.match(/<form[^>]*id="workspace-form"[\s\S]*?<\/form>/)?.[0] || '';
   assert.match(composer,/id="workspace-question"/);

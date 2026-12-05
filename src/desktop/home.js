@@ -7,8 +7,8 @@
   const temporary = window.ChatHistory.temporaryMode($('temporary-toggle'),$('temporary-note'));
   window.ChatHistory.mountSide(document.querySelector('.sidebar'));
   const modes = {
-    discussion: { name: '分枝（多角度分析）', heading: '你想探讨什么？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
-    learning: { name: '延伸（循序渐进）', heading: '你想学懂什么？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
+    discussion: { name: '分枝', description:'从多个视角比较前提、依据与结论。', heading: '你想探讨什么？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
+    learning: { name: '延伸', description:'围绕一个问题，逐步建立理解。', heading: '你想学懂什么？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
   };
   const drafts = {};
   let current = 'discussion';
@@ -37,8 +37,11 @@
       current = next;
       input.value = drafts[next] || '';
     }
-    const {name,heading,label,placeholder} = modes[current];
-    $('workspace-mode-label').textContent = name;
+    const {name,description,heading,label,placeholder} = modes[current];
+    $('workspace-mode-label').textContent = '新对话';
+    $('workspace-mode-description').textContent=description;
+    window.ChatHistory.rememberMode(current);
+    updateStyle();
     $('workspace-title').textContent = heading;
     $('discussion-style').hidden = current !== 'discussion';
     input.setAttribute('aria-label', label);
@@ -50,7 +53,7 @@
     });
     const url = new URL(location.href);
     if (current === 'learning') url.searchParams.set('mode','learning');
-    else url.searchParams.delete('mode');
+    else url.searchParams.set('mode','discussion');
     if (url.href !== location.href) history.replaceState(null,'',url);
     status();
     updateInput();
@@ -58,7 +61,11 @@
   }
 
   choices.forEach(button => { button.onclick = () => switchMode(button.dataset.workspace,true); });
-  switchMode(new URLSearchParams(location.search).get('mode') === 'learning' ? 'learning' : 'discussion');
+  const requestedMode=new URLSearchParams(location.search).get('mode');
+  switchMode(['learning','discussion'].includes(requestedMode)?requestedMode:window.ChatHistory.lastMode());
+  function updateStyle(){const descriptions={cross:'文理交叉：各视角独立作答，逐个展示。',levels:'偏理科：从原理、机制到实现，逐轮回应。',branches:'偏文科：从制度、资源到文化，逐轮回应。'};$('workspace-style-description').textContent=current==='discussion'?descriptions[$('modes').value]:'';}
+  $('modes').addEventListener('change',updateStyle);
+  document.addEventListener('chat-new-draft',event=>{if(starting||window.FileUI?.isUploading()){status('请等当前操作完成后再新建对话。');return;}Object.keys(drafts).forEach(key=>delete drafts[key]);input.value='';window.FileUI?.clearSelection(window.FileUI.selection());switchMode(event.detail.mode,true);});
   input.addEventListener('input',updateInput);
   input.addEventListener('keydown',event => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {

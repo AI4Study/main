@@ -8,37 +8,21 @@
 </head>
 <body class="desktop-home chat-app">
   <div class="layout">
-    <aside class="sidebar" aria-label="工作台侧栏">
-      <a class="brand" href="/">一问生枝</a>
-      <a class="navitem chat-new" href="/">新对话</a>
-      <nav class="workspace-modes" aria-label="切换学习模式">
-        <button class="navitem active" id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace">分枝（多角度分析）</button>
-        <button class="navitem" id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace">延伸（循序渐进）</button>
-      </nav>
-      <a class="navitem action-link history-link" href="/learn/">全部记录</a>
-      <div class="workspace-history" data-chat-recent hidden>
-        <div class="side-label">最近对话</div>
-        <nav data-chat-items aria-label="最近对话"></nav>
-      </div>
-      <div class="sidebar-bottom chat-utility">
-        <button class="navitem" id="settings-open" type="button">设置</button>
-        <details class="chat-overflow">
-          <summary aria-label="更多功能" title="更多功能">⋯</summary>
-          <div class="chat-menu">
-            <a class="navitem action-link" href="/library/">课程与收藏</a>
-          </div>
-        </details>
-      </div>
-    </aside>
+    <aside class="sidebar" aria-label="工作台侧栏"><button id="settings-open" class="navitem" type="button">设置</button></aside>
     <main class="main" id="workspace" aria-labelledby="workspace-title">
       <header class="topbar">
-        <span class="workspace-mode-label" id="workspace-mode-label">分枝（多角度分析）</span>
+        <span class="workspace-mode-label" id="workspace-mode-label">新对话</span>
         <button type="button" class="connect-state" id="connection-state" hidden></button>
-        <button type="button" class="chat-text-button temporary-toggle" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note">临时对话</button>
+
       </header>
       <div class="workspace-chat">
         <div class="workspace-start">
           <h1 id="workspace-title">你想探讨什么？</h1>
+          <div class="workspace-mode-picker" role="group" aria-label="选择学习模式">
+            <button id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace-form">延伸</button>
+            <button id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace-form">分枝</button>
+          </div>
+          <p id="workspace-mode-description" class="workspace-mode-description">从多个视角比较前提、依据与结论。</p>
           <form class="composer chat-composer" id="workspace-form">
             <textarea id="workspace-question" aria-label="想探讨的问题" rows="2" maxlength="4000" placeholder="输入一个想从不同视角理解的问题" required></textarea>
             <div data-chat-file-list hidden aria-label="本次附件"></div>
@@ -47,13 +31,15 @@
               <label class="chat-mode-field" id="discussion-style"><span class="workspace-sr">多角度分析方式</span>
                 <select id="modes">
                   <option value="cross">文理交叉</option>
-                  <option value="levels">高低层次（偏向理科）</option>
-                  <option value="branches">学科分支（偏向文科）</option>
+                  <option value="levels">原理到实现</option>
+                  <option value="branches">制度到文化</option>
                 </select>
               </label>
               <button class="chat-send" id="workspace-send" type="submit" aria-label="发送" title="发送（Enter）" disabled><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>
             </div>
           </form>
+          <p class="workspace-style-description" id="workspace-style-description"></p>
+          <button type="button" class="temporary-choice" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note"><span class="temporary-check" aria-hidden="true"></span>临时对话：不保存历史，退出后清除</button>
           <p class="temporary-note" id="temporary-note" hidden>这次对话不会出现在历史记录中，退出应用后清除。</p>
           <p class="workspace-status" id="status" role="status" hidden></p>
         </div>

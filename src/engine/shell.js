@@ -5,24 +5,7 @@
   const desktop = '__WORKBENCH_KIND__' === 'desktop';
   const side = document.createElement('aside');
   side.id = 'app-side';
-  side.innerHTML = `
-    <a class="brand" href="/">一问生枝</a>
-    <a class="mode chat-new" href="/">新对话</a>
-    ${!desktop && path === '/' ? '<a class="mode" href="/discuss/">分枝（多角度分析）</a>' : ''}
-    <a class="mode history-link" href="/learn/">全部记录</a>
-    <div data-chat-recent hidden>
-      <div class="side-label">最近对话</div>
-      <nav data-chat-items aria-label="最近对话"></nav>
-    </div>
-    <div class="chat-utility">
-      <button type="button" class="set" id="app-open-settings">设置</button>
-      <details class="chat-overflow">
-        <summary aria-label="更多功能" title="更多功能">⋯</summary>
-        <div class="chat-menu">
-          <a class="mode" href="/library/">课程与收藏</a>
-        </div>
-      </details>
-    </div>
+  side.innerHTML = `<button type="button" class="set" id="app-open-settings">设置</button>
     <dialog class="chat-settings" aria-labelledby="app-settings-title">
     <header><h2 id="app-settings-title">模型设置</h2><button class="chat-icon-button" id="app-close-settings" type="button" aria-label="关闭模型设置">×</button></header>
     <p class="need" id="app-need" hidden>请填写模型接口后开始对话。</p>
