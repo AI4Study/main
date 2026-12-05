@@ -19,6 +19,8 @@ function showMain(route){if(!engine)return;if(!main)main=createWindow(route||'/'
 async function importFolder(){const result=await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()||main,{title:'选择含 topic.json 的学习项目文件夹',properties:['openDirectory']});if(result.canceled)return {canceled:true};const {importProject}=await import('../src/core/project-import.mjs');const imported=await importProject(result.filePaths[0],path.join(root,'learning-data'));engine.queueMap(imported.slug);showMain('/'+imported.slug+'/');return imported;}
 async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData');const {ProviderVault}=await import('../src/core/credentials.mjs');const {PromptStore}=await import('../src/core/prompt-store.mjs');const {desktopHTTP,desktopHome}=await import('../src/desktop/http.mjs');const {startLearningEngine}=await import('../src/engine/serve.mjs');
  provider=new ProviderVault(root,{description:'系统加密存储（safeStorage）',encrypt:key=>{if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend()==='basic_text'))throw new Error('系统安全存储不可用，密钥未保存');return safeStorage.encryptString(key).toString('base64');},decrypt:encrypted=>safeStorage.decryptString(Buffer.from(encrypted,'base64'))});prompts=new PromptStore(root);const token=randomBytes(32).toString('hex');engine=await startLearningEngine({root:path.join(root,'learning-data'),port:0,token,provider,readPrompt:id=>prompts.read(id),fetcher:(url,options)=>net.fetch(url,options),onRequest:desktopHTTP(prompts,path.join(root,'learning-data')),homePage:desktopHome});
+ const closeChoicePath=path.join(root,'close-preference.json');
+ const rememberedCloseChoice=await fs.readFile(closeChoicePath,'utf8').then(value=>{const choice=JSON.parse(value)?.choice;return choice===0||choice===1?choice:null;}).catch(()=>null);
  const ses=require('electron').session.defaultSession;ses.webRequest.onBeforeSendHeaders((details,callback)=>{if(details.url.startsWith(engine.origin+'/'))details.requestHeaders['X-Vibe-Token']=token;callback({requestHeaders:details.requestHeaders});});ses.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));ses.setPermissionCheckHandler(()=>false);ses.on('will-download',(_event,item)=>item.setSaveDialogOptions({title:'保存学习成果',defaultPath:path.join(app.getPath('downloads'),path.basename(item.getFilename()))}));
  ipcMain.handle('desktop:action',async(event,{method,payload})=>{try{if(!validSender(event))throw new Error('拒绝非应用窗口调用');switch(method){case'home':showMain('/');return {ok:true};case'copyAnswer':{const text=payload?.text;if(typeof text!=='string'||!text.trim()||text.length>100000)throw new Error('没有可复制的回答');clipboard.writeText(text);return {ok:true};}case'import':return {ok:true,data:await importFolder()};case'info':return {ok:true,data:{platform:process.platform,version:app.getVersion()}};default:throw new Error('未知桌面操作');}}catch(e){return {ok:false,error:e.message};}});
  app.setAboutPanelOptions({applicationName:'一问生枝',applicationVersion:app.getVersion(),credits:'一问生枝｜探索式学习工作台'});
@@ -27,16 +29,16 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
   for(const window of windows)window.setTitleBarOverlay(titleBar);
  });
  Menu.setApplicationMenu(Menu.buildFromTemplate([...(process.platform==='darwin'?[{label:'一问生枝',submenu:[{label:'关于一问生枝',role:'about'},{type:'separator'},{label:'模型设置',click:()=>showMain('/?settings=1')},{label:'退出一问生枝',role:'quit'}]}]:[]),{label:'文件',submenu:[{label:'工作台',accelerator:'CommandOrControl+1',click:()=>showMain('/')},{label:'导入学习项目…',click:()=>importFolder().catch(e=>dialog.showErrorBox('导入失败',e.message))},{type:'separator'},...(process.platform!=='darwin'?[{label:'退出一问生枝',role:'quit'}]:[])]},{label:'编辑',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'视图',submenu:[{role:'reload'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'},...(!app.isPackaged?[{type:'separator'},{label:'开发者工具',role:'toggleDevTools'}]:[])]},{label:'窗口',submenu:[{role:'minimize'},{role:'close'}]}]));
- const trayIcon=nativeImage.createFromPath(iconPath).resize({width:18,height:18});tray=new Tray(trayIcon);tray.setToolTip('一问生枝');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开工作台',click:()=>showMain('/')},{type:'separator'},{label:'退出',click:()=>app.quit()}]));tray.on('click',()=>showMain());
- const marker=path.join(root,'close-hint-seen');
- const alreadyShown=await fs.access(marker).then(()=>true,()=>false);
+ const trayIcon=nativeImage.createFromPath(iconPath).resize({width:18,height:18});tray=new Tray(trayIcon);tray.setToolTip('一问生枝');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开工作台',click:()=>showMain('/')},{label:'恢复关闭提示',click:()=>{closeWindow.resetRememberedChoice();fs.rm(closeChoicePath,{force:true}).catch(()=>{});}},{type:'separator'},{label:'退出',click:()=>app.quit()}]));tray.on('click',()=>showMain());
  closeWindow=createWindowClose({
-  alreadyShown,isQuitting:()=>quitting,quit:()=>app.quit(),
-  remember:()=>fs.writeFile(marker,'1',{mode:0o600}).catch(()=>{}),
+  rememberedChoice:rememberedCloseChoice,
+  rememberChoice:choice=>fs.writeFile(closeChoicePath,JSON.stringify({choice}),{mode:0o600}).catch(()=>{}),
+  isQuitting:()=>quitting,quit:()=>app.quit(),
   confirm:window=>dialog.showMessageBox(window,{
    type:'info',title:'关闭一问生枝',message:'要隐藏窗口还是退出应用？',
-   detail:'隐藏到托盘后，程序仍在后台运行。要完全退出，请选择「退出应用」，或在托盘菜单里点「退出」。',
-   buttons:['隐藏到托盘','退出应用','取消'],defaultId:0,cancelId:2,noLink:true,
+   detail:'最小化到托盘后，程序仍在后台运行。要完全关闭，请选择「退出程序」，或在托盘菜单里点「退出」。',
+   buttons:['最小化到托盘','退出程序','取消'],defaultId:0,cancelId:2,
+   checkboxLabel:'记住我的选择',checkboxChecked:false,noLink:true,
   }),
  });
  main=createWindow();

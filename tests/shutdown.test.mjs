@@ -17,32 +17,59 @@ test('a failed shutdown still exits with a failure status instead of leaving a d
   assert.deepEqual(codes,[1]);
 });
 
-test('first window close explains background mode and keeps cancellation reversible',async()=>{
+test('each window close offers tray, exit, or cancel and keeps cancellation reversible',async()=>{
  let next=2;
  const actions=[];
  const window={hide:()=>actions.push('hide'),isDestroyed:()=>false};
  const close=createWindowClose({
   isQuitting:()=>false,confirm:async()=>{actions.push('prompt');return {response:next};},
-  remember:async()=>actions.push('remember'),quit:()=>actions.push('quit'),
+  quit:()=>actions.push('quit'),
  });
  await close(window);
  assert.deepEqual(actions,['prompt']);
  next=0;
  await close(window);
  await close(window);
- assert.deepEqual(actions,['prompt','prompt','remember','hide','hide']);
+ assert.deepEqual(actions,['prompt','prompt','hide','prompt','hide']);
 });
 
-test('choosing exit on first window close invokes the normal app quit path',async()=>{
+test('choosing exit on a window close invokes the normal app quit path',async()=>{
  const actions=[];
  const window={hide:()=>actions.push('hide'),isDestroyed:()=>false};
  const close=createWindowClose({
   isQuitting:()=>false,confirm:async()=>({response:1}),
-  remember:async()=>actions.push('remember'),quit:()=>actions.push('quit'),
+  quit:()=>actions.push('quit'),
  });
  await close(window);
- assert.deepEqual(actions,['remember','quit']);
- const reopened=createWindowClose({alreadyShown:true,confirm:async()=>{throw Error('prompt repeated');}});
- await reopened(window);
- assert.deepEqual(actions,['remember','quit','hide']);
+ assert.deepEqual(actions,['quit']);
+});
+
+test('remembering a close choice applies it on later closes without showing the prompt',async()=>{
+ const actions=[];
+ const window={hide:()=>actions.push('hide'),isDestroyed:()=>false};
+ let remembered=null;
+ let prompts=0;
+ const close=createWindowClose({
+  isQuitting:()=>false,quit:()=>actions.push('quit'),
+  rememberChoice:async choice=>{remembered=choice;},
+  confirm:async()=>{prompts++;return {response:0,checkboxChecked:true};},
+ });
+ await close(window);
+ await close(window);
+ assert.equal(remembered,0);
+ assert.equal(prompts,1);
+ assert.deepEqual(actions,['hide','hide']);
+ close.resetRememberedChoice();
+ await close(window);
+ assert.equal(prompts,2);
+});
+
+test('a saved exit choice skips the prompt and quits',async()=>{
+ const actions=[];
+ const close=createWindowClose({
+  rememberedChoice:1,isQuitting:()=>false,quit:()=>actions.push('quit'),
+  confirm:async()=>{throw Error('a saved choice should skip the prompt');},
+ });
+ await close({hide:()=>actions.push('hide'),isDestroyed:()=>false});
+ assert.deepEqual(actions,['quit']);
 });
