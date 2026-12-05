@@ -59,7 +59,7 @@ export class WorkspaceFolders {
     if(this.closed)throw Error('应用正在退出');
     const {file,folder}=await this.resolve(id,relative);if(!allowed(file))throw Error('此格式不能解析为学习资料');
     const handle=await fs.open(file,constants.O_RDONLY|(process.platform==='win32'?0:constants.O_NOFOLLOW));let data;
-    try{const stat=await handle.stat();if(!stat.isFile())throw Error('请选择普通文件');if(stat.size>MAX_UPLOAD)throw Error('文件超过25MB');const chunks=[];let total=0;while(total<=MAX_UPLOAD){const chunk=Buffer.alloc(Math.min(65536,MAX_UPLOAD+1-total)),{bytesRead}=await handle.read(chunk,0,chunk.length,null);if(!bytesRead)break;chunks.push(chunk.subarray(0,bytesRead));total+=bytesRead;}if(total>MAX_UPLOAD)throw Error('文件超过25MB');data=Buffer.concat(chunks,total);}finally{await handle.close();}
+    try{const stat=await handle.stat();if(!stat.isFile())throw Error('请选择普通文件');if(stat.size>MAX_UPLOAD)throw Error('文件超过25MB');data=Buffer.alloc(stat.size);let read=0;while(read<data.length){const {bytesRead}=await handle.read(data,read,data.length-read,read);if(!bytesRead)break;read+=bytesRead;}const after=await handle.stat();if(read!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)throw Error('文件在导入时发生变化，请刷新后重试');}finally{await handle.close();}
     const sha256=createHash('sha256').update(data).digest('hex'),existing=this.files.summaries(id).find(f=>f.localSource?.folderId===folder.id&&f.localSource.relative===relative&&f.sha256===sha256&&['ready','parsing','queued'].includes(f.status));
     if(existing){result.push({path:relative,id:existing.id,reused:true});continue;}
     if(this.closed)throw Error('应用正在退出');

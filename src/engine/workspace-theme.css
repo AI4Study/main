@@ -337,7 +337,7 @@ body.history-page { margin:0; color:var(--ink); background:var(--paper); }
 @media(max-width:620px) { .chat-app main.page { padding:18px 15px 56px; } }
 
 html[data-win-titlebar] {
-  --win-titlebar-height:env(titlebar-area-height,0px);
+  --win-titlebar-height:env(titlebar-area-height,34px);
   --win-titlebar-top:env(titlebar-area-y,0px);
   --win-titlebar-bottom:calc(var(--win-titlebar-top) + var(--win-titlebar-height));
 }
@@ -349,7 +349,7 @@ html[data-win-titlebar] body { padding-top:var(--win-titlebar-bottom); }
 .win-titlebar-drag {
   box-sizing:border-box; width:env(titlebar-area-width,100%); height:var(--win-titlebar-height);
   margin-top:var(--win-titlebar-top); margin-left:env(titlebar-area-x,0px); padding-inline:16px;
-  overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  display:flex; align-items:center; gap:8px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
   font:500 12px/var(--win-titlebar-height) var(--f-body);
   -webkit-app-region:drag; user-select:none;
 }
@@ -626,3 +626,9 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
  .chat-app .chat-icon-button,.chat-app .chat-controls .chat-send,.chat-app .view .ask-row .send,.chat-app .side-answer .side-send { min-width:44px; }
  .chat-app .chat-menu a,.chat-app .chat-menu button { min-height:44px; box-sizing:border-box; }
 }
+
+.win-titlebar-menu { flex:none; display:grid; place-items:center; width:28px; height:28px; margin:0; padding:0; border:0; border-radius:6px; background:transparent; color:var(--ink-2); font:18px/1 var(--f-body); -webkit-app-region:no-drag; cursor:pointer; }
+.win-titlebar-menu:hover { background:var(--accent-soft); }
+#workspace-title { display:flex; justify-content:center; align-items:center; gap:10px; }
+#workspace-heading-emoji { flex:none; font-size:.85em; line-height:1; }
+#workspace-heading-text { min-width:0; overflow-wrap:anywhere; }

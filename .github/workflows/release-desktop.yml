@@ -39,7 +39,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Windows-installers
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/Windows-ui-check.json
+            release/Windows-ui-*.png
           if-no-files-found: error
       - name: Publish Windows installers
         shell: pwsh

@@ -7,8 +7,8 @@
   const temporary = window.ChatHistory.temporaryMode($('temporary-toggle'),$('temporary-note'));
   window.ChatHistory.mountSide(document.querySelector('.sidebar'));
   const modes = {
-    discussion: { name: '分枝', description:'从多个视角比较前提、依据与结论。', heading: '你想探讨什么？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
-    learning: { name: '延伸', description:'围绕一个问题，逐步建立理解。', heading: '你想学懂什么？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
+    discussion: { name: '分枝', description:'从多个视角比较前提、依据与结论。', emoji:'🌿', heading: '你想探讨什么？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
+    learning: { name: '延伸', description:'围绕一个问题，逐步建立理解。', emoji:'🌱', heading: '你想学懂什么？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
   };
   const drafts = {};
   let current = 'discussion';
@@ -37,12 +37,13 @@
       current = next;
       input.value = drafts[next] || '';
     }
-    const {name,description,heading,label,placeholder} = modes[current];
+    const {name,description,heading,emoji,label,placeholder} = modes[current];
     $('workspace-mode-label').textContent = '新对话';
     $('workspace-mode-description').textContent=description;
     window.ChatHistory.rememberMode(current);
     updateStyle();
-    $('workspace-title').textContent = heading;
+    $('workspace-heading-text').textContent = heading;
+    $('workspace-heading-emoji').textContent=emoji;
     $('discussion-style').hidden = current !== 'discussion';
     input.setAttribute('aria-label', label);
     input.placeholder = placeholder;
