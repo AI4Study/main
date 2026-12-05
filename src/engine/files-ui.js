@@ -2,7 +2,7 @@
  if(window.FileUI)return;
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const first=location.pathname.split('/').filter(Boolean)[0];
- let scope=first&&!['learn','library','discuss','quick','prompts','_course'].includes(first)?first:'library',items=[],busy=false,refreshing=null,detailId='',detailData=null,lastSignature='';
+ let scope=first&&!['learn','library','discuss','quick','prompts','_course'].includes(first)?first:'library',items=[],busy=false,refreshing=null,detailId='',detailData=null,shownUnits=0,lastSignature='';
  const privateScope=value=>/^temp(?:chat|files)-[0-9a-f]{32}$/.test(value);
  let explicitSelection=false;let selected={};try{if(!privateScope(scope))selected=JSON.parse(localStorage.getItem('file-selection:'+scope)||'{}');}catch{}
  let defaultScope=scope;
@@ -20,7 +20,7 @@
   : '<button type="button" class="file-open">＋ 图片 / 文件</button><span class="file-count">PDF · PPT · Word · 图片</span>';
  const anchor=compact||document.querySelector('.composer-footer')||document.querySelector('.discussion-setup .row')||document.querySelector('#quick-form')||document.querySelector('#ask-form');
  if(anchor)anchor.append(bar);else {bar.classList.add('file-floating');document.body.append(bar);}
- const overlay=document.createElement('div');overlay.className='file-overlay';overlay.hidden=true;overlay.innerHTML=`<section class="file-dialog" role="dialog" aria-modal="true" aria-label="资料库"><header><div><h2>图片与文件</h2><p>${scope==='library'?'工作台资料库 · 可用于新学习和讨论':'当前主题资料 · 与项目一起保存'}</p></div><button class="file-close" type="button">关闭</button></header><div class="file-drop" tabindex="0" role="button" aria-label="上传文件"><b>拖入文件或文件夹，或点击选择文件</b><span>单个文件最多 25MB，每次提问最多带 12 份。</span></div><p class="file-explain">文字在本机提取。勾选资料后随问题发送；「发送原图」与「模型识图 / OCR」使用当前 API 模型，需要模型支持视觉。解析出的文件内容仅作为学习材料。</p><p class="file-message" role="status"></p><div class="file-layout"><div class="file-list"></div><div class="file-preview"><p>点击文件名查看解析内容和来源。</p></div></div><details class="file-tools"><summary>内置解析工具与格式</summary><p>PDF.js：PDF 文字与指定页视觉预览；Office XML：PPTX、DOCX、XLSX、ODT、ODP、ODS；CFB：旧 PPT 基础文字；word-extractor：旧 DOC 正文；图片解码器：PNG/JPEG/WebP/GIF/BMP；文本：TXT/Markdown/CSV/JSON/HTML。无需安装 Office 或 Python。扫描件、图表和图片通过视觉模型读取。</p><p>不运行文件里的宏、脚本、公式或外部链接。旧 PPT 内容顺序和复杂图表可能不完整，建议另存 PDF/PPTX。其他格式可保存原文件，发送时仅提供文件名。</p></details></section>`;
+ const overlay=document.createElement('div');overlay.className='file-overlay';overlay.hidden=true;overlay.innerHTML=`<section class="file-dialog" role="dialog" aria-modal="true" aria-label="资料库"><header><div><h2>图片与文件</h2><p>${scope==='library'?'工作台资料库 · 可用于新学习和讨论':'当前主题资料 · 与项目一起保存'}</p></div><button class="file-close" type="button">关闭</button></header><div class="file-drop" tabindex="0" role="button" aria-label="上传文件"><b>拖入文件或文件夹，或点击选择文件</b><span>单个文件最多 25MB，每次提问最多带 12 份。</span></div><p class="file-explain">上传后可直接提问。软件在本机查找相关内容，支持视觉的模型可按需查看 PDF 页面。回答下方会标明使用的来源。</p><p class="file-message" role="status"></p><div class="file-layout"><div class="file-list"></div><div class="file-preview"><p>点击文件名查看解析内容和来源。</p></div></div><details class="file-tools"><summary>内置解析工具与格式</summary><p>PDF.js：PDF 文字与指定页视觉预览；Office XML：PPTX、DOCX、XLSX、ODT、ODP、ODS；CFB：旧 PPT 基础文字；word-extractor：旧 DOC 正文；图片解码器：PNG/JPEG/WebP/GIF/BMP；文本：TXT/Markdown/CSV/JSON/HTML。无需安装 Office 或 Python。扫描件、图表和图片通过视觉模型读取。</p><p>不运行文件里的宏、脚本、公式或外部链接。旧 PPT 内容顺序和复杂图表可能不完整，建议另存 PDF/PPTX。其他格式可保存原文件，发送时仅提供文件名。</p></details></section>`;
  document.body.append(overlay);
  const pick=document.createElement('input'),folder=document.createElement('input');
  pick.type=folder.type='file';
@@ -204,17 +204,28 @@
  window.addEventListener('drop',event=>{if(fileDrag(event.dataTransfer))event.preventDefault();});
  async function preview(id){
   if(detailId!==id)window.ThinkingStatus?.stop($('.file-message'));
-  detailId=id;const d=await call(route(id));detailData=d;const parsed=d.parsed;
+  detailId=id;const d=await call(route(id));if(detailId!==id)return;detailData=d;const parsed=d.parsed;
   const base=route(id,'asset');
-  $('.file-preview').innerHTML=`<h3>${esc(d.name)}</h3><p>${esc(fileLabel(d))}${parsed?' · '+esc(parsed.tool):''}${d.relativePath?' · '+esc(d.relativePath):''}</p><a href="${base}&name=original" download>下载原文件</a> ${d.opaque?'':'<button data-parse="'+id+'">重新解析</button>'}${d.error?'<p class="file-error">'+esc(d.error)+'</p>':''}`+
-  (parsed?`<div class="file-warnings">${parsed.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')}</div><label class="file-range">发送范围（来源编号，如 1,3-5；留空选全部）<input id="file-unit-range" value="${esc((selected[id]?.units||[]).join(','))}" placeholder="全部"></label><p>仅携带所选范围中与当前问题相关的片段；每次最多 2.4 万字 / 6 张原图。实际使用来源会记在回答下方。</p>`+
+  $('.file-preview').innerHTML=`<h3>${esc(d.name)}</h3><p>${esc(fileLabel(d))}${parsed?' · '+esc(parsed.tool):''}${parsed?.pageCount?' · '+parsed.pageCount+' 页':''}${d.relativePath?' · '+esc(d.relativePath):''}</p><a href="${base}&name=original" download>下载原文件</a> ${d.opaque?'':'<button data-parse="'+id+'">重新解析</button>'}${d.error?'<p class="file-error">'+esc(d.error)+'</p>':''}`+
+  (parsed?`<div class="file-warnings">${parsed.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')}</div><label class="file-range">搜索范围（来源编号，如 1,3-5；留空搜索整份）<input id="file-unit-range" value="${esc((selected[id]?.units||[]).join(','))}" placeholder="全部"></label><p>${parsed.pageCount?'可以直接问“第 350 页的图表示什么？”。':''}回答下方会标注本次实际读取的来源。</p>`+
    (d.ext==='pdf'?'<label class="file-range">PDF 视觉预览页（最多 8 页）<input id="file-pdf-pages" placeholder="例如 4-6"></label><button data-pages="'+id+'">生成这些页的预览</button>':'')+
    (parsed.images.length?'<button data-ocr="'+id+'">模型识图 / OCR</button><div class="file-images">'+parsed.images.map(im=>'<figure><img loading="lazy" src="'+base+'&name='+im.name+'" alt="'+esc(im.label)+'"><figcaption>'+esc(im.label)+'</figcaption></figure>').join('')+'</div>':'')+
-   `<div class="file-extracted">${parsed.units.map(u=>'<section><h4>来源 '+u.index+' · '+esc(u.label)+'</h4><pre>'+esc(u.text||'（无可提取文字，请查看原图或识图）')+'</pre></section>').join('')}</div>`:d.opaque?'<p>原文件可下载。模型只能看到文件名，无法读取这个格式的内容。</p>':'<p>解析完成后，这里会显示按来源组织的文字与图片。</p>');
+   '<div class="file-extracted"></div><button type="button" data-more-units>再显示 20 条来源</button>':d.opaque?'<p>原文件可下载。模型只能看到文件名，无法读取这个格式的内容。</p>':'<p>解析完成后，这里会显示按来源组织的文字与图片。</p>');
+  shownUnits=0;
+  if(parsed)appendUnits();
+ }
+ function appendUnits(){
+  const units=detailData?.parsed?.units||[];
+  const target=$('.file-extracted');
+  if(!target)return;
+  const next=units.slice(shownUnits,shownUnits+20);
+  target.insertAdjacentHTML('beforeend',next.map(unit=>'<section><h4>来源 '+unit.index+' · '+esc(unit.label)+'</h4><pre>'+esc(unit.text||(unit.readError?'这页文字提取失败，可按页看图。':'无文字层，可按页看图。'))+'</pre></section>').join(''));
+  shownUnits+=next.length;
+  $('[data-more-units]').hidden=shownUnits>=units.length;
  }
  function range(value){
   if(!value.trim())return [];const nums=new Set();
-  for(const part of value.split(/[,，]/)){const m=part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);if(!m)throw Error('范围格式示例：1,3-5');const a=Number(m[1]),b=Number(m[2]||m[1]);if(a<1||b<a||b>1000)throw Error('范围超出可选来源');for(let i=a;i<=b;i++)nums.add(i);}
+  for(const part of value.split(/[,，]/)){const m=part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);if(!m)throw Error('范围格式示例：1,3-5');const a=Number(m[1]),b=Number(m[2]||m[1]);if(a<1||b<a||!Number.isSafeInteger(b)||b-a>=1000)throw Error('范围超出可选来源');for(let i=a;i<=b;i++)nums.add(i);}
   return [...nums];
  }
  function scopeHint(){
@@ -301,6 +312,7 @@
  overlay.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
+   if(Object.hasOwn(b.dataset,'moreUnits'))appendUnits();
    if(b.dataset.preview)await preview(b.dataset.preview);
    if(b.dataset.remove){await call(route(b.dataset.remove),{},'DELETE');delete selected[b.dataset.remove];persist();if(detailId===b.dataset.remove){detailId='';$('.file-preview').innerHTML='<p>文件已移入可恢复的已删除文件夹。</p>';}await reloadAfterChange();}
    for(const [key,action] of [['parse','parse'],['pages','parse'],['ocr','ocr']])if(b.dataset[key]){

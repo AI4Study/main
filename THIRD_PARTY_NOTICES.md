@@ -13,7 +13,8 @@ CodexControl 仅作为桌面软件形态参考，没有复制其账户管理或�
 
 1.0 文件解析工具（随 npm 依赖分发，许可证保留在对应包目录）：
 
-- pdfjs-dist / PDF.js 6.5.438 — Mozilla，Apache-2.0。PDF 文字提取和页面渲染。
+- pdfjs-dist / PDF.js 6.5.438 — Mozilla，Apache-2.0。PDF 全页文字提取和按需页面渲染。
+- MiniSearch 7.2.0 — MIT。本地文档全文检索。
 - @napi-rs/canvas 1.2.1 — MIT。图片解码、缩图和 PDF 渲染画布，底层 Skia 相关许可证随包分发。
 - fflate 0.8.3 — MIT。Office 压缩文档的内存解压。
 - cfb 1.2.2 — SheetJS，Apache-2.0。旧版 PPT 复合文件容器读取。

@@ -11,7 +11,15 @@
    return '<li>'+esc(source.name)+' · 仅提供文件名'+link+'</li>';
   }).join('')+'</ul>';
  }
- function notes(record){if(record.lesson)return '<p class="source-notes">课程笔记 · 请对照课程原件核验。</p>';const list=units(record);return '<details class="source-notes"><summary>来源与核验 · '+(list.length?list.length+' 段可定位资料':'模型知识·未独立核验')+'</summary><p>回答由模型生成。标有资料编号的内容可核对下列原文；其余知识与推断尚未独立核验。材料本身也未由软件核实。</p>'+list.map(u=>'<section id="'+u.anchor+'"><b>'+esc(u.name)+' · '+esc(u.label)+'</b>'+(u.key?' <code>'+esc(u.key)+'</code>':'')+'<blockquote>'+esc(u.text||'旧记录未保存引用快照，请打开原文件核对。')+'</blockquote>'+(u.image&&((u.dataURL&&/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(u.dataURL))||!record.offline&&u.file&&u.scope)?'<img style="max-width:100%;max-height:480px;object-fit:contain" src="'+esc(record.offline?u.dataURL:'/api/files/'+encodeURIComponent(u.file)+'/asset?scope='+encodeURIComponent(u.scope)+'&name='+encodeURIComponent(u.previewName))+'" alt="'+esc(u.label)+'">':'')+(u.file&&u.scope&&!record.offline&&location.protocol!=='file:'?'<a href="/api/files/'+encodeURIComponent(u.file)+'/asset?scope='+encodeURIComponent(u.scope)+'&name=original">打开原文件</a>':'')+'</section>').join('')+preservedAttachments(record)+'</details>';}
+ function unreadPages(record){
+  const missing=(record.sources||[]).filter(source=>Array.isArray(source.missingPages)&&source.missingPages.length);
+  if(!missing.length)return '';
+  return '<ul>'+missing.map(source=>{
+   const pages=source.missingPages;
+   return '<li>'+esc(source.name)+' · 本轮未读到第 '+esc(pages.slice(0,12).join('、'))+' 页'+(pages.length>12?'（共 '+pages.length+' 页）':'')+'</li>';
+  }).join('')+'</ul>';
+ }
+ function notes(record){if(record.lesson)return '<p class="source-notes">课程笔记 · 请对照课程原件核验。</p>';const list=units(record),unread=unreadPages(record);return '<details class="source-notes"><summary>来源与核验 · '+(list.length?list.length+' 段可定位资料':unread?'部分页面未读取':'模型知识·未独立核验')+'</summary>'+unread+'<p>回答由模型生成。标有资料编号的内容可核对下列原文；其余知识与推断尚未独立核验。材料本身也未由软件核实。</p>'+list.map(u=>'<section id="'+u.anchor+'"><b>'+esc(u.name)+' · '+esc(u.label)+'</b>'+(u.key?' <code>'+esc(u.key)+'</code>':'')+'<blockquote>'+esc(u.text||'旧记录未保存引用快照，请打开原文件核对。')+'</blockquote>'+(u.image&&((u.dataURL&&/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(u.dataURL))||!record.offline&&u.file&&u.scope)?'<img style="max-width:100%;max-height:480px;object-fit:contain" src="'+esc(record.offline?u.dataURL:'/api/files/'+encodeURIComponent(u.file)+'/asset?scope='+encodeURIComponent(u.scope)+'&name='+encodeURIComponent(u.previewName))+'" alt="'+esc(u.label)+'">':'')+(u.file&&u.scope&&!record.offline&&location.protocol!=='file:'?'<a href="/api/files/'+encodeURIComponent(u.file)+'/asset?scope='+encodeURIComponent(u.scope)+'&name=original">打开原文件</a>':'')+'</section>').join('')+preservedAttachments(record)+'</details>';}
  function enhance(root,records){
   for(const record of records){const container=root.querySelector('[data-qa="'+CSS.escape(record.id)+'"]')||root.querySelector('[data-source-record="'+CSS.escape(record.id)+'"]');if(!container)continue;
    const refs=new Map(units(record).filter(u=>u.key).map(u=>[u.key,u.anchor]));

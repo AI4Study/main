@@ -3,10 +3,11 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {DOMParser} from '@xmldom/xmldom';
 import {unzipSync} from 'fflate';
+import {extractPdf} from './pdf-document.mjs';
 const require=createRequire(import.meta.url);
 export const EXTENSIONS=['pdf','pptx','ppt','docx','doc','xlsx','odt','odp','ods','txt','md','csv','tsv','json','jsonl','yaml','yml','xml','html','htm','log','tex','bib','ini','toml','py','js','mjs','ts','java','c','cpp','h','cs','r','sql','ps1','sh','svg','png','jpg','jpeg','webp','gif','bmp'];
 export const MAX_UPLOAD=25*1024*1024;
-const MAX_TEXT=500000,MAX_UNITS=300,MAX_IMAGES=8;
+const MAX_IMAGES=8;
 const elements=(node,local)=>Array.from(node.getElementsByTagName('*')).filter(n=>n.localName===local);
 function xml(data){const s=Buffer.from(data||'').toString('utf8');if(/<!DOCTYPE|<!ENTITY/i.test(s))throw Error('文件包含不支持的 XML 外部实体');return new DOMParser({onError:()=>{throw Error('Office 文件 XML 损坏');}}).parseFromString(s,'application/xml');}
 const paragraphs=doc=>elements(doc,'p').map(p=>elements(p,'t').map(n=>n.textContent).join('')).filter(Boolean).join('\n');
@@ -46,39 +47,18 @@ export async function parseFile(file,name,out,{renderPages=[]}={}){
  if(!EXTENSIONS.includes(ext))throw Error('暂不支持这个格式，请转换成 PDF、PPTX、DOCX 或常见图片');
  if(!buffer.length||buffer.length>MAX_UPLOAD)throw Error('文件为空或超过 25MB');
  fs.mkdirSync(out,{recursive:true});const units=[],images=[],warnings=[];let characters=0,truncated=false;
- const add=(label,text)=>{text=String(text||'').replace(/\u0000/g,'').trim();if(units.length>=MAX_UNITS||characters>=MAX_TEXT){truncated=true;return;}text=text.slice(0,MAX_TEXT-characters);characters+=text.length;units.push({index:units.length+1,label,text});};
+ const add=(label,value)=>{const text=String(value||'').replace(/\u0000/g,'').trim();characters+=text.length;units.push({index:units.length+1,label,text});};
  const addImage=async(bytes,label)=>{if(images.length>=MAX_IMAGES){truncated=true;return;}if(!raster(bytes))return;const data=await image(bytes),name='image-'+(images.length+1)+'.jpg';fs.writeFileSync(path.join(out,name),data);images.push({name,label,mime:'image/jpeg',bytes:data.length});};
  if(['png','jpg','jpeg','webp','gif','bmp'].includes(ext)){
   if(!raster(buffer))throw Error('文件内容与图片格式不符');await addImage(buffer,'图片 1');add('图片 1','');warnings.push('图片尚未转写；可发送原图给视觉模型，或点击「模型识图 / OCR」保存文字。');
  }else if(ext==='pdf'){
-  if(!buffer.subarray(0,1024).includes(Buffer.from('%PDF-')))throw Error('不是有效的 PDF 文件');
-  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const base=path.dirname(require.resolve('pdfjs-dist/package.json'))+path.sep;
-  const task=getDocument({data:new Uint8Array(buffer),isEvalSupported:false,useSystemFonts:true,standardFontDataUrl:base+'standard_fonts/',cMapUrl:base+'cmaps/',cMapPacked:true,wasmUrl:base+'wasm/'});
-  let doc;
-  try{
-   doc=await task.promise;
-   if(doc.numPages>MAX_UNITS)warnings.push('超过 300 页，仅解析前 300 页。');
-   const requested=renderPages.length?renderPages:Array.from({length:Math.min(3,doc.numPages)},(_,i)=>i+1);
-   for(let i=1;i<=Math.min(MAX_UNITS,doc.numPages);i++){
-    const page=await doc.getPage(i),content=await page.getTextContent();
-    add('第 '+i+' 页',content.items.map(it=>it.str+(it.hasEOL?'\n':' ')).join(''));
-    if(requested.includes(i)&&images.length<MAX_IMAGES){
-     const {createCanvas}=await import('@napi-rs/canvas');const v=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(1.5,1500/Math.max(v.width,v.height))});
-     const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
-     const name='page-'+i+'.jpg',data=canvas.toBuffer('image/jpeg',82);fs.writeFileSync(path.join(out,name),data);images.push({name,label:'第 '+i+' 页',mime:'image/jpeg',bytes:data.length});
-    }
-    page.cleanup();
-   }
-   if(units.some(u=>u.text.length<20))warnings.push('部分页面文字较少，可能是扫描件或图表；请用模型识图核对。');
-   warnings.push('已生成 '+images.length+' 页视觉预览；默认前 3 页，可指定其他页重新生成预览。文字提取不保证还原复杂公式与排版。');
-  }catch(e){if(e.name==='PasswordException')throw Error('PDF 已加密，请先另存为不带密码的副本');throw e;}finally{await task.destroy();}
+  return extractPdf(buffer,out,renderPages);
  }else if(['pptx','docx','xlsx','odt','odp','ods'].includes(ext)){
   const z=officeZip(buffer);
   if(ext==='pptx'){
    if(!z['ppt/presentation.xml'])throw Error('文件不是有效的 PPTX，或已加密');
    const links=rels(z,'ppt/_rels/presentation.xml.rels'),ids=elements(xml(z['ppt/presentation.xml']),'sldId');
-   for(const [i,id] of ids.slice(0,MAX_UNITS).entries()){
+   for(const [i,id] of ids.entries()){
     const t=links.get(id.getAttribute('r:id'));if(!t)continue;const slide=target('ppt',t);if(!z[slide])continue;
     let text=paragraphs(xml(z[slide]));const sr=rels(z,path.posix.join(path.posix.dirname(slide),'_rels',path.posix.basename(slide)+'.rels'));
     for(const t of sr.values()){
@@ -130,6 +110,6 @@ export async function parseFile(file,name,out,{renderPages=[]}={}){
   const lines=text.split(/\r?\n/);for(let i=0;i<lines.length;i+=80)add('行 '+(i+1)+'–'+Math.min(i+80,lines.length),lines.slice(i,i+80).join('\n'));
  }
  if(!units.some(u=>u.text)&&!images.length)throw Error('没有提取到可用文字或图片，请转换为 PDF 或常见图片格式');
- if(truncated)warnings.push('已达到解析上限（50 万字、300 个段落/页或 8 张图片），超出部分未提取。');
- return {format:ext,tool:ext==='pdf'?'PDF.js':ext==='ppt'?'CFB / MS-PPT':ext==='doc'?'word-extractor':images.length&&units.every(u=>!u.text)?'内置图片解码器':'内置 Office / 文本解析器',units,images,warnings,characters};
+ if(truncated)warnings.push('只保留前 8 张内嵌图片，已解析的文字仍可全文检索。');
+ return {format:ext,tool:ext==='ppt'?'CFB / MS-PPT':ext==='doc'?'word-extractor':images.length&&units.every(u=>!u.text)?'内置图片解码器':'内置 Office / 文本解析器',units,images,warnings,characters};
 }
