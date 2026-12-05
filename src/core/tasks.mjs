@@ -51,7 +51,7 @@ export class TaskStore {
     const ctx={
       emit:(event,patch={})=>this.update(t,patch,event),
       check:()=>{if(t.status!=='running')throw Object.assign(new Error('已停止生成'),{error:t.status});},
-      track:run=>{live.cancel.add(run.kill);run.done.finally(()=>live.cancel.delete(run.kill));return run;},
+      track:run=>{live.cancel.add(run.kill);run.done.then(()=>live.cancel.delete(run.kill),()=>live.cancel.delete(run.kill));return run;},
     };
     live.done=(async()=>{
       try {
