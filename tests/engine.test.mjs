@@ -25,7 +25,18 @@ await t.test('workbench modes switch around one main composer with attachments',
   const pub=await (await get('/api/provider')).text();
   assert.ok(!pub.includes('synthetic-test-key'));
 });
-await t.test('four independent model requests and traceable map',async()=>{const res=await post('/api/discuss',{question:'测试问题',mode:'cross',material:'共同材料'});const rows=(await res.text()).trim().split('\n').map(JSON.parse);const result=rows.find(r=>r.done);assert.ok(result,JSON.stringify(rows));assert.equal(result.map.consensus[0].ids.length,3);assert.equal(requests.length,4);assert.ok(!requests[1].includes('独立陈述-1'));assert.ok(!requests[2].includes('独立陈述-1'));assert.ok(requests[3].includes('独立陈述-1'));assert.equal(result.map.premise.length,0);});
+await t.test('four independent discussion requests and traceable map coexist with background map organization',async()=>{
+  const res=await post('/api/discuss',{question:'测试问题',mode:'cross',material:'共同材料'});
+  const rows=(await res.text()).trim().split('\n').map(JSON.parse),result=rows.find(r=>r.done);
+  assert.ok(result,JSON.stringify(rows));assert.equal(result.map.consensus[0].ids.length,3);
+  const roles=requests.filter(p=>p.includes('你只扮演「'));
+  const maps=requests.filter(p=>p.includes('下面是同一题的几份'));
+  assert.equal(roles.length,3);assert.equal(maps.length,1);
+  for(const p of roles)assert.ok(!p.includes('独立陈述-'));
+  assert.match(maps[0],/独立陈述-/);
+  assert.ok(requests.every(p=>roles.includes(p)||maps.includes(p)||p.startsWith('【学习地图后台整理】')));
+  assert.equal(result.map.premise.length,0);
+});
 await t.test('sending from the workbench starts one saved discussion that can be opened immediately',async()=>{
   const started=await post('/api/discuss',{question:'从主区输入框发出的问题',mode:'levels',background:true});
   assert.equal(started.status,202);

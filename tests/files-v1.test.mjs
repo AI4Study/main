@@ -37,15 +37,97 @@ test('file context obeys explicit units and image opt-in and both API protocols 
 });
 test('upload APIs run in background, ground learning/discussion/OCR in selected files and export original bytes',async t=>{
  const root=await temp(t);await fs.mkdir(path.join(root,'sample'),{recursive:true});await fs.writeFile(path.join(root,'sample/topic.json'),JSON.stringify({schema:2,slug:'sample',title:'文件验收'}));
- const calls=[];const engine=await startLearningEngine({root,port:0,provider:{config:()=>cfg},fetcher:async(_u,o)=>{const b=JSON.parse(o.body);calls.push(b);const p=typeof b.messages[1].content==='string'?b.messages[1].content:b.messages[1].content[0].text;let reply=p.includes('文件识图助手')?'图片中写着 RAM 和 ROM':p.includes('你只扮演')?JSON.stringify({claim:'基于文件的独立主张',premises:[],evidence:[],scope:'资料',uncertainty:'待核对'}):p.includes('你是整理者')?JSON.stringify({agreement:true,consensus:[{point:'一致',ids:['humanities','science','practice']}]}):'{"t":"text","md":"来自文件的学习回答"}';return new Response(JSON.stringify({choices:[{message:{content:reply}}]}));}});
+ const calls=[];let model=cfg.model;const engine=await startLearningEngine({root,port:0,provider:{config:()=>({...cfg,model})},fetcher:async(_u,o)=>{const b=JSON.parse(o.body);calls.push(b);const p=typeof b.messages[1].content==='string'?b.messages[1].content:b.messages[1].content[0].text;let reply=p.includes('文件识图助手')?'图片中写着 RAM 和 ROM':p.includes('你只扮演')?JSON.stringify({claim:'基于文件的独立主张',premises:[],evidence:[],scope:'资料',uncertainty:'待核对'}):p.includes('你是整理者')?JSON.stringify({agreement:true,consensus:[{point:'一致',ids:['humanities','science','practice']}]}):'{"t":"text","md":"来自文件的学习回答"}';return new Response(JSON.stringify({choices:[{message:{content:reply}}]}));}});
  t.after(()=>engine.close());const post=(u,b,method='POST')=>fetch(engine.origin+u,{method,headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(b)});const get=u=>fetch(engine.origin+u).then(r=>r.json());
  async function wait(id){for(let i=0;i<300;i++){const j=await get('/api/tasks/'+id);if(j.status==='completed')return j;if(j.status==='failed')throw Error(j.error.message);await new Promise(r=>setTimeout(r,10));}throw Error('task did not complete');}
  const up=await (await post('/api/files?scope=sample',{name:'教材.pdf',base64:pdf().toString('base64')})).json();await wait(up.taskId);const f=await get('/api/files/'+up.id+'?scope=sample');assert.equal(f.status,'ready');assert.match(f.parsed.units[0].text,/ROM retains data/);
+ await t.test('a file sent from the workbench belongs to the first turn and is not selected in the new composer',async()=>{
+  const response=await post('/api/new',{q:'从教材开始',guided:true,background:true,files:[{scope:'sample',id:up.id,units:[1]}]});
+  assert.equal(response.status,202);
+  const {slug,taskId}=await response.json();
+  const task=await wait(taskId);
+  const question=await get('/'+slug+'/api/doc?path=qa/'+task.meta.qa.id);
+  assert.equal(question.data.sources[0].name,'教材.pdf');
+  assert.equal(question.data.sources[0].scope,slug);
+  const project=await get('/api/files?scope='+slug);
+  assert.equal(project.files[0].autoSelect,false);
+ });
  const rows=(await (await post('/sample/api/ask',{turns:[{content:'断电会怎样？'}],qa:{id:'file-qa',q:'断电会怎样？'},files:[{scope:'sample',id:up.id,vision:true,units:[1]}]})).text()).trim().split('\n').map(JSON.parse);assert.ok(rows.some(r=>r.done));assert.equal(rows.find(r=>r.done).sources[0].units[0].label,'第 1 页');assert.ok(calls.at(-1).messages[1].content.some(p=>p.type==='image_url'));
+ model='deepseek-flash';
+ const visual=await post('/sample/api/ask',{question:'请说明第 1 页的图表',qa:{id:'auto-vision-qa'},files:[{scope:'sample',id:up.id}]});
+ const visualResult=(await visual.text()).trim().split('\n').map(JSON.parse).at(-1);
+ assert.equal(visualResult.done,true);
+ assert.deepEqual(visualResult.sources[0].images,['第 1 页']);
+ const modelInput=calls.findLast(call=>Array.isArray(call.messages.at(-1).content)).messages.at(-1).content;
+ assert.ok(modelInput.some(part=>part.type==='image_url'));
+ model=cfg.model;
  const discussion=(await (await post('/api/discuss',{question:'讨论教材',mode:'cross',files:[{scope:'sample',id:up.id,units:[1]}]})).text()).trim().split('\n').map(JSON.parse);assert.ok(discussion.some(r=>r.done),JSON.stringify(discussion));const roleCalls=calls.filter(c=>typeof c.messages[1].content==='string'&&c.messages[1].content.includes('你只扮演'));assert.equal(roleCalls.length,3);assert.ok(roleCalls.every(c=>c.messages[1].content.includes('ROM retains data')));
  const follow=await (await post('/api/followup',{id:discussion.find(r=>r.done).id,role:'science',question:'再引用教材解释一下'})).json();assert.ok(follow.text);assert.match(calls.at(-1).messages[1].content,/ROM retains data/);
  const ocr=await (await post('/api/files/'+up.id+'/ocr?scope=sample',{units:[1]})).json();await wait(ocr.taskId);assert.match((await get('/api/files/'+up.id+'?scope=sample')).parsed.ocr.text,/RAM 和 ROM/);
  const raw=await fetch(engine.origin+'/api/files/'+up.id+'/asset?scope=sample&name=original');assert.deepEqual(Buffer.from(await raw.arrayBuffer()),pdf());assert.match(raw.headers.get('content-disposition'),/attachment/);
  const zip=Buffer.from(await (await fetch(engine.origin+'/api/project/zip?slug=sample')).arrayBuffer());assert.ok(zip.includes(Buffer.from('source/'+up.id+'/original.pdf')));
  assert.equal((await post('/api/files/'+up.id+'?scope=sample',{},'DELETE')).status,200);assert.equal((await get('/api/files?scope=sample')).files.length,0);assert.ok((await fs.readdir(path.join(root,'_deleted','文件'))).length);
+});
+
+
+function longPdf(pages){
+ const font=3;
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids ['+pages.map((_,i)=>(4+i*2)+' 0 R').join(' ')+'] /Count '+pages.length+' >>',
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+ for(const [index,text] of pages.entries()){
+  const contents=5+index*2;
+  objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 '+font+' 0 R >> >> /Contents '+contents+' 0 R >>');
+  const stream=text?'BT /F1 15 Tf 15 120 Td ('+text+') Tj ET':'';
+  objects.push('<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream');
+ }
+ let raw='%PDF-1.4\n';
+ const offsets=objects.map((object,index)=>{const offset=Buffer.byteLength(raw);raw+=(index+1)+' 0 obj\n'+object+'\nendobj\n';return offset;});
+ const xref=Buffer.byteLength(raw);
+ raw+='xref\n0 '+(objects.length+1)+'\n0000000000 65535 f \n'+offsets.map(offset=>String(offset).padStart(10,'0')+' 00000 n \n').join('')+
+  'trailer\n<< /Size '+(objects.length+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';
+ return Buffer.from(raw);
+}
+
+test('long PDFs recover old truncated indexes and fetch the exact question page or a related late page',async t=>{
+ const root=await temp(t),store=new FileStore(root);
+ const pages=Array.from({length:356},(_,index)=>index===316?'':index===350?'Rare zeolite crystallization evidence is here.':'Common chapter introduction and generic background.');
+ const original=longPdf(pages);
+ const file=store.upload('library','长文档.pdf',original.toString('base64'));
+ const parsed=await store.parse('library',file.id,{}).done;
+ assert.equal(parsed.pageCount,356);
+ assert.equal(parsed.units.length,356);
+ assert.equal(parsed.units[316].needsVision,true);
+ assert.match(parsed.units[350].text,/zeolite/);
+ const related=await store.prepareContext([{id:file.id}],'zeolite crystallization');
+ assert.equal(related.used[0].units[0].index,351);
+ const number=await store.prepareContext([{id:file.id}],'请解释第 351 页');
+ assert.deepEqual(number.used[0].units.map(unit=>unit.index),[351]);
+ assert.doesNotMatch(number.text,/generic background/);
+
+ const legacy={...parsed,units:parsed.units.slice(0,300)};
+ delete legacy.fullPageIndex;
+ delete legacy.pageCount;
+ store.write('library',file.id,{...store.get('library',file.id),parsed:legacy});
+ const legacyRequest=await store.prepareContext([{id:file.id}],'阅读 PDF 第 351 页');
+ assert.match(legacyRequest.text,/zeolite/);
+ assert.equal(store.get('library',file.id).parsed.pageCount,356);
+ assert.deepEqual(await fs.readFile(store.asset('library',file.id,'original').file),original);
+
+ const noVision=await store.prepareContext([{id:file.id}],'第 317 页有什么图？');
+ assert.equal(noVision.images.length,0);
+ assert.deepEqual(noVision.used[0].missingPages,[317]);
+ const scanned=await store.prepareContext([{id:file.id}],'讲讲第 317 页的图',{autoVision:true});
+ assert.equal(scanned.images.length,1);
+ assert.match(scanned.images[0].label,/第 317 页/);
+ assert.match(scanned.used[0].previews[0].name,/^page-317\.jpg$/);
+ assert.equal((await fs.readFile(store.asset('library',file.id,'page-317.jpg').file))[0],255);
+ assert.throws(()=>store.asset('library',file.id,'../original.pdf'),/预览图片不存在/);
+ const selected=await store.prepareContext([{id:file.id,units:[352]}],'第 351 页是什么');
+ assert.deepEqual(selected.used[0].units,[]);
+ assert.deepEqual(selected.used[0].missingPages,[351]);
+
+ const preview=await store.parse('library',file.id,{renderPages:[355]}).done;
+ assert.equal(preview.pageCount,356);
+ assert.deepEqual(preview.images.map(image=>image.page),[355]);
 });

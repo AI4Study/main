@@ -7,7 +7,7 @@ import {writeJsonAtomic as write} from './json-storage.mjs';
 const ID=/^[A-Za-z0-9_-]{1,80}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 const arr=x=>Array.isArray(x)?x:[];
 const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
-const hash=s=>createHash('sha256').update(s).digest('hex').slice(0,24);
+const hash=(s,length=24)=>createHash('sha256').update(s).digest('hex').slice(0,length);
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 function integrationSources(d,store,slug,warnings=[]) {
  return arr(d.sources).map(source=>{
@@ -43,7 +43,7 @@ function branchText(d,role){
 }
 // One synchronous read/merge/write transaction per integration. Deterministic IDs
 // make repeated clicks and retries safe without requiring another model request.
-export function integrateDiscussion(root,input,{learner='从零学习，用准确术语和大白话解释。'}={}){
+export function integrateDiscussion(root,input,{learner='从零学习，用准确术语和大白话解释。',temporary=false,store=new FileStore(root)}={}){
  const id=String(input.id||'');if(!ID.test(id))throw fail('讨论编号无效');
  const file=path.join(root,'discussions',id+'.json'),d=read(file);if(!d)throw fail('找不到这场讨论',404);
  if(['running','queued'].includes(d.status))throw fail('请等当前讨论完成或停止后再归入项目',409);
@@ -53,7 +53,7 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
  if(role&&!arr(d.statements).some(s=>s.id===role&&!s.absent))throw fail('找不到所选视角');
  const text=kind==='summary'?d.summary:branchText(d,role);
  const title=(String(input.title||d.question||'从讨论继续学习').trim()||'从讨论继续学习').slice(0,80);
- const slug=input.newProject===true?'discussion-'+hash(id+'|'+title):String(input.slug||d.origin?.slug||'');
+ const slug=input.newProject===true?(temporary?'tempchat-'+hash(id+'|'+title,32):'discussion-'+hash(id+'|'+title)):String(input.slug||d.origin?.slug||'');
  if(!SLUG.test(slug))throw fail('请选择已有项目，或选择新建学习项目');
  const dir=path.join(root,slug),topicFile=path.join(dir,'topic.json');let topic=read(topicFile);
  if(!topic&&input.newProject!==true)throw fail('目标学习项目已不存在',404);
@@ -66,7 +66,7 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
  if(previous?.qa&&fs.existsSync(path.join(dir,'data','qa',previous.qa+'.json'))){
   const existingFile=path.join(dir,'data','qa',previous.qa+'.json'),qa=read(existingFile);
   if(kind==='summary'&&qa&&qa.blocks?.[0]?.md!==text){
-   qa.summaryHistory=arr(qa.summaryHistory).concat([{at:qa.updatedAt||qa.at,blocks:qa.blocks,sources:qa.sources}]);qa.blocks=[{t:'text',md:text}];qa.sources=integrationSources(d,new FileStore(root),slug);qa.updatedAt=new Date().toISOString();qa.knowledge='model-unverified';write(existingFile,qa);
+   qa.summaryHistory=arr(qa.summaryHistory).concat([{at:qa.updatedAt||qa.at,blocks:qa.blocks,sources:qa.sources}]);qa.blocks=[{t:'text',md:text}];qa.sources=integrationSources(d,store,slug);qa.updatedAt=new Date().toISOString();qa.knowledge='model-unverified';write(existingFile,qa);
    return {...previous,updated:true,project:topic?.title||previous.project||slug};
   }
   return {...previous,project:topic?.title||previous.project||slug,reused:true};
@@ -74,12 +74,12 @@ export function integrateDiscussion(root,input,{learner='从零学习，用准�
  const at=new Date().toISOString(),qaId='d-'+hash(id+'|'+key);
  let created=false;
  try{
-  if(!topic){topic={schema:2,slug,title,scope:'围绕「'+d.question+'」继续学习',learner,order:'concrete',createdAt:at,brief:'',sources:[],starters:[],discussionSource:id};write(topicFile,topic);created=true;}
+  if(!topic){topic={schema:2,slug,...(temporary?{temporary:true}:{}),title,scope:'围绕「'+d.question+'」继续学习',learner,order:'concrete',createdAt:at,brief:'',sources:[],starters:[],discussionSource:id};write(topicFile,topic);created=true;}
   if(kind==='branch')thread=qaId;
   const sameSource=slug===d.origin?.slug;
   const origin={discussionId:id,quote:role?arr(d.statements).find(s=>s.id===role)?.claim||d.question:d.question,role,sourceQa:sameSource?d.origin.qa||'':'',sourceThread:sameSource?d.origin.thread||'':'',project:slug};
   const qa={id:qaId,at,q:(kind==='summary'?'多视角探讨：':'从讨论继续学习：')+String(d.question).slice(0,100),...(thread?{thread}:{}),kind:kind==='summary'?'summary':'discussion',origin,retention:'kept',blocks:[{t:'text',md:text}]};
-  const warnings=[];qa.sources=integrationSources(d,new FileStore(root),slug,warnings);qa.knowledge='model-unverified';
+  const warnings=[];qa.sources=integrationSources(d,store,slug,warnings);qa.knowledge='model-unverified';
   write(path.join(dir,'data','qa',qaId+'.json'),qa);
   const link={key,kind,role,slug,qa:qaId,thread,project:topic.title,at,warnings};
   d.integrations=arr(d.integrations).filter(x=>x.key!==key).concat(link);

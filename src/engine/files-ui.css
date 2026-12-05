@@ -12,6 +12,10 @@
 .file-chip-name { min-width:0; max-width:26ch; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .file-chip-status { flex-shrink:0; color:var(--ink-2,#536079); }
 .file-chip .file-chip-remove { display:grid; place-items:center; flex-shrink:0; width:27px; padding-inline:0; font-size:17px; }
+.message-files { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin:0 0 6px; padding:0; list-style:none; }
+.message-files li { min-width:0; max-width:100%; }
+.message-files a { display:block; max-width:min(38ch,100%); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 9px; border:1px solid var(--rule); border-radius:7px; color:var(--ink-2); background:var(--sheet); font:13px/1.4 system-ui; text-decoration:none; }
+.message-files a:hover,.message-files a:focus-visible { color:var(--ink); text-decoration:underline; }
 
 .file-menu { position:relative; }
 .file-menu > summary {

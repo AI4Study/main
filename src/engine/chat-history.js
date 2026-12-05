@@ -4,6 +4,8 @@
     history: '<path d="M9 7h10M9 12h10M9 17h10M5 7h.01M5 12h.01M5 17h.01"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3m0 13v3m9.5-9.5h-3m-13 0h-3m16.2-6.7-2.1 2.1m-9.2 9.2-2.1 2.1m0-13.4 2.1 2.1m9.2 9.2 2.1 2.1"/>',
     panel: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M9 5v14"/>',
+    more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+    pin: '<path d="m15 3 6 6-3 1-3 4v3H7v-3l4-7 1-3M12 17v4"/>',
   };
   const glyph = name => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>';
   function withIcon(element, name) {
@@ -16,7 +18,7 @@
     element.innerHTML = glyph(name);
     element.append(label);
   }
-  const modes = {learning:'循序渐进学习', cross:'文理交叉', levels:'高低层次', branches:'学科分支'};
+  const modes = {learning:'循序渐进学习', cross:'文理交叉', levels:'高低层次（理科优化）', branches:'学科分支（文科优化）'};
   const formatDate = new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'});
   const fullDate = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const $ = id => document.getElementById(id);
@@ -36,20 +38,166 @@
     return response.json();
   }
 
+  const focusSearch = () => { const input=$('history-search');input?.focus();input?.select(); };
+  document.addEventListener('keydown',event=>{
+    if(!(event.ctrlKey||event.metaKey)||event.altKey||event.shiftKey||event.key.toLowerCase()!=='k')return;
+    if(document.querySelector('dialog[open],.settings-overlay:not([hidden]),.modal:not([hidden])'))return;
+    event.preventDefault();
+    if(page)focusSearch();
+    else location.assign('/learn/#history-search');
+  });
+
+  let recordMenu, recordDialog, menuButton, noticeTimer;
+  function button(label,className) {
+    const element=node('button',className,label);
+    element.type='button';
+    return element;
+  }
+  function announce(message) {
+    let notice=$('chat-action-notice');
+    if(!notice){
+      notice=node('div','chat-action-notice');
+      notice.id='chat-action-notice';
+      notice.setAttribute('role','status');
+      document.body.append(notice);
+    }
+    notice.textContent=message;
+    notice.hidden=false;
+    clearTimeout(noticeTimer);
+    noticeTimer=setTimeout(()=>{notice.hidden=true;},4200);
+  }
+  async function changeRecord(item,action,title) {
+    const params=new URLSearchParams({kind:item.kind,id:item.id});
+    const method={delete:'DELETE',restore:'POST',rename:'PATCH',pin:'PATCH'}[action];
+    const body=action==='rename'?{title}:action==='pin'?{pinned:!item.pinnedAt}:{};
+    if(action==='restore')params.set('action','restore');
+    const response=await fetch('/api/chat-history?'+params,{
+      method,headers:{'Content-Type':'application/json'},...(method==='DELETE'?{}:{body:JSON.stringify(body)}),
+    });
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.message || '操作失败，请重试。');
+    if(action==='delete'&&location.pathname===item.url){
+      location.replace(item.kind==='learning'?'/?mode=learning':'/');
+      return;
+    }
+    if(action==='rename'){
+      document.dispatchEvent(new CustomEvent('chat-renamed',{detail:{url:item.url,title}}));
+    }
+    document.dispatchEvent(new Event('chat-history-changed'));
+    announce({delete:'对话已移至「已删除」',restore:'对话已恢复',rename:'名称已更新',pin:item.pinnedAt?'已取消置顶':'已置顶'}[action]);
+  }
+  function askRecordAction(item,action,trigger) {
+    if(!recordDialog){
+      recordDialog=node('dialog','chat-settings chat-record-dialog');
+      recordDialog.setAttribute('aria-labelledby','chat-record-dialog-title');
+      document.body.append(recordDialog);
+    }
+    const deleting=action==='delete';
+    const heading=node('h2',null,deleting?'删除对话？':'重命名对话');
+    heading.id='chat-record-dialog-title';
+    const form=node('form');
+    const label=node('label',null,'对话标题');
+    const input=node('input');
+    input.required=true;
+    input.maxLength=80;
+    input.value=item.title;
+    label.append(input);
+    const description=node('p','chat-record-description','「'+item.title+'」将从历史列表移出，可在「全部记录 → 已删除」恢复。'+(active.has(item.url)?'正在生成的回答会停止。':''));
+    const error=node('p','chat-record-error');
+    error.setAttribute('role','alert');
+    const footer=node('div','chat-record-dialog-actions');
+    const cancel=button('取消','chat-action-button');
+    const confirm=button(deleting?'删除':'保存','chat-action-button '+(deleting?'is-danger':'is-primary'));
+    confirm.type='submit';
+    footer.append(cancel,confirm);
+    form.append(deleting?description:label,error,footer);
+    recordDialog.replaceChildren(heading,form);
+    cancel.addEventListener('click',()=>recordDialog.close());
+    recordDialog.onclose=()=>{if(trigger.isConnected)trigger.focus();};
+    recordDialog.oncancel=event=>{if(confirm.disabled)event.preventDefault();};
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(confirm.disabled)return;
+      if(!deleting&&!input.value.trim()){error.textContent='请输入对话标题。';input.focus();return;}
+      confirm.disabled=cancel.disabled=true;
+      input.disabled=true;
+      error.textContent='';
+      try{
+        await changeRecord(item,action,input.value.trim());
+        recordDialog.close();
+      }catch(problem){
+        error.textContent=problem.message;
+        confirm.disabled=cancel.disabled=input.disabled=false;
+      }
+    });
+    recordDialog.showModal();
+    if(deleting)cancel.focus();else{input.focus();input.select();}
+  }
+  function showRecordMenu(item,trigger) {
+    if(!recordMenu){
+      recordMenu=node('div','chat-record-menu');
+      recordMenu.id='chat-record-menu';
+      recordMenu.setAttribute('popover','auto');
+      recordMenu.addEventListener('beforetoggle',event=>{
+        if(event.newState==='closed')menuButton?.setAttribute('aria-expanded','false');
+      });
+      document.body.append(recordMenu);
+      const dismiss=()=>{if(recordMenu.matches(':popover-open'))recordMenu.hidePopover();};
+      document.addEventListener('scroll',dismiss,{capture:true,passive:true});
+      window.addEventListener('resize',dismiss);
+    }
+    if(recordMenu.matches(':popover-open')){
+      recordMenu.hidePopover();
+      if(menuButton===trigger)return;
+    }
+    menuButton=trigger;
+    const actions=[['重命名','rename'],[item.pinnedAt?'取消置顶':'置顶','pin']];
+    if(item.canDelete)actions.push(['删除','delete']);
+    recordMenu.replaceChildren(...actions.map(([label,action])=>{
+      const control=button(label,action==='delete'?'is-danger':null);
+      control.addEventListener('click',()=>{
+        recordMenu.hidePopover();
+        if(action==='pin'){
+          trigger.focus();
+          changeRecord(item,action).catch(problem=>announce(problem.message));
+        }else askRecordAction(item,action,trigger);
+      });
+      return control;
+    }));
+    trigger.setAttribute('aria-expanded','true');
+    recordMenu.showPopover();
+    const anchor=trigger.getBoundingClientRect();
+    const {width,height}=recordMenu.getBoundingClientRect();
+    const left=Math.max(8,Math.min(innerWidth-width-8,anchor.right-width));
+    const top=anchor.bottom+5+height<innerHeight ? anchor.bottom+5 : Math.max(8,anchor.top-height-5);
+    recordMenu.style.left=left+'px';
+    recordMenu.style.top=top+'px';
+    recordMenu.firstElementChild.focus({preventScroll:true});
+  }
+
   function markActive(row) {
     row.querySelector('.chat-spin').hidden = !active.has(row.getAttribute('href'));
   }
 
-  function rowOf(item, full = false) {
-    const row = node('a', 'chat-record');
-    row.href = item.url;
+  function rowOf(item, full=false, deleted=false) {
+    const wrap=node('div','chat-record-row');
+    const row = node(deleted?'div':'a', 'chat-record');
+    if(!deleted)row.href = item.url;
     row.title = item.title;
     if (row.pathname === location.pathname) row.setAttribute('aria-current','page');
-    const title = node('span','chat-record-title',item.title);
+    const title = node('span','chat-record-title');
+    title.append(node('span','chat-record-title-text',item.title));
     const spin = node('span','chat-spin');
     spin.setAttribute('role','img');
     spin.setAttribute('aria-label','正在生成');
     spin.title = '正在生成';
+    if(item.pinnedAt){
+      const pin=node('span','chat-record-pin');
+      pin.innerHTML=glyph('pin');
+      pin.title='已置顶';
+      pin.setAttribute('aria-label','已置顶');
+      title.prepend(pin);
+    }
     row.append(title,spin);
     if (full) {
       const mode = item.mode === 'learning' ? modes.learning : (modes[item.mode] || '交叉探讨');
@@ -62,7 +210,24 @@
       row.append(node('span','history-mode',mode),time);
     }
     markActive(row);
-    return row;
+    const more=button(deleted?'恢复':'','chat-record-action');
+    if(deleted){
+      more.setAttribute('aria-label','恢复 '+item.title);
+      more.addEventListener('click',()=>{
+        more.disabled=true;
+        changeRecord(item,'restore').catch(problem=>announce(problem.message)).finally(()=>{more.disabled=false;});
+      });
+    }else{
+      more.innerHTML=glyph('more');
+      more.title='对话操作';
+      more.setAttribute('aria-label','对话操作 '+item.title);
+      more.setAttribute('aria-controls','chat-record-menu');
+      more.setAttribute('aria-expanded','false');
+      more.addEventListener('click',()=>showRecordMenu(item,more));
+      wrap.addEventListener('contextmenu',event=>{event.preventDefault();showRecordMenu(item,more);});
+    }
+    wrap.append(row,more);
+    return wrap;
   }
 
   function updateActive(urls) {
@@ -70,16 +235,19 @@
     document.querySelectorAll('.chat-record').forEach(markActive);
   }
 
-  let aside, lastItems, lastRead = 0, reading = false;
+  let aside, lastItems, lastRead=0, recentVersion=0, reading=false;
   async function loadRecent() {
     const recent = aside.querySelector('[data-chat-recent]');
     const items = aside.querySelector('[data-chat-items]');
+    const revision=++recentVersion;
     const data = await fetchHistory({limit:18});
+    if(revision!==recentVersion)return;
     updateActive(data.active);
     lastRead = Date.now();
     const next = JSON.stringify(data.records);
     if (next !== lastItems) {
       lastItems = next;
+      if(recordMenu?.matches(':popover-open')&&items.contains(menuButton))recordMenu.hidePopover();
       items.replaceChildren(...data.records.map(item => rowOf(item)));
       recent.hidden = data.records.length === 0;
     }
@@ -115,6 +283,30 @@
     withIcon(newLink,'new');
     withIcon(aside.querySelector('.history-link'),'history');
     withIcon(aside.querySelector('#settings-open, #app-open-settings'),'settings');
+    const toolsMenu = aside.querySelector('.chat-utility .chat-menu');
+    if (window.desktop?.invoke && toolsMenu) {
+      const feedback = node('p','side-label');
+      feedback.setAttribute('role','status');
+      feedback.hidden = true;
+      toolsMenu.closest('.chat-utility').after(feedback);
+      const button = node('button','navitem','导入学习项目');
+      button.type = 'button';
+      button.addEventListener('click',async () => {
+        feedback.hidden = true;
+        button.disabled = true;
+        toolsMenu.previousElementSibling.focus();
+        try {
+          const result = await window.desktop.invoke('import');
+          if (!result.ok) throw new Error(result.error);
+        } catch (error) {
+          feedback.hidden = false;
+          feedback.textContent = '导入学习项目失败：'+error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      toolsMenu.append(button);
+    }
     document.querySelector('.desktop-home .chat-new')?.addEventListener('click',event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
@@ -178,7 +370,7 @@
       if (event.target.closest('[data-workspace],a[href]') && drawerOpen()) open(false,false);
     });
     document.addEventListener('keydown',event => {
-      if (document.querySelector('dialog[open],.settings-overlay:not([hidden]),.modal:not([hidden])')) return;
+      if (document.querySelector('dialog[open],.settings-overlay:not([hidden]),.modal:not([hidden])') || recordMenu?.matches(':popover-open')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b' && !event.target.closest('input,textarea,[contenteditable]')) {
         event.preventDefault();
         open(desktopSize.matches ? !expanded : !drawerOpen());
@@ -215,36 +407,90 @@
       });
     }
     window.ChatHistory.refresh = () => { lastRead = 0; highlight(); return refresh(); };
+    document.addEventListener('chat-history-changed',()=>loadRecent().catch(problem=>announce(problem.message)));
     addEventListener('pageshow',event => { if (event.persisted) window.ChatHistory.refresh(); });
     document.addEventListener('visibilitychange',() => { if (!document.hidden) window.ChatHistory.refresh(); });
     setInterval(refresh,2200);
     refresh();
   }
 
-  window.ChatHistory = {mountSide};
+  function temporaryMode(button, note, {locked=false, record=false}={}) {
+    let enabled = locked || new URLSearchParams(location.search).has('temporary');
+    const privateScope = 'tempfiles-' + crypto.randomUUID().replaceAll('-','');
+    const apply = () => {
+      button.setAttribute('aria-pressed',String(enabled));
+      note.hidden = !enabled;
+      document.body.classList.toggle('temporary-chat',enabled);
+      if (!record) window.FileUI?.useDraftScope(enabled ? privateScope : null);
+    };
+    button.disabled = locked;
+    button.addEventListener('click',() => {
+      if (button.disabled) return;
+      if (window.FileUI?.isUploading()) {
+        note.textContent = '请等附件上传完成后再切换。';
+        note.hidden = false;
+        return;
+      }
+      enabled = !enabled;
+      note.textContent = '这次对话不会出现在历史记录中，退出应用后清除。';
+      const url = new URL(location.href);
+      if (enabled) url.searchParams.set('temporary','1'); else url.searchParams.delete('temporary');
+      history.replaceState(history.state,'',url);
+      apply();
+    });
+    apply();
+    return {get enabled(){return enabled;}};
+  }
+  const sideNarrow = matchMedia('(max-width:767px)');
+  const background = '#app-side,#app,.discussion-header,main.page';
+  function updateSideInert() {
+    const cover = sideNarrow.matches && document.body.classList.contains('has-side-answer');
+    for (const region of document.querySelectorAll(background)) {
+      if (cover && !region.inert) {
+        region.dataset.sideCovered = '';
+        region.inert = true;
+      } else if (!cover && Object.hasOwn(region.dataset,'sideCovered')) {
+        region.inert = false;
+        delete region.dataset.sideCovered;
+      }
+    }
+  }
+  sideNarrow.addEventListener('change',updateSideInert);
+  function showSideAnswer(panel,open) {
+    panel.hidden = !open;
+    document.body.classList.toggle('has-side-answer',open);
+    updateSideInert();
+  }
+  window.ChatHistory = {mountSide,temporaryMode,showSideAnswer};
   if (page) {
     const search = $('history-search');
     const status = $('history-message');
+    const trash = $('history-trash');
     const pagination = $('history-pagination');
     const prev = $('history-prev');
     const next = $('history-next');
     let currentPage = 1, timer = 0, version = 0;
     const urlState = () => new URLSearchParams(location.search);
     search.value = urlState().get('q') || '';
+    let deleted=urlState().get('view')==='deleted';
 
     async function render(number) {
       const request = ++version;
       const q = search.value.trim();
       status.textContent = '正在读取记录…';
       try {
-        const data = await fetchHistory({q,page:number});
+        trash.setAttribute('aria-pressed',String(deleted));
+        search.placeholder=deleted?'搜索已删除对话':'搜索对话';
+        const data = await fetchHistory({q,page:number,view:deleted?'deleted':'all'});
         if (request !== version) return;
         active = new Set(data.active);
         currentPage = data.page;
         const url = new URL(location.href);
         if (q) url.searchParams.set('q',q); else url.searchParams.delete('q');
         if (data.page > 1) url.searchParams.set('page',data.page); else url.searchParams.delete('page');
+        if(deleted)url.searchParams.set('view','deleted');else url.searchParams.delete('view');
         history.replaceState(null,'',url);
+        if(recordMenu?.matches(':popover-open')&&page.contains(menuButton))recordMenu.hidePopover();
         page.replaceChildren();
         if (data.records.length) {
           const sections = new Map();
@@ -254,18 +500,18 @@
             const date = new Date(record.at);
             const day = new Date(date.getFullYear(),date.getMonth(),date.getDate());
             const age = (today-day)/86400000;
-            const label = !Number.isFinite(age) ? '日期未知' : age < 1 ? '今天' : age < 2 ? '昨天' : age < 8 ? '最近 7 天' : '更早';
+            const label = record.pinnedAt ? '已置顶' : !Number.isFinite(age) ? '日期未知' : age < 1 ? '今天' : age < 2 ? '昨天' : age < 8 ? '最近 7 天' : '更早';
             if (!sections.has(label)) sections.set(label,[]);
             sections.get(label).push(record);
           }
           for (const [label, records] of sections) {
             const section = node('section','history-group');
-            section.append(node('h2',null,label),...records.map(item => rowOf(item,true)));
+            section.append(node('h2',null,label),...records.map(item => rowOf(item,true,deleted)));
             page.append(section);
           }
         }
         updateActive(data.active);
-        status.textContent = data.total ? '' : q ? '没有找到匹配的记录。' : '还没有对话记录。';
+        status.textContent = data.total ? '' : q ? '没有找到匹配的记录。' : deleted ? '还没有已删除的对话。' : '还没有对话记录。';
         pagination.hidden = data.pages <= 1;
         prev.disabled = data.page <= 1;
         next.disabled = data.page >= data.pages;
@@ -284,9 +530,12 @@
       clearTimeout(timer);
       timer = setTimeout(() => render(1),180);
     });
+    trash.addEventListener('click',()=>{deleted=!deleted;clearTimeout(timer);render(1);});
+    document.addEventListener('chat-history-changed',()=>{clearTimeout(timer);render(currentPage);});
     prev.addEventListener('click',() => render(currentPage-1));
     next.addEventListener('click',() => render(currentPage+1));
     addEventListener('pageshow',event => { if (event.persisted) render(currentPage); });
     render(urlState().get('page') || 1);
+    if(location.hash==='#history-search')focusSearch();
   }
 })();

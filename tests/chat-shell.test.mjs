@@ -109,3 +109,71 @@ test('mixed history opens saved records and tracks a first learning answer start
   assert.equal(qa.interrupted,true);
   assert.deepEqual(qa.blocks,[]);
 });
+
+
+test('history renames, pins, deletes and restores learning and discussion records',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'study-history-actions-'));
+  const first={id:'first',q:'旧项目的原始问题',at:'2025-01-01T00:00:00Z',blocks:[{t:'text',md:'完整学习记录'}]};
+  const original={id:'discussed',mode:'cross',question:'原标题来自原提问',createdAt:'2025-02-01T00:00:00Z',followups:[{role:'science',text:'完整讨论追问'}]};
+  const learning=path.join(root,'old-study');
+  await fs.mkdir(path.join(learning,'data','qa'),{recursive:true});
+  await fs.writeFile(path.join(learning,'topic.json'),JSON.stringify({slug:'old-study',title:'旧项目'}));
+  await fs.writeFile(path.join(learning,'data','qa','first.json'),JSON.stringify(first));
+  await fs.mkdir(path.join(root,'discussions'));
+  await fs.writeFile(path.join(root,'discussions','discussed.json'),JSON.stringify(original));
+  let pending,aborted=false;
+  const started=new Promise(resolve=>{pending=resolve;});
+  const start=()=>startLearningEngine({
+    root,port:0,
+    provider:{config:()=>({baseUrl:'https://example.test/v1',model:'fake-only',apiKey:'synthetic'})},
+    fetcher:async(_url,options)=>{
+      pending();
+      await new Promise((resolve,reject)=>{
+        if(options.signal.aborted){aborted=true;reject(options.signal.reason);return;}
+        options.signal.addEventListener('abort',()=>{aborted=true;reject(options.signal.reason);},{once:true});
+      });
+    },
+  });
+  let engine=await start();
+  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
+  const call=(url,method='GET',body)=>fetch(engine.origin+url,{
+    method,headers:{Origin:engine.origin,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),
+  });
+  const api=(kind,id,action='')=>'/api/chat-history?'+new URLSearchParams({kind,id,...(action?{action}:{})});
+  const records=async query=>(await (await call('/api/chat-history?'+query)).json()).records;
+  const project=api('learning','old-study');
+  const discussion=api('discussion','discussed');
+
+  assert.equal((await call(project,'PATCH',{title:'我的学习记录'})).status,200);
+  assert.equal((await call(discussion,'PATCH',{title:'我的多视角讨论'})).status,200);
+  assert.equal((await call(project,'PATCH',{pinned:true})).status,200);
+  assert.deepEqual((await records('')).map(item=>[item.title,!!item.pinnedAt]),[['我的学习记录',true],['我的多视角讨论',false]]);
+  assert.equal((await records(new URLSearchParams({q:'我的多视角讨论'}))).length,1);
+  assert.equal((await records(new URLSearchParams({q:original.question}))).length,1);
+  assert.equal((await (await call('/api/discussions/discussed')).json()).question,original.question);
+  assert.equal((await fetch(engine.origin+project,{method:'DELETE'})).status,403);
+  assert.equal((await call(api('learning','../old-study'),'DELETE')).status,400);
+
+  assert.equal((await call(project,'DELETE')).status,200);
+  assert.equal((await call(discussion,'DELETE')).status,200);
+  assert.equal((await call('/old-study/')).status,404);
+  assert.equal((await call('/discuss/discussed/')).status,404);
+  assert.deepEqual(await records(''),[]);
+  assert.equal((await records('view=deleted')).length,2);
+  await engine.close();
+  engine=await start();
+  assert.equal((await records('view=deleted')).length,2);
+  assert.equal((await call(api('learning','old-study','restore'),'POST',{})).status,200);
+  assert.equal((await call(api('discussion','discussed','restore'),'POST',{})).status,200);
+  assert.deepEqual((await (await call('/old-study/api/doc?path=qa/first')).json()).data,first);
+  assert.deepEqual((await (await call('/api/discussions/discussed')).json()).followups,original.followups);
+  assert.deepEqual(await records('view=deleted'),[]);
+
+  const running=await (await call('/api/new','POST',{q:'生成中删除测试',guided:true,background:true})).json();
+  await started;
+  assert.equal((await call(api('learning',running.slug),'DELETE')).status,200);
+  assert.equal(aborted,true);
+  assert.equal((await call('/api/tasks/'+running.taskId)).status,404);
+  assert.equal((await call('/api/tasks/'+running.taskId+'/resume','POST',{})).status,404);
+  assert.ok(!(await records('')).some(item=>item.id===running.slug));
+});

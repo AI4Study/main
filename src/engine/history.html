@@ -10,8 +10,11 @@
   <main class="history-main" aria-labelledby="history-title">
     <header class="chat-page-header"><h1 id="history-title">全部记录</h1></header>
     <div class="history-content">
-      <label class="visually-hidden" for="history-search">搜索记录</label>
-      <input id="history-search" type="search" placeholder="搜索对话" maxlength="200" autocomplete="off">
+      <div class="history-controls">
+        <label class="visually-hidden" for="history-search">搜索记录</label>
+        <input id="history-search" type="search" placeholder="搜索对话" maxlength="200" autocomplete="off">
+        <button type="button" id="history-trash" aria-pressed="false">已删除</button>
+      </div>
       <p id="history-message" class="history-message" role="status">正在读取记录…</p>
       <div id="history-results"></div>
       <nav id="history-pagination" aria-label="记录分页" hidden>

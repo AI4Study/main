@@ -57,7 +57,7 @@ window.VibeUI = {
     overlay.onkeydown = event => {
       if (event.key === 'Escape') { event.preventDefault(); close(); }
       if (event.key !== 'Tab') return;
-      const controls = [...overlay.querySelectorAll('button, input, select, summary, a[href]')]
+      const controls = [...overlay.querySelectorAll('button, input, textarea, select, summary, a[href]')]
         .filter(element => !element.disabled && element.getClientRects().length);
       const first = controls[0], last = controls.at(-1);
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
@@ -69,6 +69,8 @@ window.VibeUI = {
       saveButton:document.getElementById('provider-save'), connectButton:document.getElementById('provider-test'), clearButton:document.getElementById('provider-clear'), note:document.getElementById('provider-note')
     });
     await controller.load();
+    try{const {mountPromptEditor}=await import('/prompt-editor.js');mountPromptEditor(overlay.querySelector('.settings-dialog'));}
+    catch{document.getElementById('provider-note').textContent+=' 学习规则暂未加载，请重新打开设置。';}
     if (!overlay.hidden) document.getElementById('base').focus({preventScroll:true});
   }
 };

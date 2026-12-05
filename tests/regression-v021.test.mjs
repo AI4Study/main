@@ -196,7 +196,7 @@ test('front-end wiring preserves quick context, restores figure steps and define
     assert.ok(source.includes('reasoningEffort'));
     assert.ok(source.includes('timeoutSeconds'));
   }
-  assert.match(discuss, /function hideQuick\(\) \{ \$\('quick'\)\.hidden=true; \}/);
+  assert.match(discuss, /function hideQuick\([^)]*\) \{\s*window\.ChatHistory\.showSideAnswer\(\$\('quick'\),false\)/);
   assert.match(discuss, /function loadQuickSessions\([^\n]+\)[\s\S]+result\.sessions/);
   assert.ok(discuss.includes('id="quick-retry"'));
   assert.ok(discuss.includes('data-map-follow'));

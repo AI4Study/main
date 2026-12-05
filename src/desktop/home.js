@@ -4,6 +4,7 @@
   const choices = [...document.querySelectorAll('[data-workspace]')];
   const input = $('workspace-question');
   const submit = $('workspace-send');
+  const temporary = window.ChatHistory.temporaryMode($('temporary-toggle'),$('temporary-note'));
   window.ChatHistory.mountSide(document.querySelector('.sidebar'));
   const modes = {
     discussion: { name: '交叉探讨', heading: '你想探讨什么？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
@@ -14,7 +15,7 @@
   let starting = false;
 
   function status(message = '') {
-    $('status').textContent = message;
+    window.ThinkingStatus.stop($('status'),message);
     $('status').hidden = !message;
   }
   const run = action => async event => {
@@ -70,10 +71,12 @@
     const question = input.value.trim();
     if (starting || !question) return;
     starting = true;
+    $('temporary-toggle').disabled = true;
     choices.forEach(button => { button.disabled = true; });
     input.readOnly = true;
     updateInput();
-    status(current === 'discussion' ? '正在开始探讨…' : '正在打开学习对话…');
+    $('status').hidden = false;
+    window.ThinkingStatus.start($('status'));
     let navigating = false;
     try {
       const provider = await UI.request('/api/provider');
@@ -83,11 +86,11 @@
       let target;
       if (current === 'discussion') {
         const discussion = await UI.request('/api/discuss', {
-          question, mode: $('modes').value, files, background: true,
+          question, mode: $('modes').value, files, background: true, temporary: temporary.enabled,
         });
         target = '/discuss/' + encodeURIComponent(discussion.id) + '/';
       } else {
-        const project = await UI.request('/api/new', {q:question,guided:true,files,background:true});
+        const project = await UI.request('/api/new', {q:question,guided:true,files,background:true,temporary:temporary.enabled});
         target = '/' + encodeURIComponent(project.slug) + '/';
       }
       window.FileUI?.clearSelection(files);
@@ -101,18 +104,13 @@
 
   function unlockComposer() {
     starting = false;
+    $('temporary-toggle').disabled = false;
     input.readOnly = false;
     choices.forEach(button => { button.disabled = false; });
     updateInput();
   }
 
   $('settings-open').onclick = $('connection-state').onclick = run(() => UI.settings());
-  $('quick-open').onclick = run(() => window.desktop ? UI.desktop('quick') : location.assign('/quick/'));
-  $('prompts-open').onclick = run(() => window.desktop ? UI.desktop('prompts') : location.assign('/prompts/'));
-  $('import').onclick = run(() => {
-    if (window.desktop) return UI.desktop('import');
-    status('请在 Electron 桌面版中选择项目文件夹导入。');
-  });
 
   async function load() {
     const provider = await UI.request('/api/provider');

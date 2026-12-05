@@ -25,6 +25,22 @@ function delayedText(first,last,wait,signal){
   },cancel(){closed=true;}});
   return new Response(body,{headers:{'Content-Type':'text/event-stream'}});
 }
+test('tracked task failures clean up without an unhandled rejection',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-tracked-failure-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const store=new TaskStore(root),task=store.create('test',{}, {temporary:true});
+  let reject;
+  const run={done:new Promise((_,r)=>reject=r),kill(){}};
+  const unhandled=[];
+  const onUnhandled=reason=>{if(reason.message==='synthetic tracked failure')unhandled.push(reason);};
+  process.on('unhandledRejection',onUnhandled);
+  t.after(()=>process.removeListener('unhandledRejection',onUnhandled));
+  store.start(task,async(_task,ctx)=>{ctx.track(run);await assert.rejects(run.done,/synthetic tracked failure/);});
+  reject(Error('synthetic tracked failure'));
+  await until(()=>store.snapshot(task).status==='completed');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(unhandled,[]);
+});
 test('background generations survive disconnect, merge concurrent saves and recover unfinished stages',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-tasks-'));
   await fs.mkdir(path.join(root,'sample','data','qa'),{recursive:true});

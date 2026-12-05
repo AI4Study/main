@@ -5,6 +5,25 @@ test('endpoints accept full paths and switch protocol',()=>{assert.equal(endpoin
 test('SSE preserves Chinese across UTF8 chunk and CRLF boundaries',async()=>{const bytes=new TextEncoder().encode('data: {"text":"你好"}\r\n\r\ndata: [DONE]\n\n');let at=0;const body=new ReadableStream({pull(c){if(at<bytes.length)c.enqueue(bytes.slice(at,++at));else c.close();}});const data=[];for await(const d of sseData(body))data.push(d);assert.deepEqual(data,['{"text":"你好"}','[DONE]']);});
 test('Chat streaming ignores reasoning and rejects incomplete streams',async()=>{const data='data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\ndata: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n';let delta='';assert.equal(await complete(cfg,{system:'s',user:'u',onDelta:d=>delta+=d},async()=>new Response(data,{headers:{'content-type':'text/event-stream'}})),'OK');assert.equal(delta,'OK');await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>new Response(data.replace('data: [DONE]\n\n',''),{headers:{'content-type':'text/event-stream'}})),/提前断开/);});
 test('Responses stream and ordinary JSON responses',async()=>{assert.equal(await complete({...cfg,protocol:'responses'},{system:'s',user:'u'},async(_url,opt)=>{assert.equal(JSON.parse(opt.body).instructions,'s');return new Response('data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed"}\n\n',{headers:{'content-type':'text/event-stream'}});}),'OK');assert.equal(await complete(cfg,{system:'s',user:'u'},async()=>new Response(JSON.stringify({choices:[{message:{content:'OK'}}]}))),'OK');});
+test('DSH routes concurrent model calls independently and reports platform token usage',async()=>{
+  const usage=[];
+  const send=(config,label)=>complete(config,{system:'s',user:label,onUsage:counts=>usage.push(counts)},async(url,options)=>{
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(options.headers.Authorization,'Bearer '+config.apiKey);
+    const payload=JSON.parse(options.body);
+    const responses=config.protocol==='responses';
+    assert.match(url,responses?/\/responses$/:/\/chat\/completions$/);
+    assert.equal(responses?payload.input:payload.messages.at(-1).content,label);
+    return Response.json(responses?
+      {output:[{content:[{text:label}]}],usage:{input_tokens:6,output_tokens:2,input_tokens_details:{cached_tokens:3}}}:
+      {choices:[{message:{content:label}}],usage:{prompt_tokens:8,completion_tokens:2,prompt_tokens_details:{cached_tokens:3}}});
+  });
+  assert.deepEqual(await Promise.all([send(cfg,'chat'),send({...cfg,apiKey:'other-synthetic',protocol:'responses'},'responses')]),['chat','responses']);
+  assert.deepEqual(usage.sort((a,b)=>a.totalTokens-b.totalTokens),[
+    {inputTokens:3,outputTokens:2,cacheReadTokens:3,totalTokens:8},
+    {inputTokens:5,outputTokens:2,cacheReadTokens:3,totalTokens:10},
+  ]);
+});
 test('errors redact keys and distinguish HTTP quota failures',async()=>{await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>new Response('',{status:429})),/额度不足/);await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>{throw Error('network '+cfg.apiKey);}),e=>!e.message.includes(cfg.apiKey));assert.deepEqual(parseJSON('```json\n{"a":1}\n```'),{a:1});});
 test('provider stores encrypted key, redacts public settings, keeps blank and clears explicitly',async t=>{const root=await temp(t);const vault=new ProviderVault(root,{description:'test',encrypt:x=>Buffer.from(x).toString('base64'),decrypt:x=>Buffer.from(x,'base64').toString()});vault.save({...cfg});assert.ok(vault.public().keySet);assert.equal(vault.public().apiKey,undefined);assert.ok(!(await fs.readFile(path.join(root,'provider.json'),'utf8')).includes(cfg.apiKey));vault.save({apiKey:''});assert.equal(vault.config().apiKey,cfg.apiKey);assert.throws(()=>vault.save({baseUrl:'http://remote.test'}),/HTTPS/);vault.save({clearKey:true});assert.equal(vault.config().apiKey,'');});
 test('prompt overrides restore to updated collaborator source',async t=>{const prompts=new PromptStore(await temp(t));const original=prompts.read('answer-spec');assert.match(original,/复述/);prompts.save('answer-spec','changed');assert.equal(prompts.read('answer-spec'),'changed');prompts.save('answer-spec',null);assert.equal(prompts.read('answer-spec'),original);assert.throws(()=>prompts.read('../../credentials'));});

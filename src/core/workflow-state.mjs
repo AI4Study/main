@@ -50,7 +50,7 @@ export function acceptBranchDraft(root,input){
 }
 export function discussionRecords(root, q = '') {
  let names=[];try{names=fs.readdirSync(path.join(root,'discussions'));}catch{}const query=String(q).trim().toLocaleLowerCase();
- return names.filter(n=>/^[\w-]+\.json$/.test(n)).map(n=>{const d=read(path.join(root,'discussions',n));return d?{...d,id:n.slice(0,-5)}:null;}).filter(d=>d&&(!query||JSON.stringify([d.question,d.material,d.statements,d.followups,d.summary]).toLocaleLowerCase().includes(query))).map(d=>({id:d.id,question:d.question,mode:d.mode,status:d.status||'completed',at:[d.updatedAt,d.createdAt,...array(d.followups).map(f=>f.at),...array(d.integrations).map(x=>x.at)].filter(Boolean).sort().at(-1)||''})).sort((a,b)=>b.at.localeCompare(a.at)||String(a.id).localeCompare(String(b.id)));
+ return names.filter(n=>/^[\w-]+\.json$/.test(n)).map(n=>{const d=read(path.join(root,'discussions',n));return d?{...d,id:n.slice(0,-5)}:null;}).filter(d=>d&&(!query||JSON.stringify([d.title,d.question,d.material,d.statements,d.followups,d.summary]).toLocaleLowerCase().includes(query))).map(d=>({id:d.id,title:typeof d.title==='string'?d.title:'',question:d.question,pinnedAt:typeof d.historyPinnedAt==='string'?d.historyPinnedAt:'',mode:d.mode,status:d.status||'completed',at:[d.updatedAt,d.createdAt,...array(d.followups).map(f=>f.at),...array(d.integrations).map(x=>x.at)].filter(Boolean).sort().at(-1)||''})).sort((a,b)=>b.at.localeCompare(a.at)||String(a.id).localeCompare(String(b.id)));
 }
 
 export function discussionHistory(root,{q='',page=1,limit=24}={}){
