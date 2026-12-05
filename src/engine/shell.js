@@ -8,7 +8,7 @@
   side.innerHTML = `
     <a class="brand" href="/">一问生枝</a>
     <a class="mode chat-new" href="/">新对话</a>
-    ${!desktop && path === '/' ? '<a class="mode" href="/discuss/">交叉探讨</a>' : ''}
+    ${!desktop && path === '/' ? '<a class="mode" href="/discuss/">分枝（多角度分析）</a>' : ''}
     <a class="mode history-link" href="/learn/">全部记录</a>
     <div data-chat-recent hidden>
       <div class="side-label">最近对话</div>

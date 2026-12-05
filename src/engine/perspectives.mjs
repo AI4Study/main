@@ -21,7 +21,7 @@ export const MODES = {
     ],
   },
   levels: {
-    name: '高低层次',
+    name: '高低层次（偏向理科）',
     interaction: 'dialogue',
     note: '同一现象，从原理、机制到做到具体对象上，各看一层。',
     roles: [
@@ -31,7 +31,7 @@ export const MODES = {
     ],
   },
   branches: {
-    name: '学科分支',
+    name: '学科分支（偏向文科）',
     interaction: 'dialogue',
     note: '同一事件，从制度、经济和社会文化三条文科分支来看。',
     roles: [

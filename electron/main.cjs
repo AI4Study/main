@@ -2,7 +2,7 @@ const {app,BrowserWindow,ipcMain,Menu,Tray,nativeImage,nativeTheme,globalShortcu
 const path=require('node:path');const fs=require('node:fs/promises');const {randomBytes}=require('node:crypto');
 app.setPath('userData',process.env.VIBE_STUDIO_DATA || path.join(app.getPath('appData'),'CognitiveStudio'));
 if(process.platform==='win32')app.setAppUserModelId('org.vibelearning.studio');
-let engine,provider,prompts,main,tray,root,closeWindow,quitting=false;const windows=new Set();
+let engine,provider,prompts,main,tray,root,closeWindow,workspaceFolders,quitting=false;const windows=new Set();
 const {windowBounds}=require('./window-layout.cjs');
 const {createWindowClose,finishQuit}=require('./shutdown.cjs');
 const iconPath=path.join(__dirname,process.platform==='win32'?'../assets/icon.ico':'../assets/icon.png');
@@ -26,11 +26,21 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
   const result=await compareModes({config:await provider.configAsync(),root:path.join(root,'comparison'),fetcher:globalThis.fetch,onProgress:message=>process.stdout.write(message+'\n')});
   process.stdout.write(JSON.stringify(result)+'\n');app.exit(0);return;
  }
+ const {WorkspaceFolders}=await import('../src/core/workspace-folders.mjs');const {FileStore}=await import('../src/core/files.mjs');workspaceFolders=new WorkspaceFolders(path.join(root,'learning-data'),new FileStore(path.join(root,'learning-data')));
  const token=randomBytes(32).toString('hex');engine=await startLearningEngine({root:path.join(root,'learning-data'),port:0,token,provider,readPrompt:id=>prompts.read(id),fetcher:(url,options)=>net.fetch(url,options),onRequest:desktopHTTP(prompts,path.join(root,'learning-data')),homePage:desktopHome});
  const closeChoicePath=path.join(root,'close-preference.json');
  const rememberedCloseChoice=await fs.readFile(closeChoicePath,'utf8').then(value=>{const choice=JSON.parse(value)?.choice;return choice===0||choice===1?choice:null;}).catch(()=>null);
  const ses=require('electron').session.defaultSession;ses.webRequest.onBeforeSendHeaders((details,callback)=>{if(details.url.startsWith(engine.origin+'/'))details.requestHeaders['X-Vibe-Token']=token;callback({requestHeaders:details.requestHeaders});});ses.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));ses.setPermissionCheckHandler(()=>false);ses.on('will-download',(_event,item)=>item.setSaveDialogOptions({title:'保存学习成果',defaultPath:path.join(app.getPath('downloads'),path.basename(item.getFilename()))}));
- ipcMain.handle('desktop:action',async(event,{method,payload})=>{try{if(!validSender(event))throw new Error('拒绝非应用窗口调用');switch(method){case'home':showMain('/');return {ok:true};case'copyAnswer':{const text=payload?.text;if(typeof text!=='string'||!text.trim()||text.length>100000)throw new Error('没有可复制的回答');clipboard.writeText(text);return {ok:true};}case'import':return {ok:true,data:await importFolder()};case'info':return {ok:true,data:{platform:process.platform,version:app.getVersion()}};default:throw new Error('未知桌面操作');}}catch(e){return {ok:false,error:e.message};}});
+ ipcMain.handle('desktop:action',async(event,{method,payload})=>{try{if(quitting)throw Error('应用正在退出');if(!validSender(event))throw new Error('拒绝非应用窗口调用');switch(method){case'projectFolder':{
+ if(payload?.workspaceId)workspaceFolders.workspaces.get(payload.workspaceId);
+ const chosen=await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()||main,{title:payload?.workspaceId?'连接项目文件夹':'从文件夹新建项目',properties:['openDirectory']});
+ if(chosen.canceled)return {ok:true,data:{canceled:true}};
+ return {ok:true,data:await workspaceFolders.connect(payload?.workspaceId,chosen.filePaths[0])};
+ }case'projectFolderList':return {ok:true,data:await workspaceFolders.list(payload?.workspaceId,payload?.path||'')};
+ case'projectFolderImport':return {ok:true,data:await workspaceFolders.import(payload?.workspaceId,payload?.paths)};
+ case'projectFolderDisconnect':return {ok:true,data:await workspaceFolders.disconnect(payload?.workspaceId)};
+ case'projectFolderOpen':{const {file}=await workspaceFolders.resolve(payload?.workspaceId);const error=await shell.openPath(file);if(error)throw Error('无法打开本地文件夹：'+error);return {ok:true};}
+ case'home':showMain('/');return {ok:true};case'copyAnswer':{const text=payload?.text;if(typeof text!=='string'||!text.trim()||text.length>100000)throw new Error('没有可复制的回答');clipboard.writeText(text);return {ok:true};}case'import':return {ok:true,data:await importFolder()};case'info':return {ok:true,data:{platform:process.platform,version:app.getVersion()}};default:throw new Error('未知桌面操作');}}catch(e){return {ok:false,error:e.message};}});
  app.setAboutPanelOptions({applicationName:'一问生枝',applicationVersion:app.getVersion(),credits:'一问生枝｜探索式学习工作台'});
  if(process.platform==='win32')nativeTheme.on('updated',()=>{
   const titleBar=windowTitleBar();
@@ -51,7 +61,7 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
  });
  main=createWindow();
 }
-if(!app.requestSingleInstanceLock())app.quit();else{app.on('second-instance',()=>showMain());app.whenReady().then(boot).catch(e=>{if(process.argv.includes('--compare-modes'))process.stderr.write(e.message+'\n');else dialog.showErrorBox('启动失败',e.message);app.exit(1);});app.on('activate',()=>{if(!quitting)showMain();});app.on('window-all-closed',()=>{});app.on('before-quit',event=>{if(!engine)return;event.preventDefault();if(quitting)return;quitting=true;finishQuit(engine,globalShortcut,app);});}
+if(!app.requestSingleInstanceLock())app.quit();else{app.on('second-instance',()=>showMain());app.whenReady().then(boot).catch(e=>{if(process.argv.includes('--compare-modes'))process.stderr.write(e.message+'\n');else dialog.showErrorBox('启动失败',e.message);app.exit(1);});app.on('activate',()=>{if(!quitting)showMain();});app.on('window-all-closed',()=>{});app.on('before-quit',event=>{if(!engine)return;event.preventDefault();if(quitting)return;quitting=true;workspaceFolders?.close();finishQuit(engine,globalShortcut,app);});}
 
 // The local Mac installer requests a graceful exit before replacing the app bundle.
 if(process.platform==='darwin')process.on('SIGTERM',()=>app.quit());

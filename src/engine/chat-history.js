@@ -18,7 +18,7 @@
     element.innerHTML = glyph(name);
     element.append(label);
   }
-  const modes = {learning:'循序渐进学习', cross:'文理交叉', levels:'高低层次（理科优化）', branches:'学科分支（文科优化）'};
+  const modes = {learning:'延伸（循序渐进）', cross:'文理交叉', levels:'高低层次（偏向理科）', branches:'学科分支（偏向文科）'};
   const formatDate = new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'});
   const fullDate = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const $ = id => document.getElementById(id);
@@ -202,7 +202,7 @@
     }
     row.append(title,spin);
     if (full) {
-      const mode = item.mode === 'learning' ? modes.learning : (modes[item.mode] || '交叉探讨');
+      const mode = item.mode === 'learning' ? modes.learning : (modes[item.mode] || '分枝（多角度分析）');
       const date = new Date(item.at);
       const time = node('time','history-date',Number.isNaN(+date) ? '' : formatDate.format(date));
       if (!Number.isNaN(+date)) {

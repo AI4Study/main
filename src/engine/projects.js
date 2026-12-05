@@ -8,6 +8,21 @@
  const first=location.pathname.split('/').filter(Boolean)[0];
  const ref=first==='discuss'&&location.pathname.split('/')[2]?{kind:'discussion',id:location.pathname.split('/')[2]}:first&&!['projects','learn','library','_course'].includes(first)?{kind:'learning',id:first}:null;
  let current=null,all=[],tree,viewVersion=0,projectQuery='',projectPage=1;
+ const desktop=!!window.desktop?.invoke;
+ const folderInput=el('input');folderInput.type='file';folderInput.multiple=true;folderInput.hidden=true;folderInput.setAttribute('webkitdirectory','');document.body.append(folderInput);let folderTarget='';
+ async function native(method,payload){const result=await window.desktop.invoke(method,payload);if(!result.ok)throw Error(result.error||'文件夹操作未完成');return result.data||result;}
+ async function connectFolder(workspace){
+  if(window.FileUI?.isUploading())throw Error('请等文件上传完成后再连接文件夹');
+  if(desktop){const result=await native('projectFolder',{workspaceId:workspace?.id});if(result.canceled)return;if(!workspace)location.assign('/projects/?id='+result.workspace.id);else await refresh();}
+  else{folderTarget=workspace?.id||'';folderInput.value='';folderInput.click();}
+ }
+ folderInput.onchange=async()=>{
+  const picked=Array.from(folderInput.files||[]);if(!picked.length)return;
+  try{if(picked.length>50)throw Error('单次最多导入50份文件，请选择较小的资料文件夹');let id=folderTarget;
+   if(!id)id=(await request('/api/workspaces',{title:(picked[0].webkitRelativePath.split('/')[0]||'导入项目').slice(0,80)})).workspace.id;
+   await window.FileUI.ready;window.FileUI.useDraftScope(id);await window.FileUI.ready;const imported=await window.FileUI.importFiles(picked);if(imported?.errors.length){const body=el('div');body.append(el('p','','已导入 '+imported.uploaded+' 份；'+imported.errors.join('；')),link('打开项目','/projects/?id='+id,'project-primary'));modal('文件夹导入结果',body);await refresh();}else location.assign('/projects/?id='+id);
+  }catch(error){notify(error.message);}
+ };
  const expanded=(()=>{try{return JSON.parse(localStorage.getItem('project-expanded')||'{}');}catch{return {};}})();
  async function request(url,data,method='POST'){
   const r=await fetch(url,data===undefined?{cache:'no-store'}:{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const j=await r.json();if(!r.ok)throw Error(j.message||'项目操作未完成');return j;
@@ -18,7 +33,7 @@
  }
  function field(text,value='',multiline=false){const label=el('label','project-field',text),input=el(multiline?'textarea':'input');input.value=value;input.maxLength=multiline?2000:80;input.setAttribute('aria-label',text);if(multiline)input.rows=4;else input.required=true;label.append(input);return {label,input};}
  async function editProject(workspace){
-  const form=el('form'),title=field('项目名称',workspace?.title||''),description=field('项目说明',workspace?.description||'',true),status=el('p','project-form-status'),save=el('button','project-primary',workspace?'保存修改':'创建项目');save.type='submit';status.setAttribute('role','status');form.append(title.label,description.label,status,save);const d=modal(workspace?'编辑项目':'新建项目',form);
+  const form=el('form'),title=field('项目名称',workspace?.title||''),description=field('项目说明',workspace?.description||'',true),status=el('p','project-form-status'),save=el('button','project-primary',workspace?'保存修改':'创建项目');save.type='submit';status.setAttribute('role','status');form.append(title.label,description.label,status,save);if(!workspace)form.append(button('从文件夹新建',async()=>{d.close();await connectFolder(null);},'project-text-button'));const d=modal(workspace?'编辑项目':'新建项目',form);
   form.onsubmit=async event=>{event.preventDefault();save.disabled=true;status.textContent='正在保存…';try{const j=await request('/api/workspaces'+(workspace?'/'+workspace.id:''),{title:title.input.value,description:description.input.value},workspace?'PATCH':'POST');d.close();if(!workspace)location.assign('/projects/?id='+encodeURIComponent(j.workspace.id));else await refresh();}catch(error){status.textContent=error.message;save.disabled=false;}};
  }
  async function refresh(){all=(await request('/api/workspaces?view=all')).workspaces;if(current)current=all.find(w=>w.id===current.id)||null;renderTree();renderContext();if(isProjectPage)await renderPage();document.dispatchEvent(new Event('chat-history-changed'));}
@@ -58,21 +73,52 @@
   if(current)context.append(button('项目资料',chooseSources,'project-context-files'));
   const newLink=document.querySelector('.chat-new');if(newLink&&current)newLink.href='/?workspace='+encodeURIComponent(current.id);
  }
+
+ async function renderFolder(host,workspace){
+  if(!desktop){host.append(el('h2','','文件夹资料'),el('p','project-folder-caption','网页版导入文件夹快照。桌面版可连接本机目录并刷新。'));if(!workspace.archived)host.append(button('导入文件夹资料',()=>connectFolder(workspace)));return;}
+  let selected=new Set(),relative='',busy=false,revision=0;
+  async function load(next=''){
+   if(busy)throw Error('正在导入，请稍后刷新目录');
+   const version=++revision;relative=next;host.replaceChildren(el('p','','正在读取文件夹…'));
+   try{const data=await native('projectFolderList',{workspaceId:workspace.id,path:next});if(version!==revision||!host.isConnected)return;host.replaceChildren();
+    const heading=el('div','project-folder-heading');heading.append(el('h2','','项目文件夹'));const tools=el('div','project-folder-tools');
+    if(data.folder){tools.append(button('刷新目录',()=>load(relative)),button('打开文件夹',()=>native('projectFolderOpen',{workspaceId:workspace.id})));if(!workspace.archived)tools.append(button('更换',()=>{if(busy)throw Error('正在导入，请稍后');return connectFolder(workspace);}),button('断开连接',async()=>{if(busy)throw Error('正在导入，请稍后');await native('projectFolderDisconnect',{workspaceId:workspace.id});selected.clear();await load();}));}
+    else if(!workspace.archived)tools.append(button('选择文件夹',()=>connectFolder(workspace)));heading.append(tools);host.append(heading);
+    if(!data.folder){host.append(el('p','project-folder-caption','连接本机资料文件夹，浏览目录后选择要导入的文件。'));return;}
+    const pathLine=el('p','project-folder-path',data.folder.path);pathLine.title=data.folder.path;host.append(pathLine,el('p','project-folder-caption','只复制选中的资料，原文件保持原样。导入后在提问时勾选发送。'));
+    const crumbs=el('nav','project-folder-crumbs');crumbs.setAttribute('aria-label','文件目录');crumbs.append(button(data.folder.name,()=>load(''),'project-text-button'));const parts=next?next.split('/'):[];parts.forEach((part,i)=>crumbs.append(el('span','','/'),button(part,()=>load(parts.slice(0,i+1).join('/')),'project-text-button')));host.append(crumbs);
+    const list=el('div','project-folder-list');for(const entry of data.entries){const row=el('div','project-file-row');
+     if(entry.kind==='directory'){const open=button(entry.name,()=>load(entry.path),'project-folder-open');open.prepend(icon('folder'));row.append(open,el('span','project-file-meta','文件夹'));}
+     else{const label=el('label','project-file-choice'),check=el('input');check.type='checkbox';check.dataset.path=entry.path;check.disabled=workspace.archived||!entry.supported||!!entry.reason;check.checked=selected.has(entry.path);check.setAttribute('aria-label','选择文件 '+entry.name);check.onchange=()=>{if(check.checked)selected.add(entry.path);else selected.delete(entry.path);update();};label.append(check,icon('file'),el('span','',entry.name));row.append(label,el('span','project-file-meta',entry.reason||(!entry.supported?'暂不支持':entry.bytes<1024?entry.bytes+' B':Math.ceil(entry.bytes/1024)+' KB')));}list.append(row);}
+    if(!data.entries.length)list.append(el('p','project-empty','此目录没有可显示的普通文件。'));host.append(list);if(data.truncated)host.append(el('p','project-folder-caption','此目录较大，仅显示前500项。可进入具体子文件夹选择。'));
+    const footer=el('div','project-folder-footer'),count=el('span','project-file-meta'),clear=button('清空选择',()=>{selected.clear();return load(relative);}),importButton=button('导入已选资料',async()=>{
+     if(busy)return;busy=true;importButton.disabled=true;clear.disabled=true;status.dataset.state='pending';status.textContent='正在复制资料…';
+     try{const j=await native('projectFolderImport',{workspaceId:workspace.id,paths:[...selected]});const errors=j.results.filter(r=>r.error),success=j.results.filter(r=>!r.error);success.forEach(r=>selected.delete(r.path));status.dataset.state=errors.length?'error':'done';status.textContent='已加入 '+success.length+' 份资料'+(success.some(r=>r.reused)?'（复用 '+success.filter(r=>r.reused).length+' 份）':'')+(errors.length?'；'+errors.map(r=>r.path+'：'+r.error).join('；'):'。到“项目资料”查看解析结果。');await window.FileUI?.refresh();}
+     catch(error){status.dataset.state='error';status.textContent=error.message;}finally{busy=false;clear.disabled=false;update();}
+    },'project-primary'),status=el('p','project-folder-status');status.setAttribute('role','status');
+    function update(){for(const check of list.querySelectorAll('input[type=checkbox]'))check.checked=selected.has(check.dataset.path);count.textContent='已选 '+selected.size+' 份';importButton.disabled=busy||!selected.size||workspace.archived;}
+    footer.append(count,clear,importButton);host.append(footer,status);update();
+   }catch(error){if(version!==revision)return;host.replaceChildren(el('p','project-error',error.message),button('重新选择文件夹',()=>connectFolder(workspace)));}
+  }
+  await load();
+ }
+ function icon(name){const n=document.createElementNS('http://www.w3.org/2000/svg','svg');n.setAttribute('viewBox','0 0 24 24');n.setAttribute('width','18');n.setAttribute('height','18');n.setAttribute('fill','none');n.setAttribute('stroke','currentColor');n.setAttribute('stroke-width','1.6');n.setAttribute('stroke-linecap','round');n.setAttribute('stroke-linejoin','round');n.setAttribute('aria-hidden','true');const p=document.createElementNS(n.namespaceURI,'path');p.setAttribute('d',name==='folder'?'M3 7V5h6l2 2h10v12H3Z':'M6 3h8l4 4v14H6Z M14 3v5h4 M9 12h6 M9 16h6');n.append(p);return n;}
+
  async function renderPage(){
   const host=document.getElementById('project-content');if(!host)return;const v=++viewVersion,id=params.get('id');
   try{
-   if(!id){const view=params.get('view')||'active',j=await request('/api/workspaces?'+new URLSearchParams({view,q:projectQuery}));if(v!==viewVersion)return;host.replaceChildren();const header=el('div','project-page-heading');header.append(el('h1','','学习项目'),button('新建项目',()=>editProject(null),'project-primary'));host.append(header,el('p','project-page-description','把同一课题的学习、讨论和资料放在一起。'));
+   if(!id){const view=params.get('view')||'active',j=await request('/api/workspaces?'+new URLSearchParams({view,q:projectQuery}));if(v!==viewVersion)return;host.replaceChildren();const header=el('div','project-page-heading');const create=el('div','project-heading-actions');create.append(button('从文件夹新建',()=>connectFolder(null)),button('新建项目',()=>editProject(null),'project-primary'));header.append(el('h1','','学习项目'),create);host.append(header,el('p','project-page-description','把同一课题的学习、讨论和资料放在一起。'));
     const tools=el('div','project-page-tools'),search=el('input','project-search');search.placeholder='搜索项目';search.setAttribute('aria-label','搜索学习项目');search.value=projectQuery;let timer;search.oninput=()=>{clearTimeout(timer);projectQuery=search.value;timer=setTimeout(()=>renderPage().then(()=>{const input=host.querySelector('input');input?.focus();input?.setSelectionRange(projectQuery.length,projectQuery.length);}),250);};tools.append(search);
     for(const [key,title] of [['active','进行中'],['archived','已归档'],['removed','已移除']])tools.append(link(title,'/projects/?view='+key,key===view?'project-filter active':'project-filter'));host.append(tools);const list=el('div','project-list');
-    for(const w of j.workspaces){const row=el('article','project-list-row'),body=el('div');body.append(view==='removed'?el('strong','',w.title):link(w.title,'/projects/?id='+w.id,'project-list-title'),el('p','',w.description||'尚未添加项目说明'));row.append(el('span','project-folder','▱'),body,el('span','project-count',w.count+' 场对话'));if(view==='removed')row.append(button('恢复项目',async()=>{await request('/api/workspaces/'+w.id+'/restore',{});await refresh();}));list.append(row);}if(!j.workspaces.length)list.append(el('p','project-empty','这里还没有项目。'));host.append(list);return;
+    for(const w of j.workspaces){const row=el('article','project-list-row'),body=el('div');body.append(view==='removed'?el('strong','',w.title):link(w.title,'/projects/?id='+w.id,'project-list-title'),el('p','',w.description||'尚未添加项目说明'));row.append(icon('folder'),body,el('span','project-count',w.count+' 场对话'));if(view==='removed')row.append(button('恢复项目',async()=>{await request('/api/workspaces/'+w.id+'/restore',{});await refresh();}));list.append(row);}if(!j.workspaces.length)list.append(el('p','project-empty','这里还没有项目。'));host.append(list);return;
    }
    const j=await request('/api/workspaces/'+encodeURIComponent(id)+'?'+new URLSearchParams({q:projectQuery,page:String(projectPage)}));if(v!==viewVersion)return;current=j.workspace;renderTree();host.replaceChildren();document.getElementById('project-breadcrumb').textContent=' / '+current.title;document.title=current.title+' · 一问生枝';
    const heading=el('div','project-page-heading');heading.append(el('h1','',current.title),button('编辑项目',()=>editProject(current)));host.append(heading,el('p','project-page-description',current.description||'为这个课题建立学习或讨论，逐步积累理解。'));
-   const actions=el('div','project-page-actions');if(!current.archived)actions.append(link('开始循序渐进学习','/?mode=learning&workspace='+id,'project-primary'),link('开始交叉讨论','/?workspace='+id,'project-button'),button('加入已有对话',()=>addExisting(current)));
+   const actions=el('div','project-page-actions');if(!current.archived)actions.append(link('开始延伸（循序渐进）','/?mode=learning&workspace='+id,'project-primary'),link('开始分枝（多角度分析）','/?workspace='+id,'project-button'),button('加入已有对话',()=>addExisting(current)));
    else host.append(el('p','project-archive-note','此项目已归档，已有对话和资料仍可查看。'));
-   actions.append(button('项目资料',chooseSources),button(current.archived?'取消归档':'归档项目',async()=>{await request('/api/workspaces/'+id,{archived:!current.archived},'PATCH');await refresh();}));host.append(actions);
+   actions.append(button('项目资料',chooseSources),button(current.archived?'取消归档':'归档项目',async()=>{await request('/api/workspaces/'+id,{archived:!current.archived},'PATCH');await refresh();}));host.append(actions);const folder=el('section','project-folder-section');folder.setAttribute('aria-label','项目文件夹');host.append(folder);await renderFolder(folder,current);if(v!==viewVersion)return;
    const tools=el('div','project-page-tools'),search=el('input','project-search');search.placeholder='搜索项目中的对话';search.setAttribute('aria-label','搜索项目中的对话');search.value=projectQuery;let timer;search.oninput=()=>{clearTimeout(timer);projectQuery=search.value;projectPage=1;timer=setTimeout(()=>renderPage().then(()=>{const input=host.querySelector('input');input?.focus();input?.setSelectionRange(projectQuery.length,projectQuery.length);}),250);};tools.append(search,el('span','project-count',j.total+' 场对话'));host.append(tools);
-   const list=el('div','project-conversations');for(const item of j.records){const row=el('article','project-conversation-row'),body=el('div');body.append(link(item.title,item.url,'project-conversation-title'),el('span','project-conversation-kind',item.kind==='learning'?'循序渐进学习':'交叉讨论'));row.append(body,button('移出项目',async()=>{await request('/api/workspaces/'+id+'/members?'+new URLSearchParams({kind:item.kind,id:item.id}),{},'DELETE');await refresh();}));list.append(row);}if(!j.records.length)list.append(el('p','project-empty',projectQuery?'没有找到对话。':'从上面的两种模式开始，或加入已有对话。'));host.append(list);
+   const list=el('div','project-conversations');for(const item of j.records){const row=el('article','project-conversation-row'),body=el('div');body.append(link(item.title,item.url,'project-conversation-title'),el('span','project-conversation-kind',item.kind==='learning'?'延伸（循序渐进）':'分枝（多角度分析）'));row.append(body,button('移出项目',async()=>{await request('/api/workspaces/'+id+'/members?'+new URLSearchParams({kind:item.kind,id:item.id}),{},'DELETE');await refresh();}));list.append(row);}if(!j.records.length)list.append(el('p','project-empty',projectQuery?'没有找到对话。':'从上面的两种模式开始，或加入已有对话。'));host.append(list);
    const pager=el('div','project-pager'),prev=button('上一页',()=>{projectPage--;return renderPage();}),next=button('下一页',()=>{projectPage++;return renderPage();});prev.disabled=j.page<=1;next.disabled=j.page>=j.pages;pager.append(prev,el('span','',j.page+' / '+j.pages),next);if(j.pages>1)host.append(pager);
    const manage=el('div','project-manage');const ordered=all.filter(w=>!w.archived),position=ordered.findIndex(w=>w.id===id);for(const [step,text] of [[-1,'向上排列'],[1,'向下排列']]){const move=button(text,async()=>{const ids=ordered.map(w=>w.id);[ids[position],ids[position+step]]=[ids[position+step],ids[position]];await request('/api/workspaces/order',{ids});await refresh();});move.disabled=position<0||position+step<0||position+step>=ordered.length;manage.append(move);}manage.append(button('移除项目分组',()=>{const body=el('div');body.append(el('p','','仅移除项目分组。对话回到未分组记录，学习内容和资料保留；可在“已移除”中恢复。'),button('移除分组',async()=>{await request('/api/workspaces/'+id,{},'DELETE');location.assign('/projects/');},'project-danger'));modal('移除项目分组',body);},'project-text-button'));host.append(manage);
   }catch(error){if(v===viewVersion)host.replaceChildren(el('p','project-error',error.message),link('返回项目列表','/projects/'));}

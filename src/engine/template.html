@@ -707,7 +707,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
           <label class="sr" for="ask-input">你的问题</label>
           <textarea id="ask-input" rows="1" maxlength="4000" placeholder="想到什么就问"></textarea>
           <button type="button" class="send stop" id="btn-stop" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg></button>
-          <button type="submit" class="send" id="btn-send" title="问（Enter）" aria-label="问"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="submit" class="send" id="btn-send" title="问（Enter）" aria-label="问"><svg class="send-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </div>
         <p class="hint" id="ask-status" role="status"></p>
       </div></div>
@@ -1557,7 +1557,7 @@ __SOURCES_SCRIPT__
     let body = qs.map((q) => SourceUI.attachments(q)+'<div class="cq">' + esc(q.q) + '</div><div class="ca">' + arr(q.blocks).map((b, i) => keyedBlockHTML(b, q.id + ':' + i)).join('') + '</div>').join('');
     if (pend) body += SourceUI.attachments(S.pending)+'<div class="cq">' + esc(S.pending.q) + '</div><div class="ca" id="pending">' + pendingInner() + '</div>';
     const controls = pend ? '<button type="button" class="chat-text-button" data-side-stop>停止</button>' :
-      '<button type="submit" class="chat-icon-button side-send" aria-label="发送追问" title="发送追问"'+(S.pending||!S.inputs[n.t]?.trim()?' disabled':'')+'>↑</button>';
+      '<button type="submit" class="chat-icon-button side-send" aria-label="发送追问" title="发送追问"'+(S.pending||!S.inputs[n.t]?.trim()?' disabled':'')+'><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>';
     const tools = qs.length && !pend ? '<div class="side-answer-actions">' +
       '<button type="button" class="linkish" data-go="' + esc(n.t) + '">展开学习分支</button>' +
       keepHTML(n.t) + delHTML(n.t) + '</div>' : '';

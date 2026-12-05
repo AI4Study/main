@@ -12,8 +12,8 @@
       <a class="brand" href="/">一问生枝</a>
       <a class="navitem chat-new" href="/">新对话</a>
       <nav class="workspace-modes" aria-label="切换学习模式">
-        <button class="navitem active" id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace">交叉探讨</button>
-        <button class="navitem" id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace">循序渐进学习</button>
+        <button class="navitem active" id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace">分枝（多角度分析）</button>
+        <button class="navitem" id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace">延伸（循序渐进）</button>
       </nav>
       <a class="navitem action-link history-link" href="/learn/">全部记录</a>
       <div class="workspace-history" data-chat-recent hidden>
@@ -32,7 +32,7 @@
     </aside>
     <main class="main" id="workspace" aria-labelledby="workspace-title">
       <header class="topbar">
-        <span class="workspace-mode-label" id="workspace-mode-label">交叉探讨</span>
+        <span class="workspace-mode-label" id="workspace-mode-label">分枝（多角度分析）</span>
         <button type="button" class="connect-state" id="connection-state" hidden></button>
         <button type="button" class="chat-text-button temporary-toggle" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note">临时对话</button>
       </header>
@@ -44,14 +44,14 @@
             <div data-chat-file-list hidden aria-label="本次附件"></div>
             <div class="chat-controls">
               <div data-chat-attachments></div>
-              <label class="chat-mode-field" id="discussion-style"><span class="workspace-sr">交叉探讨方式</span>
+              <label class="chat-mode-field" id="discussion-style"><span class="workspace-sr">多角度分析方式</span>
                 <select id="modes">
                   <option value="cross">文理交叉</option>
-                  <option value="levels">高低层次（理科优化）</option>
-                  <option value="branches">学科分支（文科优化）</option>
+                  <option value="levels">高低层次（偏向理科）</option>
+                  <option value="branches">学科分支（偏向文科）</option>
                 </select>
               </label>
-              <button class="chat-send" id="workspace-send" type="submit" aria-label="发送" title="发送（Enter）" disabled><span aria-hidden="true">↑</span></button>
+              <button class="chat-send" id="workspace-send" type="submit" aria-label="发送" title="发送（Enter）" disabled><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>
             </div>
           </form>
           <p class="temporary-note" id="temporary-note" hidden>这次对话不会出现在历史记录中，退出应用后清除。</p>

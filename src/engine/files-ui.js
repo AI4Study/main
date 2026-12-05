@@ -65,7 +65,7 @@
   ).join('');
  }
  function paintList(){
-  $('.file-list').innerHTML=items.length?items.map(f=>`<article class="file-item ${f.id===detailId?'current':''}"><div class="file-row"><input type="checkbox" data-select="${f.id}" aria-label="带上 ${esc(f.name)}" ${selected[f.id]?.on?'checked':''}><button class="file-name" data-preview="${f.id}" title="查看解析内容">${esc(f.name)}</button></div><p>${esc(fileLabel(f))} · ${(f.bytes/1024).toFixed(0)} KB${f.status==='ready'&&!f.opaque?' · '+f.units+' 处来源 / '+f.characters+' 字 / '+f.images+' 图':''}${f.relativePath?' · '+esc(f.relativePath):''}</p>${f.error?'<p class="file-error">'+esc(f.error)+'</p>':''}<div class="file-row">${f.images?'<label><input type="checkbox" data-vision="'+f.id+'" '+(selected[f.id]?.vision?'checked':'')+'>发送原图</label>':''}<button data-preview="${f.id}">预览</button><button data-remove="${f.id}" title="移入可恢复的已删除文件夹">移除</button></div></article>`).join(''):'<p>还没有文件。上传后可预览，再勾选随问题发送。</p>';
+  $('.file-list').innerHTML=items.length?items.map(f=>`<article class="file-item ${f.id===detailId?'current':''}"><div class="file-row"><input type="checkbox" data-select="${f.id}" aria-label="带上 ${esc(f.name)}" ${selected[f.id]?.on?'checked':''}><button class="file-name" data-preview="${f.id}" title="查看解析内容">${esc(f.name)}</button></div><p>${esc(fileLabel(f))} · ${f.bytes<1024?f.bytes+' B':(f.bytes/1024).toFixed(0)+' KB'}${f.status==='ready'&&!f.opaque?' · '+f.units+' 处来源 / '+f.characters+' 字 / '+f.images+' 图':''}${f.relativePath?' · '+esc(f.relativePath):''}</p>${f.error?'<p class="file-error">'+esc(f.error)+'</p>':''}<div class="file-row">${f.images?'<label><input type="checkbox" data-vision="'+f.id+'" '+(selected[f.id]?.vision?'checked':'')+'>发送原图</label>':''}<button data-preview="${f.id}">预览</button><button data-remove="${f.id}" title="移入可恢复的已删除文件夹">移除</button></div></article>`).join(''):'<p>还没有文件。上传后可预览，再勾选随问题发送。</p>';
   paintBar();
  }
  async function call(url,body,method='POST'){
@@ -106,7 +106,7 @@
    }else window.ThinkingStatus?.stop($('.file-message'));
   }catch(e){if(requestedScope===scope)message(e.message);}
  }
- async function upload(readEntries){
+ async function upload(readEntries,options={}){
   if(busy){message('上一次上传仍在进行。');return;}
   busy=true;
   const errors=[];
@@ -126,7 +126,7 @@
       reader.readAsDataURL(file);
      });
      const result=await call(route(),{name:file.name,base64,relativePath});
-     const attach=existing+uploaded-storedOnly<maxSelected;
+     const attach=options.attach!==false&&existing+uploaded-storedOnly<maxSelected;
      selected[result.id]={on:attach,vision:!result.opaque&&/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name),units:[]};
      items=[...items,{id:result.id,name:file.name,relativePath,bytes:file.size,status:result.opaque?'ready':'queued',opaque:result.opaque}];
      uploaded++;
@@ -149,6 +149,7 @@
    busy=false;
    pick.value=folder.value='';
   }
+  return {uploaded,errors,metadata};
  }
  const picked=list=>Array.from(list).slice(0,maxFiles+1).map(file=>({file,relativePath:file.webkitRelativePath||''}));
  function receiveDrop(transfer) {
@@ -247,7 +248,7 @@
   persist();
   paintList();
  }
- window.FileUI={selection:refs,open,refresh,clearSelection,get scope(){return scope;},isUploading:()=>busy,useDraftScope(nextScope){
+ window.FileUI={importFiles:list=>upload(()=>picked(list),{attach:false}),selection:refs,open,refresh,clearSelection,get scope(){return scope;},isUploading:()=>busy,useDraftScope(nextScope){
   const next=nextScope||defaultScope;
   if(next===scope)return;
   draftSelections.set(scope,{selected,explicitSelection});

@@ -107,3 +107,9 @@ main分支的根目录为Electron主框架：electron/、src/、tests/、package
 `/api/workspaces` 提供创建、查询、归档、恢复、排序与成员操作，详情每页 30 条；侧栏显示前五场，详情可搜索翻页。原有 `/api/projects` 仍表示学习对话，保留兼容。
 
 模型服务优先调用 `ProviderVault.configAsync/saveAsync`，Electron 使用 safeStorage 异步接口并对操作设 15 秒等待上限，兼容旧密文。公共设置、历史和页面读取不解密密钥。同步接口只保留非桌面适配兼容；不得重新在 Electron 请求路径调用。依据：[Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage)。
+
+### 本地文件夹项目（审计前候选）
+
+Electron 通过固定 IPC 动作调用原生目录选择器，`WorkspaceFolders` 在 `_workspaces/local-folders.json` 保存本机目录引用。普通 HTTP 请求不能指定任意文件夹路径。按层浏览每层最多500项，忽略隐藏项、依赖/构建目录和符号链接；导入校验相对路径、真实路径与文件大小，只复制明确选中的支持格式，每批最多50份。目录操作串行保存避免多窗口覆盖。文件解析复用 FileStore，退出停止解析。
+
+导入保留原文件及目录结构；按文件夹编号、相对路径和哈希复用未变快照，变更后生成新副本以保留历史证据。新副本默认不附到提问，用户在项目资料中勾选后发送。断开仅删除本机连接，已导入资料保留。路径不进入单场学习项目导出。原网页版使用文件夹选择上传快照，无持续目录连接。

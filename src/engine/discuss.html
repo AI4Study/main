@@ -174,7 +174,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 <link rel="stylesheet" href="/_vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/workspace-theme.css">
 <header class="chat-page-header discussion-header">
-  <h1 id="discussion-title">交叉探讨</h1>
+  <h1 id="discussion-title">分枝（多角度分析）</h1>
   <button type="button" class="chat-text-button temporary-toggle" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note">临时对话</button>
   <span class="temporary-badge" id="discussion-temporary" hidden title="退出应用后清除">临时对话</span>
   <button type="button" class="chat-text-button" id="open-quick-sessions" aria-controls="quick" aria-expanded="false" hidden>侧边追问</button>
@@ -194,7 +194,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     <div data-chat-file-list hidden aria-label="本次附件"></div>
     <div class="row">
       <div data-chat-attachments></div>
-      <label class="visually-hidden" for="modes">交叉探讨方式</label>
+      <label class="visually-hidden" for="modes">多角度分析方式</label>
       <select id="modes" class="discussion-mode"></select>
       <button type="submit" class="go" id="go">开始探讨</button>
     </div>
@@ -245,8 +245,8 @@ __SOURCES_SCRIPT__
   try { saved = JSON.parse($('discuss-data').textContent); } catch { saved = {}; }
   const MODES = [
     ['cross', '文理交叉', '意义、机制、落地决定'],
-    ['levels', '高低层次（理科优化）', '原理、机制、具体实现'],
-    ['branches', '学科分支（文科优化）', '制度、经济、社会文化'],
+    ['levels', '高低层次（偏向理科）', '原理、机制、具体实现'],
+    ['branches', '学科分支（偏向文科）', '制度、经济、社会文化'],
   ];
   const names = Object.fromEntries(MODES.map(([id, name]) => [id, name]));
   let mode = saved.mode || new URLSearchParams(location.search).get('mode') || 'cross';
@@ -275,7 +275,7 @@ __SOURCES_SCRIPT__
   function showDiscussionFrame(question) {
     const active = Boolean(currentId);
     document.body.classList.toggle('saved-discussion',active);
-    const title=active ? saved.title || question || '交叉探讨' : '交叉探讨';
+    const title=active ? saved.title || question || '分枝（多角度分析）' : '分枝（多角度分析）';
     $('discussion-title').textContent = title;
     $('discussion-title').title = title;
     $('discussion-question').textContent = active ? question || '' : '';
@@ -581,7 +581,7 @@ __SOURCES_SCRIPT__
     if (!ctx || ctx.discussionId!==currentId) return;
     quickCtx=ctx;
     window.ChatHistory.showSideAnswer($('quick'),true);
-    $('quick-f').innerHTML='<p id="quick-progress" class="side-progress" role="status"></p><form id="quick-follow-form"><div class="side-answer-input"><textarea id="quick-follow" rows="1" maxlength="2000" aria-label="写下追问" placeholder="对这段内容追问…"></textarea><button class="chat-icon-button side-send" id="quick-send" aria-label="发送追问">↑</button><button type="button" class="chat-text-button" id="quick-stop" hidden>停止</button></div><button type="button" class="chat-text-button" id="quick-retry" hidden>重试</button></form>'+
+    $('quick-f').innerHTML='<p id="quick-progress" class="side-progress" role="status"></p><form id="quick-follow-form"><div class="side-answer-input"><textarea id="quick-follow" rows="1" maxlength="2000" aria-label="写下追问" placeholder="对这段内容追问…"></textarea><button class="chat-icon-button side-send" id="quick-send" aria-label="发送追问"><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button><button type="button" class="chat-text-button" id="quick-stop" hidden>停止</button></div><button type="button" class="chat-text-button" id="quick-retry" hidden>重试</button></form>'+
       '<details><summary>保留到学习树</summary><label for="quick-project">目标学习项目</label><select id="quick-project"><option value="">'+(isTemporary()?'新建临时学习对话':'新建学习项目')+'</option></select><label for="quick-mode">保存位置</label><select id="quick-mode"><option value="branch">学习分支</option><option value="temporary">临时分支</option><option value="main">主对话</option></select><button type="button" class="btn" id="quick-keep" disabled>保留这段对话</button><p id="quick-saved" class="hint"></p></details>';
     $('quick-follow-form').onsubmit=e=>{e.preventDefault();if(ctx.draft?.trim())quickAsk(ctx,ctx.draft.trim());};
     $('quick-follow').oninput=e=>{ctx.draft=e.target.value;$('quick-send').disabled=ctx.busy||!ctx.draft.trim();};
