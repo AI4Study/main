@@ -224,7 +224,7 @@ __DIAGRAM_SCRIPT__
     const sec = ls.reduce((n, t) => { const p = String(t.course.duration || '').split(':').map(Number); return n + (p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : 0); }, 0);
     return sec ? '约 ' + Math.round(sec / 3600) + ' 小时' : '';
   }
-  const MODENAMES = { cross: '文理交叉', levels: '高低层次', branches: '学科分支' };
+  const MODENAMES = { cross: '文理交叉', levels: '高低层次（理科优化）', branches: '学科分支（文科优化）' };
   // 多视角探讨：存下来的那些，最近的在前面。点一张回去看结论
   let discussionState=null,historyEpoch=0;
   function renderDiscussions() {

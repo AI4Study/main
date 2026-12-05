@@ -244,8 +244,8 @@ __SOURCES_SCRIPT__
   try { saved = JSON.parse($('discuss-data').textContent); } catch { saved = {}; }
   const MODES = [
     ['cross', '文理交叉', '意义、机制、落地决定'],
-    ['levels', '高低层次', '原理、机制、具体实现'],
-    ['branches', '学科分支', '制度、经济、社会文化'],
+    ['levels', '高低层次（理科优化）', '原理、机制、具体实现'],
+    ['branches', '学科分支（文科优化）', '制度、经济、社会文化'],
   ];
   const names = Object.fromEntries(MODES.map(([id, name]) => [id, name]));
   let mode = saved.mode || new URLSearchParams(location.search).get('mode') || 'cross';
