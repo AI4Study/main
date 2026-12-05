@@ -25,10 +25,7 @@
         <details class="chat-overflow">
           <summary aria-label="更多功能" title="更多功能">⋯</summary>
           <div class="chat-menu">
-            <button class="navitem" id="quick-open" type="button">快速讲解</button>
-            <button class="navitem" id="import" type="button">导入项目</button>
             <a class="navitem action-link" href="/library/">课程与收藏</a>
-            <button class="navitem" id="prompts-open" type="button">提示词</button>
           </div>
         </details>
       </div>
@@ -37,6 +34,7 @@
       <header class="topbar">
         <span class="workspace-mode-label" id="workspace-mode-label">交叉探讨</span>
         <button type="button" class="connect-state" id="connection-state" hidden></button>
+        <button type="button" class="chat-text-button temporary-toggle" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note">临时对话</button>
       </header>
       <div class="workspace-chat">
         <div class="workspace-start">
@@ -56,12 +54,14 @@
               <button class="chat-send" id="workspace-send" type="submit" aria-label="发送" title="发送（Enter）" disabled><span aria-hidden="true">↑</span></button>
             </div>
           </form>
+          <p class="temporary-note" id="temporary-note" hidden>这次对话不会出现在历史记录中，退出应用后清除。</p>
           <p class="workspace-status" id="status" role="status" hidden></p>
         </div>
       </div>
     </main>
   </div>
   <div id="settings-panel" hidden></div>
+  <script src="/thinking.js"></script>
   <script src="/desktop-assets/provider-form.js"></script>
   <script src="/files-ui.js"></script>
   <script src="/desktop-assets/shared.js"></script>

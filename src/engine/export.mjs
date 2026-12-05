@@ -66,10 +66,15 @@ export function selectedAnswersHTML(qas,topic,root,name='') {
   return {name:filename+' - 学习页.html',html:standaloneHTML({title,groups:[{items}]})};
 }
 
-export function exportSnapshot(dir,root,pages,qas){
- const topic=read(path.join(dir,'topic.json'))||{},slug=path.basename(dir),temporary=new Set(pages.filter(p=>p.retention==='temporary').map(p=>p.id));
+export function retainedAnswers(pages,qas){
+ const temporary=new Set(pages.filter(p=>p.retention==='temporary').map(p=>p.id));
  let changed=true;while(changed){changed=false;for(const p of pages)if(p.id&&temporary.has(p.parent)&&!temporary.has(p.id)){temporary.add(p.id);changed=true;}}
- qas=qas.filter(q=>q.retention!=='temporary'&&!temporary.has(q.thread||''));
+ return qas.filter(q=>q.retention!=='temporary'&&!temporary.has(q.thread||''));
+}
+
+export function exportSnapshot(dir,root,pages,qas){
+ const topic=read(path.join(dir,'topic.json'))||{},slug=path.basename(dir);
+ qas=retainedAnswers(pages,qas);
  const ids=new Set(qas.map(q=>q.id)),threads=new Set(qas.map(q=>q.thread||'')),refs=new Set(qas.map(q=>q.origin?.discussionId).filter(Boolean));
  const discussions=[];let names=[];try{names=fs.readdirSync(path.join(root,'discussions'));}catch{}
  for(const name of names){
@@ -89,7 +94,7 @@ export function exportSnapshot(dir,root,pages,qas){
  const sourceStore=new FileStore(root);
  for (const q of [...qas,...discussions]) embedSourcePreviews(q.sources, sourceStore);
  const byId=new Map(qas.map(q=>[q.id,q]));
- const groups=pages.filter(p=>!temporary.has(p.id)&&threads.has(p.id)).map(p=>({
+ const groups=pages.filter(p=>threads.has(p.id)).map(p=>({
   id:id('p',p.id||'main'),title:p.id?p.title:'主线',page:p,
   items:qas.filter(q=>(q.thread||'')===p.id).map(q=>{
    const d=discussions.find(d=>d.id===q.origin?.discussionId),origin=q.origin||{},a=q.anchor||{};

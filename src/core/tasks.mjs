@@ -21,7 +21,7 @@ export class TaskStore {
     }
   }
   flush(t) {
-    writeJsonAtomic(path.join(this.dir,t.id+'.json'),t,{compact:true});
+    if (!t.meta?.temporary) writeJsonAtomic(path.join(this.dir,t.id+'.json'),t,{compact:true});
   }
   create(kind,input,meta) {
     if(this.closing) throw new Error('应用正在退出');

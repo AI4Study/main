@@ -3,8 +3,11 @@
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const first=location.pathname.split('/').filter(Boolean)[0];
  let scope=first&&!['learn','library','discuss','quick','prompts','_course'].includes(first)?first:'library',items=[],busy=false,refreshing=null,detailId='',detailData=null,lastSignature='';
- let explicitSelection=false;let selected={};try{selected=JSON.parse(localStorage.getItem('file-selection:'+scope)||'{}');}catch{}
- const persist=()=>{try{localStorage.setItem('file-selection:'+scope,JSON.stringify(selected));}catch{}paintBar();};
+ const privateScope=value=>/^temp(?:chat|files)-[0-9a-f]{32}$/.test(value);
+ let explicitSelection=false;let selected={};try{if(!privateScope(scope))selected=JSON.parse(localStorage.getItem('file-selection:'+scope)||'{}');}catch{}
+ let defaultScope=scope;
+ const draftSelections=new Map();
+ const persist=()=>{try{if(!privateScope(scope))localStorage.setItem('file-selection:'+scope,JSON.stringify(selected));}catch{}paintBar();};
  const css=document.createElement('link');css.rel='stylesheet';css.href='/files-ui.css';document.head.append(css);
  const compact=document.querySelector('[data-chat-attachments]');
  const maxFiles=50,maxSelected=12,maxBytes=25*1024*1024;
@@ -29,7 +32,9 @@
  const inlineStatus=bar.querySelector('.file-inline-status');
  let libraryTrigger;
  function message(text) {
-  $('.file-message').textContent=text;
+  const notice=$('.file-message');
+  if(window.ThinkingStatus)window.ThinkingStatus.stop(notice,text);
+  else notice.textContent=text;
   if(inlineStatus){inlineStatus.textContent=text;inlineStatus.hidden=!text||!overlay.hidden;}
  }
  const label={queued:'等待解析',parsing:'本机解析中',ready:'可用于提问',failed:'解析未完成'};
@@ -76,14 +81,30 @@
   return refresh();
  }
  async function loadList(){
+  const requestedScope=scope;
   try{
-   const j=await call(route());items=j.files||[];
+   const j=await call(route());
+   if(requestedScope!==scope)return;
+   items=j.files||[];
    for(const f of items)if(!explicitSelection&&f.autoSelect&&!Object.hasOwn(selected,f.id)){selected[f.id]={on:true,vision:f.defaultVision,units:f.defaultUnits||[]};persist();}
    const signature=JSON.stringify(items);
    if(signature!==lastSignature){lastSignature=signature;paintList();if(detailId)await preview(detailId);}
    paintBar();
-   if(detailId){const f=items.find(f=>f.id===detailId);if(f?.taskId){const task=await call('/api/tasks/'+f.taskId);if(task.status==='failed')message(task.error?.message||'任务未完成');else if(task.status==='running')message(task.progress||'正在处理文件');}}
-  }catch(e){message(e.message);}
+   if(detailId){
+    const openedFile=detailId,f=items.find(f=>f.id===openedFile);
+    if(f?.taskId){
+     const task=await call('/api/tasks/'+f.taskId);
+     if(requestedScope!==scope||openedFile!==detailId)return;
+     if(task.status==='failed')message(task.error?.message||'任务未完成');
+     else if(task.status==='running'||task.status==='queued'){
+      if(task.kind==='file-ocr'&&window.ThinkingStatus){
+       ThinkingStatus.start($('.file-message'),task.startedAt);
+       if(inlineStatus)inlineStatus.hidden=true;
+      }else message(task.progress||'正在处理文件');
+     }else window.ThinkingStatus?.stop($('.file-message'));
+    }else window.ThinkingStatus?.stop($('.file-message'));
+   }else window.ThinkingStatus?.stop($('.file-message'));
+  }catch(e){if(requestedScope===scope)message(e.message);}
  }
  async function upload(readEntries){
   if(busy){message('上一次上传仍在进行。');return;}
@@ -182,6 +203,7 @@
  window.addEventListener('dragover',event=>{if(fileDrag(event.dataTransfer))event.preventDefault();});
  window.addEventListener('drop',event=>{if(fileDrag(event.dataTransfer))event.preventDefault();});
  async function preview(id){
+  if(detailId!==id)window.ThinkingStatus?.stop($('.file-message'));
   detailId=id;const d=await call(route(id));detailData=d;const parsed=d.parsed;
   const base=route(id,'asset');
   $('.file-preview').innerHTML=`<h3>${esc(d.name)}</h3><p>${esc(fileLabel(d))}${parsed?' · '+esc(parsed.tool):''}${d.relativePath?' · '+esc(d.relativePath):''}</p><a href="${base}&name=original" download>下载原文件</a> ${d.opaque?'':'<button data-parse="'+id+'">重新解析</button>'}${d.error?'<p class="file-error">'+esc(d.error)+'</p>':''}`+
@@ -195,8 +217,14 @@
   for(const part of value.split(/[,，]/)){const m=part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);if(!m)throw Error('范围格式示例：1,3-5');const a=Number(m[1]),b=Number(m[2]||m[1]);if(a<1||b<a||b>1000)throw Error('范围超出可选来源');for(let i=a;i<=b;i++)nums.add(i);}
   return [...nums];
  }
+ function scopeHint(){
+  const temporary=privateScope(scope);
+  overlay.querySelector('header p').textContent=temporary?'临时附件 · 退出应用后清除':scope==='library'?'工作台资料库':'当前学习项目资料';
+  if(compact)bar.querySelector('.file-open').textContent=temporary?'查看临时附件':'从资料库选择';
+ }
  const open=async(trigger=bar.querySelector('.file-open'))=>{
   libraryTrigger=trigger;
+  scopeHint();
   overlay.hidden=false;
   if(inlineStatus)inlineStatus.hidden=true;
   await refresh();
@@ -208,14 +236,24 @@
   persist();
   paintList();
  }
- window.FileUI={selection:refs,open,refresh,clearSelection,async setSelection(refs,nextScope='library'){
+ window.FileUI={selection:refs,open,refresh,clearSelection,isUploading:()=>busy,useDraftScope(nextScope){
+  const next=nextScope||defaultScope;
+  if(next===scope)return;
+  draftSelections.set(scope,{selected,explicitSelection});
+  scope=next;
+  const cached=draftSelections.get(scope);
+  selected=cached?.selected||{};
+  explicitSelection=!!cached?.explicitSelection;
+  items=[];detailId='';lastSignature='';paintList();scopeHint();
+  window.FileUI.ready=reloadAfterChange();
+ },async setSelection(refs,nextScope='library'){
   await window.FileUI.ready;
   if(refreshing)await refreshing;
-  scope=nextScope;explicitSelection=true;
+  scope=defaultScope=nextScope;explicitSelection=true;
   selected=Object.fromEntries(refs.filter(r=>(r.scope||'library')===scope).map(r=>[r.id,{on:true,vision:!!r.vision,units:r.units||[]}]));
   items=[];detailId='';lastSignature='';persist();
   await refresh();
-  overlay.querySelector('header p').textContent=scope==='library'?'工作台资料库':'来源学习项目资料 · 仅发送本页勾选的文件';
+  scopeHint();
  }};
  const menu=bar.querySelector('.file-menu');
  const uploadButton=menu?.querySelector('summary');
@@ -267,7 +305,9 @@
    if(b.dataset.remove){await call(route(b.dataset.remove),{},'DELETE');delete selected[b.dataset.remove];persist();if(detailId===b.dataset.remove){detailId='';$('.file-preview').innerHTML='<p>文件已移入可恢复的已删除文件夹。</p>';}await reloadAfterChange();}
    for(const [key,action] of [['parse','parse'],['pages','parse'],['ocr','ocr']])if(b.dataset[key]){
     const pages=key==='pages'?range($('#file-pdf-pages').value):[];if(key==='pages'&&(!pages.length||pages.length>8))throw Error('请选择 1–8 个 PDF 页码');
-    b.disabled=true;await call(route(b.dataset[key],action),{pages,units:selected[b.dataset[key]]?.units||[]});message(action==='ocr'?'正在识图，可在文件详情查看进度。':'已提交本机解析任务。');await refresh();b.disabled=false;
+    b.disabled=true;await call(route(b.dataset[key],action),{pages,units:selected[b.dataset[key]]?.units||[]});if(action==='ocr'&&window.ThinkingStatus)ThinkingStatus.start($('.file-message'));
+    else message(action==='ocr'?'已提交识图任务。':'已提交本机解析任务。');
+    await refresh();b.disabled=false;
    }
   }catch(err){message(err.message);b.disabled=false;}
  });

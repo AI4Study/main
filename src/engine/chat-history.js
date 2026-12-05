@@ -115,6 +115,30 @@
     withIcon(newLink,'new');
     withIcon(aside.querySelector('.history-link'),'history');
     withIcon(aside.querySelector('#settings-open, #app-open-settings'),'settings');
+    const toolsMenu = aside.querySelector('.chat-utility .chat-menu');
+    if (window.desktop?.invoke && toolsMenu) {
+      const feedback = node('p','side-label');
+      feedback.setAttribute('role','status');
+      feedback.hidden = true;
+      toolsMenu.closest('.chat-utility').after(feedback);
+      const button = node('button','navitem','导入学习项目');
+      button.type = 'button';
+      button.addEventListener('click',async () => {
+        feedback.hidden = true;
+        button.disabled = true;
+        toolsMenu.previousElementSibling.focus();
+        try {
+          const result = await window.desktop.invoke('import');
+          if (!result.ok) throw new Error(result.error);
+        } catch (error) {
+          feedback.hidden = false;
+          feedback.textContent = '导入学习项目失败：'+error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+      toolsMenu.append(button);
+    }
     document.querySelector('.desktop-home .chat-new')?.addEventListener('click',event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
@@ -221,7 +245,54 @@
     refresh();
   }
 
-  window.ChatHistory = {mountSide};
+  function temporaryMode(button, note, {locked=false, record=false}={}) {
+    let enabled = locked || new URLSearchParams(location.search).has('temporary');
+    const privateScope = 'tempfiles-' + crypto.randomUUID().replaceAll('-','');
+    const apply = () => {
+      button.setAttribute('aria-pressed',String(enabled));
+      note.hidden = !enabled;
+      document.body.classList.toggle('temporary-chat',enabled);
+      if (!record) window.FileUI?.useDraftScope(enabled ? privateScope : null);
+    };
+    button.disabled = locked;
+    button.addEventListener('click',() => {
+      if (button.disabled) return;
+      if (window.FileUI?.isUploading()) {
+        note.textContent = '请等附件上传完成后再切换。';
+        note.hidden = false;
+        return;
+      }
+      enabled = !enabled;
+      note.textContent = '这次对话不会出现在历史记录中，退出应用后清除。';
+      const url = new URL(location.href);
+      if (enabled) url.searchParams.set('temporary','1'); else url.searchParams.delete('temporary');
+      history.replaceState(history.state,'',url);
+      apply();
+    });
+    apply();
+    return {get enabled(){return enabled;}};
+  }
+  const sideNarrow = matchMedia('(max-width:767px)');
+  const background = '#app-side,#app,.discussion-header,main.page';
+  function updateSideInert() {
+    const cover = sideNarrow.matches && document.body.classList.contains('has-side-answer');
+    for (const region of document.querySelectorAll(background)) {
+      if (cover && !region.inert) {
+        region.dataset.sideCovered = '';
+        region.inert = true;
+      } else if (!cover && Object.hasOwn(region.dataset,'sideCovered')) {
+        region.inert = false;
+        delete region.dataset.sideCovered;
+      }
+    }
+  }
+  sideNarrow.addEventListener('change',updateSideInert);
+  function showSideAnswer(panel,open) {
+    panel.hidden = !open;
+    document.body.classList.toggle('has-side-answer',open);
+    updateSideInert();
+  }
+  window.ChatHistory = {mountSide,temporaryMode,showSideAnswer};
   if (page) {
     const search = $('history-search');
     const status = $('history-message');

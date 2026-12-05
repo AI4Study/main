@@ -1,21 +1,3 @@
-window.WAIT_LINES = [
-  '正在等待模型响应',
-  '正在接收模型生成的内容',
-  '正在生成图解与说明'
-];
-window.waitLine = function (slot) {
-  const lines = window.WAIT_LINES;
-  const key = slot || 'wait';
-  const store = window.waitLine.slots || (window.waitLine.slots = {});
-  const bucket = Math.floor(Date.now() / 10000);
-  const cur = store[key];
-  if (!cur || cur.bucket !== bucket) {
-    let index = Math.floor(Math.random() * lines.length);
-    if (cur && lines.length > 1 && index === cur.index) index = (index + 1) % lines.length;
-    store[key] = { bucket, index };
-  }
-  return lines[store[key].index];
-};
 (() => {
   'use strict';
   const path = location.pathname;
@@ -37,9 +19,7 @@ window.waitLine = function (slot) {
       <details class="chat-overflow">
         <summary aria-label="更多功能" title="更多功能">⋯</summary>
         <div class="chat-menu">
-          <a class="mode" href="/quick/">快速讲解</a>
           <a class="mode" href="/library/">课程与收藏</a>
-          <a class="mode" href="/prompts/">提示词</a>
         </div>
       </details>
     </div>

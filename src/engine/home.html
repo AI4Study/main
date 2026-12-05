@@ -132,12 +132,18 @@ h1 { margin: 0 0 8px; text-align: center; font: 600 30px/1.3 var(--f-display); l
     <textarea id="q" rows="1" placeholder="想学什么？" autofocus></textarea>
     <button type="submit" class="send" id="go" title="开始（Enter）" aria-label="开始"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </form>
+  <div class="legacy-temporary" id="legacy-temporary" hidden>
+    <button type="button" class="chat-text-button temporary-toggle" id="legacy-temp-toggle" aria-pressed="false" aria-describedby="legacy-temp-note">临时对话</button>
+    <span class="temporary-note" id="legacy-temp-note" hidden>这次对话不会出现在历史记录中，退出应用后清除。</span>
+  </div>
   <div class="starters" id="starters" hidden></div>
   <p class="status" id="status" hidden></p>
   <div id="projects" hidden><h2 class="list-h">学过的主题</h2><div class="list" id="list"></div></div>
   <div id="discussions"><div class="history-tools"><label>搜索讨论记录<input id="discussion-search" type="search" placeholder="搜索题目、发言或追问"></label><button type="button" id="discussion-refresh">刷新</button></div><p id="discussion-count" role="status"></p><h2 class="list-h">交叉探讨</h2><div class="list" id="dlist"></div><div class="row"><button type="button" id="discussion-prev">上一页</button><span id="discussion-page"></span><button type="button" id="discussion-next">下一页</button></div></div>
   <div id="models" hidden><h2 class="list-h">思维模型</h2><div class="mlist" id="mlist"></div></div>
 </main>
+<script src="/thinking.js"></script>
+<script src="/chat-history.js"></script>
 <script src="/shell.js"></script>
 <script src="/_vendor/purify.min.js"></script>
 <script type="application/json" id="home-data">__HOME_JSON__</script>
@@ -157,6 +163,8 @@ __DIAGRAM_SCRIPT__
   }
   let data = { topics: [], models: [], page: 0 };
   try { data = JSON.parse($('home-data').textContent); } catch { /* 直接双击打开的文件，没有数据 */ }
+  const temporary = !library && !data.course && window.ChatHistory?.temporaryMode($('legacy-temp-toggle'),$('legacy-temp-note'));
+  $('legacy-temporary').hidden = !temporary;
 
   // 多久以前
   function ago(iso) {
@@ -172,7 +180,7 @@ __DIAGRAM_SCRIPT__
   }
   // 一个项目一张卡片，右下角能删（课程那张叠起来的卡片不能删）
   const card = (t) => '<div class="pw"><a class="proj" href="/' + encodeURIComponent(t.slug) + '/"><b>' + esc(t.title) + '</b><p>' + esc(t.last || t.scope) + '</p><span>' +
-    [t.count ? t.count + ' 个问题' : '', t.preparing ? (typeof waitLine === 'function' ? waitLine('home') : '正在准备') : '', ago(t.at)].filter(Boolean).join(' · ') + '</span></a>' +
+    (t.preparing ? ThinkingStatus.markup(Date.parse(t.at)) : [t.count ? t.count + ' 个问题' : '', ago(t.at)].filter(Boolean).join(' · ')) + '</span></a>' +
     '<button type="button" class="pdel' + (delArm === t.slug ? ' arm' : '') + '" data-del="' + esc(t.slug) + '"' + (deleting.has(t.slug) ? ' disabled' : '') + '>' + delLabel(t.slug) + '</button></div>';
   // 删除要点两下：第一下变成「确定删除」，再点才删；点到别处、过 5 秒就恢复。按项目记着，每隔几秒重画列表也还在
   let delArm = null;
@@ -342,7 +350,7 @@ __DIAGRAM_SCRIPT__
     $('go').disabled = true;
     say('');
     try {
-      const r = await fetch('/api/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: text }) });
+      const r = await fetch('/api/new', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q:text, temporary:!!temporary?.enabled }) });
       const j = await r.json();
       if (!r.ok || !j.slug) throw new Error(j.error || 'new');
       location.href = '/' + encodeURIComponent(j.slug) + '/?ask=' + encodeURIComponent(text);

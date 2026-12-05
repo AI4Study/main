@@ -5,6 +5,7 @@ import {Worker} from 'node:worker_threads';
 import {EXTENSIONS,MAX_UPLOAD} from './file-parser.mjs';
 const ID=/^[a-f0-9-]{36}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 import {writeJsonAtomic} from './json-storage.mjs';
+import {isTemporaryChat,isTemporaryUpload,isTemporaryScope} from './temporary-session.mjs';
 const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
 const originalName = record => record.opaque ? 'original.bin' : 'original.'+record.ext;
 const cleanName = name => String(name || '').replace(/[\\/\x00-\x1f\x7f]/g,'_').trim().slice(0,180);
@@ -15,11 +16,13 @@ function cleanRelativePath(value,name) {
  return folders.length ? [...folders,name].join('/') : '';
 }
 export class FileStore {
- constructor(root){this.root=root;}
+ constructor(root,temporaryRoot=root){this.root=root;this.temporaryRoot=temporaryRoot;}
  base(scope='library'){
   if(scope==='library')return path.join(this.root,'_library');
-  if(!SLUG.test(scope)||!fs.existsSync(path.join(this.root,scope,'topic.json')))throw Error('找不到学习项目');
-  return path.join(this.root,scope,'source');
+  if(isTemporaryUpload(scope))return path.join(this.temporaryRoot,'_uploads',scope);
+  const root=isTemporaryChat(scope)?this.temporaryRoot:this.root;
+  if(!SLUG.test(scope)||!fs.existsSync(path.join(root,scope,'topic.json')))throw Error('找不到学习项目');
+  return path.join(root,scope,'source');
  }
  dir(scope,id){if(!ID.test(String(id)))throw Error('文件编号无效');return path.join(this.base(scope),id);}
  write(scope,id,record){writeJsonAtomic(path.join(this.dir(scope,id),'record.json'),record,{compact:true});return record;}
@@ -58,7 +61,7 @@ export class FileStore {
   }).then(parsed=>{this.write(scope,id,{...this.get(scope,id),status:'ready',parsed,error:null});return parsed;}).catch(e=>{try{this.write(scope,id,{...this.get(scope,id),status:'failed',error:e.message});}catch{}throw e;}).finally(()=>{clearTimeout(timer);worker.terminate();});
   return {done,kill:()=>{worker.terminate();rejectDone(Error('已停止文件解析，原文件保留'));}};
  }
- remove(scope,id){const dir=this.dir(scope,id),trash=path.join(this.root,'_deleted','文件');fs.mkdirSync(trash,{recursive:true});fs.renameSync(dir,path.join(trash,id+'-'+Date.now()));}
+ remove(scope,id){const dir=this.dir(scope,id),trash=path.join(isTemporaryScope(scope)?this.temporaryRoot:this.root,'_deleted','文件');fs.mkdirSync(trash,{recursive:true});fs.renameSync(dir,path.join(trash,id+'-'+Date.now()));}
  copy(ref,scope){const r=this.get(ref.scope||'library',ref.id);if(r.status!=='ready')throw Error('请等文件解析完成再开始学习');const dest=this.dir(scope,r.id);fs.mkdirSync(this.base(scope),{recursive:true});if(!fs.existsSync(dest))fs.cpSync(this.dir(ref.scope||'library',r.id),dest,{recursive:true});this.write(scope,r.id,{...r,scope,autoSelect:true,defaultVision:ref.vision===true,defaultUnits:ref.units||[]});return {...ref,scope};}
  asset(scope,id,name){const r=this.get(scope,id),dir=this.dir(scope,id);if(name==='original')return {file:path.join(dir,originalName(r)),name:r.name};if(!r.parsed?.images.some(i=>i.name===name))throw Error('预览图片不存在');return {file:path.join(dir,'preview',name)};}
  context(refs,query=''){

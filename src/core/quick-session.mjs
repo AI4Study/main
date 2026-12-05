@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {sanitizeSVG} from './svg.mjs';
 import {writeJsonAtomic as write} from './json-storage.mjs';
 
@@ -28,7 +29,7 @@ export function quickPrompt(question,history=[],context='') {
 }
 
 // Carrying is explicit and never triggers another model request. Deterministic IDs make retries safe.
-export function carryQuick(root,input) {
+export function carryQuick(root,input,{temporary=false}={}) {
   const transfer=String(input.transferId||'');
   if(!ID.test(transfer))throw Error('缺少有效的保存编号');
   if(!['main','branch','temporary'].includes(input.mode))throw Error('请选择主对话、学习树或临时分支');
@@ -36,7 +37,7 @@ export function carryQuick(root,input) {
   const turns=input.turns.map(t=>({question:String(t?.question||'').trim().slice(0,2000),blocks:quickBlocks(t?.blocks)}));
   if(turns.some(t=>!t.question||!t.blocks.length))throw Error('讲解内容不完整，尚未保存');
   let slug=String(input.slug||'');const created=!slug;
-  if(created)slug='quick-'+transfer;
+  if(created)slug=temporary?'tempchat-'+createHash('sha256').update(transfer).digest('hex').slice(0,32):'quick-'+transfer;
   if(!ID.test(slug))throw Error('学习项目无效');
   const dir=path.join(root,slug),topicFile=path.join(dir,'topic.json');
   const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
@@ -58,7 +59,7 @@ export function carryQuick(root,input) {
   }
   const thread=input.mode==='main'?'':'quick-'+transfer;
   fs.mkdirSync(qaDir,{recursive:true});
-  if(created&&!fs.existsSync(topicFile))write(topicFile,{schema:2,slug,title:turns[0].question.slice(0,40),scope:turns[0].question,order:'concrete',createdAt:new Date().toISOString(),quickTransfer:transfer,starters:[],sources:[]});
+  if(created&&!fs.existsSync(topicFile))write(topicFile,{schema:2,slug,...(temporary?{temporary:true}:{}),title:turns[0].question.slice(0,40),scope:turns[0].question,order:'concrete',createdAt:new Date().toISOString(),quickTransfer:transfer,starters:[],sources:[]});
   const now=Date.now();
   turns.forEach((turn,i)=>{
     const id='quick-'+transfer+'-'+i;
