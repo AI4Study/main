@@ -182,6 +182,7 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 </header>
 <main class="page" aria-labelledby="discussion-title">
   <section class="origin" id="origin" hidden></section>
+  <div id="discussion-files"></div>
   <p class="discussion-question" id="discussion-question" hidden></p>
   <form class="discussion-setup chat-composer" id="discussion-setup" aria-label="新探讨">
     <label class="visually-hidden" for="q">想探讨的问题</label>
@@ -347,7 +348,7 @@ __SOURCES_SCRIPT__
   function showStatements(list) {
     $('grid').innerHTML = (list || []).map(card).join('');
     locateSource();
-    SourceUI.enhance(document,[{...saved,id:currentId}]);
+    if(saved.sources)SourceUI.enhance(document,[{...saved,id:currentId}]);
     if (followArm) { const el = document.querySelector('.fup-in'); if (el) el.focus({ preventScroll: true }); }
     if (!$('quick').hidden) fixQuick();
   }
@@ -817,18 +818,32 @@ __SOURCES_SCRIPT__
   async function acceptSummary(){return saveIntegration('summary');}
 
   // ---------- 跑一场 ----------
+  function renderDiscussionSources() {
+    $('discussion-files').innerHTML=SourceUI.attachments(saved);
+    document.querySelector('main.page').dataset.sourceRecord=currentId;
+    $('discussion-sources').innerHTML=SourceUI.notes({...saved,id:currentId});
+  }
+  async function loadDiscussionSources(id) {
+    const response=await fetch('/api/discussions/'+encodeURIComponent(id));
+    if(!response.ok)return;
+    const discussion=await response.json();
+    if(id!==currentId)return;
+    saved.sources=discussion.sources;
+    saved.sourceContext=discussion.sourceContext;
+    renderDiscussionSources();
+    SourceUI.enhance(document,[discussion]);
+  }
   if (currentId) loadQuickSessions(currentId).catch(()=>{});
   if (saved.statements) {
     $('discussion-map-link').hidden = !saved.map;
     window.__statements = saved.statements;
-    document.querySelector('main.page').dataset.sourceRecord=currentId;$('discussion-sources').innerHTML=SourceUI.notes({...saved,id:currentId});
-    if(saved.sources?.length){const p=document.createElement('p');p.className='file-source-note';p.textContent='本场资料：'+saved.sources.map(s=>s.name+'（'+s.units.map(u=>u.label).join('、')+'）').join('；');$('origin').hidden=false;$('origin').append(p);}
+    renderDiscussionSources();
     showStatements(saved.statements);
     showMap(saved.map, saved.note);
   } else {
     window.__statements = [];
   }
-  async function watchDiscussion(response,session,startedAt=Date.now()) {
+  async function watchDiscussion(response,session,startedAt=Date.now(),sentFiles=[]) {
     discussionRunning=true;$('go').disabled=true;$('stop').hidden=false;$('resume-discussion').hidden=true;
     let ended=false;
     ThinkingStatus.start($('status'),startedAt);
@@ -852,10 +867,20 @@ __SOURCES_SCRIPT__
           const line=buf.slice(0,at);buf=buf.slice(at+1);if(!line.trim())continue;const o=JSON.parse(line);
           if(session!==epoch){await reader.cancel();return;}
           if(o.taskId)taskId=o.taskId;
-          if(o.id){currentId=o.id;saved.id=o.id;history.replaceState(null,'','/discuss/'+encodeURIComponent(o.id)+'/');showDiscussionFrame(saved.question);window.ChatHistory?.refresh();}
+          if(o.id){
+            const isNew=!currentId;
+            currentId=o.id;saved.id=o.id;
+            history.replaceState(null,'','/discuss/'+encodeURIComponent(o.id)+'/');
+            showDiscussionFrame(saved.question);
+            if(isNew){
+              if(sentFiles.length)window.FileUI?.clearSelection(sentFiles);
+              loadDiscussionSources(currentId).catch(()=>{});
+            }
+            window.ChatHistory?.refresh();
+          }
           if(o.stages){Object.assign(previews,o.stages);renderStages(previews);}
           if(o.statement){const i=statements.findIndex(s=>s.id===o.statement.id);if(i>=0)statements[i]=o.statement;else statements.push(o.statement);window.__statements=statements;saved.statements=statements;renderStages(previews);}
-          if(o.done){ended=true;discussionRunning=false;fetch('/api/discussions/'+currentId).then(r=>r.json()).then(d=>{if(d.id!==currentId)return;saved.sources=d.sources;saved.sourceContext=d.sourceContext;document.querySelector('main.page').dataset.sourceRecord=currentId;$('discussion-sources').innerHTML=SourceUI.notes({...d,id:currentId});SourceUI.enhance(document,[d]);}).catch(()=>{});showMap(o.map,o.note);$('discussion-map-link').hidden=!o.map;saved.status='completed';ThinkingStatus.stop($('status'),'');}
+          if(o.done){ended=true;discussionRunning=false;if(!saved.sources)loadDiscussionSources(currentId).catch(()=>{});showMap(o.map,o.note);$('discussion-map-link').hidden=!o.map;saved.status='completed';ThinkingStatus.stop($('status'),'');}
           if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
         }
       }
@@ -876,7 +901,7 @@ __SOURCES_SCRIPT__
     integrationTarget=compatibleOrigin()?.slug||'_new';integrationTitle='';integrationRole='';integrationBusy=false;integrationNotice='';
     window.__statements=[];$('discussion-sources').innerHTML='';document.querySelector('main.page').dataset.sourceRecord='';$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
     quickCtx=null;quickSessions=new Map();hideQuick();quickList();
-    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,temporary:saved.temporary,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch);
+    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,temporary:saved.temporary,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch,Date.now(),selectedFiles);
   });
   async function openProgress(resume) {
     const button = $('resume-discussion');

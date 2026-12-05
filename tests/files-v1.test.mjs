@@ -41,6 +41,17 @@ test('upload APIs run in background, ground learning/discussion/OCR in selected 
  t.after(()=>engine.close());const post=(u,b,method='POST')=>fetch(engine.origin+u,{method,headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(b)});const get=u=>fetch(engine.origin+u).then(r=>r.json());
  async function wait(id){for(let i=0;i<300;i++){const j=await get('/api/tasks/'+id);if(j.status==='completed')return j;if(j.status==='failed')throw Error(j.error.message);await new Promise(r=>setTimeout(r,10));}throw Error('task did not complete');}
  const up=await (await post('/api/files?scope=sample',{name:'教材.pdf',base64:pdf().toString('base64')})).json();await wait(up.taskId);const f=await get('/api/files/'+up.id+'?scope=sample');assert.equal(f.status,'ready');assert.match(f.parsed.units[0].text,/ROM retains data/);
+ await t.test('a file sent from the workbench belongs to the first turn and is not selected in the new composer',async()=>{
+  const response=await post('/api/new',{q:'从教材开始',guided:true,background:true,files:[{scope:'sample',id:up.id,units:[1]}]});
+  assert.equal(response.status,202);
+  const {slug,taskId}=await response.json();
+  const task=await wait(taskId);
+  const question=await get('/'+slug+'/api/doc?path=qa/'+task.meta.qa.id);
+  assert.equal(question.data.sources[0].name,'教材.pdf');
+  assert.equal(question.data.sources[0].scope,slug);
+  const project=await get('/api/files?scope='+slug);
+  assert.equal(project.files[0].autoSelect,false);
+ });
  const rows=(await (await post('/sample/api/ask',{turns:[{content:'断电会怎样？'}],qa:{id:'file-qa',q:'断电会怎样？'},files:[{scope:'sample',id:up.id,vision:true,units:[1]}]})).text()).trim().split('\n').map(JSON.parse);assert.ok(rows.some(r=>r.done));assert.equal(rows.find(r=>r.done).sources[0].units[0].label,'第 1 页');assert.ok(calls.at(-1).messages[1].content.some(p=>p.type==='image_url'));
  model='deepseek-flash';
  const visual=await post('/sample/api/ask',{question:'请说明第 1 页的图表',qa:{id:'auto-vision-qa'},files:[{scope:'sample',id:up.id}]});

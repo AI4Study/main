@@ -2,6 +2,13 @@
 (() => {
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const units=r=>(r.sources||[]).flatMap((s,si)=>[...(s.units||[]),...(s.previews||[]).map(p=>({...p,text:'本轮发送的原图；识读结果仍需对照原件核对。',image:true}))].map((u,ui)=>({...u,previewName:u.name,name:s.name,scope:s.scope,file:s.type!=='material'?s.id:'',anchor:'source-'+String(r.id).replace(/[^\w-]/g,'_')+'-'+si+'-'+ui})));
+ function attachments(record) {
+  const files=(record.sources||[]).filter(source=>source.type!=='material'&&source.id&&source.scope&&source.name);
+  if(!files.length)return '';
+  return '<ul class="message-files" aria-label="随消息发送的附件">'+files.map(({id,scope,name})=>
+   '<li><a href="/api/files/'+encodeURIComponent(id)+'/asset?scope='+encodeURIComponent(scope)+'&amp;name=original" download title="'+esc(name)+'">'+esc(name)+'</a></li>'
+  ).join('')+'</ul>';
+ }
  function preservedAttachments(record) {
   const attachments=(record.sources||[]).filter(source=>source.metadataOnly);
   if(!attachments.length)return '';
@@ -23,9 +30,9 @@
  function enhance(root,records){
   for(const record of records){const container=root.querySelector('[data-qa="'+CSS.escape(record.id)+'"]')||root.querySelector('[data-source-record="'+CSS.escape(record.id)+'"]');if(!container)continue;
    const refs=new Map(units(record).filter(u=>u.key).map(u=>[u.key,u.anchor]));
-   const walker=document.createTreeWalker(container,NodeFilter.SHOW_TEXT),nodes=[];while(walker.nextNode())if(!walker.currentNode.parentElement.closest('.source-notes,a,code,pre'))nodes.push(walker.currentNode);
+   const walker=document.createTreeWalker(container,NodeFilter.SHOW_TEXT),nodes=[];while(walker.nextNode())if(!walker.currentNode.parentElement.closest('.source-notes,.message-files,a,code,pre'))nodes.push(walker.currentNode);
    for(const node of nodes){const text=node.textContent,re=/【资料:([\w-]+)】/g;let m,last=0,fragment=document.createDocumentFragment(),found=false;while((m=re.exec(text))){const target=refs.get(m[1]);if(!target){found=true;fragment.append(document.createTextNode(text.slice(last,m.index)+'［引用未匹配，尚未核验：'+m[1]+'］'));last=re.lastIndex;continue;}found=true;fragment.append(document.createTextNode(text.slice(last,m.index)));const a=document.createElement('a');a.href='#'+target;a.textContent='［核对原文］';a.onclick=e=>{e.preventDefault();const el=document.getElementById(target);if(el){el.closest('details').open=true;el.scrollIntoView({block:'center'});}};fragment.append(a);last=re.lastIndex;}if(found){fragment.append(document.createTextNode(text.slice(last)));node.replaceWith(fragment);}}
   }
  }
- window.SourceUI={notes,enhance};
+ window.SourceUI={notes,enhance,attachments};
 })();

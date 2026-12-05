@@ -73,10 +73,6 @@ button,input,textarea,select { font-family:inherit; }
 #main .qa > .a { border:0; border-radius:0; box-shadow:none; background:transparent; padding:8px 4px 0; gap:11px; }
 #main .qa > .a .a-text { font-size:15.5px; line-height:1.75; }
 #main .qa.summary { border-left:2px solid var(--rule); padding-left:13px; }
-#main .guide-next { background:transparent; border:0; border-top:1px solid var(--rule); border-radius:0; padding:13px 0 0; margin-top:14px; }
-#main .guide-next .guide-choice { background:var(--sheet); color:var(--ink); border:1px solid var(--rule); border-radius:8px; }
-#main .guide-next .guide-choice.primary-option { background:var(--accent-soft); border-color:var(--rule); }
-#main .guide-next .guide-choice:hover { border-color:var(--accent); }
 .view .mapview,.view .map-head { background:var(--paper); }
 .view .map-head { border-color:var(--rule); }
 .view .relation-card,.view .relation-card.current { border-radius:8px; box-shadow:none; }
@@ -243,7 +239,6 @@ body.chat-sidebar-collapsed .chat-sidebar :is(.chat-new,.mode,.navitem,.set) { j
 .chat-app .chat-controls .chat-send,.chat-app .view .ask-row .send { border-radius:50%; }
 .chat-app .chat-composer [data-chat-attachments] { margin:0; }
 .chat-app .map-head h2 { flex:1; margin:0; font-size:16px; }
-.chat-app #guide-next-title { margin:0 0 10px; font:650 15px/1.45 var(--f-body); }
 .chat-app .md h2,.study-offline .md h2 { font-size:1.12em; line-height:1.45; margin:1em 0 .45em; }
 .chat-app .md h3,.study-offline .md h3 { font-size:1.03em; line-height:1.5; margin:.9em 0 .35em; }
 .katex-display { max-width:100%; overflow-x:auto; overflow-y:hidden; padding:.12em 0; }

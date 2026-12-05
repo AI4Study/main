@@ -105,7 +105,15 @@ export class FileStore {
   return task;
  }
  remove(scope,id){const dir=this.dir(scope,id),trash=path.join(isTemporaryScope(scope)?this.temporaryRoot:this.root,'_deleted','文件');fs.mkdirSync(trash,{recursive:true});fs.renameSync(dir,path.join(trash,id+'-'+Date.now()));this.indexes.delete(scope+':'+id);}
- copy(ref,scope){const r=this.get(ref.scope||'library',ref.id);if(r.status!=='ready')throw Error('请等文件解析完成再开始学习');const dest=this.dir(scope,r.id);fs.mkdirSync(this.base(scope),{recursive:true});if(!fs.existsSync(dest))fs.cpSync(this.dir(ref.scope||'library',r.id),dest,{recursive:true});this.write(scope,r.id,{...r,scope,autoSelect:true,defaultVision:ref.vision===true,defaultUnits:ref.units||[]});return {...ref,scope};}
+ copy(ref,scope,{autoSelect=true}={}){
+  const r=this.get(ref.scope||'library',ref.id);
+  if(r.status!=='ready')throw Error('请等文件解析完成再开始学习');
+  const dest=this.dir(scope,r.id);
+  fs.mkdirSync(this.base(scope),{recursive:true});
+  if(!fs.existsSync(dest))fs.cpSync(this.dir(ref.scope||'library',r.id),dest,{recursive:true});
+  this.write(scope,r.id,{...r,scope,autoSelect,defaultVision:ref.vision===true,defaultUnits:ref.units||[]});
+  return {...ref,scope};
+ }
  asset(scope,id,name){
   const r=this.get(scope,id),dir=this.dir(scope,id);
   if(name==='original')return {file:path.join(dir,originalName(r)),name:r.name};

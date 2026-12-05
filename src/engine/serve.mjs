@@ -503,11 +503,12 @@ async function newTopic(req, res) {
   writeJson(path.join(dir, 'topic.json'), topic);
   fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
   const refs = [];
+  const startsImmediately = topic.guided && body.background === true;
   try {
     if (Array.isArray(body.files)) {
-      for (const ref of body.files.slice(0,12)) refs.push(files.copy(ref,slug));
+      for (const ref of body.files.slice(0,12)) refs.push(files.copy(ref,slug,{autoSelect:!startsImmediately}));
     }
-    if (topic.guided && body.background === true) {
+    if (startsImmediately) {
       const task = await startLearningAsk(dir,{question:q,qa:{q},files:refs,guideAction:'start'},true);
       return json(res,202,{slug,taskId:task.id});
     }
@@ -1446,7 +1447,7 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
   }
   const instructions=structured ? [learningPrompt(topic,qa,records,body),compatibilityHistory ? '【会话历史】\n'+compatibilityHistory : '', '【他现在问】\n'+qa.q] : [flatten(turns)];
   const prompt = [guidance,...instructions,attachments.text,selected.text,memory.text,structured ? correctionRule+'\n'+citationRule : ''].filter(Boolean).join('\n');
-  const t=createTask('ask',{prompt,history,images:attachments.images,qa,guided:!!guidance,outputPacing:structured&&!guidance,persistEmpty},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const t=createTask('ask',{prompt,history,images:attachments.images,qa,guided:!!guidance,outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return t;
 }
 async function executeLearning(t,ctx) {
