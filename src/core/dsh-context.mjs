@@ -164,7 +164,8 @@ export async function openDshContext(root) {
       // JSONL is a derived cache. Original QA records remain authoritative.
       // Keep a damaged log intact and rebuild the full fork in memory.
       if(!warned.has(id)){warned.add(id);console.warn('会话缓存无法读取或写入，已从原始问答恢复上下文。');}
-      const session=Session.create(id,fork?.events,undefined,fork?.count);
+      const header={id,version:SESSION_FORMAT_VERSION,createdAt:Date.now(),isSeeded:!!fork};
+      const session=Session.create(id,fork?.events,header,fork?.count);
       let turn=session.snapshotEvents().findLast(event=>event.type==='turn/start')?.data.turn??0;
       session.append(desired.flatMap(([q,a])=>turnInputs(++turn,q,a)));
       return session;

@@ -19,6 +19,17 @@ test('damaged derived session log does not block reconstruction from original sa
  store=await openDshContext(root);t.after(()=>store.close());
  assert.deepEqual(projectedTurns(await store.reconcile('main',rows)),rows.map(({question,answer})=>({question,answer})));
  assert.equal(await fs.readFile(path.join(root,logs[0]),'utf8'),'damaged derived log\n','keep damaged cache available for diagnosis');
+ await t.test('a damaged child cache restores inherited answers and its own turns',async()=>{
+  const childRows=[{id:'child',question:'子分支问题',answer:'子分支回答'}];
+  let parent=await store.reconcile('main',rows);
+  await store.reconcile('child',childRows,store.fork(parent,rows[0]));await store.close();
+  for(const file of (await fs.readdir(root,{recursive:true})).filter(f=>f.endsWith('.jsonl'))){
+   if((await fs.readFile(path.join(root,file),'utf8')).includes('子分支问题'))await fs.writeFile(path.join(root,file),'damaged child log\n');
+  }
+  store=await openDshContext(root);parent=await store.reconcile('main',rows);
+  const child=await store.reconcile('child',childRows,store.fork(parent,rows[0]));
+  assert.deepEqual(projectedTurns(child),[...rows,...childRows].map(({question,answer})=>({question,answer})));
+ });
 });
 test('learning keeps sent file snapshots and images at the exact branch cut, and preserves retention during streaming',async t=>{
  const root=await temporary(t),write=async(file,value)=>{const p=path.join(root,file);await fs.mkdir(path.dirname(p),{recursive:true});await fs.writeFile(p,JSON.stringify(value));};
