@@ -103,6 +103,11 @@ export function createMapOrganizer({snapshot,read,save,generate}) {
       pending.set(dir,Date.now()+1500);
       schedule();
     },
+    forget(dir) {
+      pending.delete(dir);
+      results.delete(dir);
+      schedule();
+    },
     status(dir) {
       const cached = read(dir);
       const status = pending.has(dir) || active === dir ? 'working' : results.has(dir) ? 'failed' : cached ? 'ready' : 'empty';

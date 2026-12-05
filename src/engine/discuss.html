@@ -274,8 +274,9 @@ __SOURCES_SCRIPT__
   function showDiscussionFrame(question) {
     const active = Boolean(currentId);
     document.body.classList.toggle('saved-discussion',active);
-    $('discussion-title').textContent = active ? question || '交叉探讨' : '交叉探讨';
-    $('discussion-title').title = active ? question || '' : '';
+    const title=active ? saved.title || question || '交叉探讨' : '交叉探讨';
+    $('discussion-title').textContent = title;
+    $('discussion-title').title = title;
     $('discussion-question').textContent = active ? question || '' : '';
     $('discussion-question').hidden = !active || !question;
     $('discussion-mode-label').textContent = names[mode];
@@ -287,9 +288,12 @@ __SOURCES_SCRIPT__
       $('temporary-note').hidden = true;
       document.body.classList.toggle('temporary-chat',isTemporary());
     }
-    document.title = (active && question ? question : '交叉探讨') + ' · 一问生枝';
+    document.title = title + ' · 一问生枝';
   }
   showDiscussionFrame(saved.question);
+  document.addEventListener('chat-renamed',event=>{
+    if(event.detail.url===location.pathname){saved.title=event.detail.title;showDiscussionFrame(saved.question);}
+  });
   if(P.get('draft')){
     $('go').disabled=true;$('status').textContent='正在准备讨论草稿，尚未向模型发送';
     draftReady=fetch('/api/discussion-draft?id='+encodeURIComponent(P.get('draft'))).then(async r=>{const j=await r.json();if(!r.ok)throw Error(j.message||'草稿不可用');origin=j.origin||null;materialIds=j.materialIds||[];$('q').value=j.question||'';mode=j.mode||mode;mark();await window.FileUI?.setSelection(j.files||[],origin?.slug||'library');await prepareMaterials();if(j.sourceContext){const details=document.createElement('details');details.innerHTML='<summary>核对本场携带的完整来源问答</summary><p>'+esc(j.sourceContext.question)+'</p><pre style="white-space:pre-wrap">'+esc(j.sourceContext.answer)+'</pre>';$('origin').append(details);}$('status').textContent='请确认题目与材料，点击“开始探讨”后才会发送。';}).catch(e=>{draftError=e;$('status').textContent=e.message;}).finally(()=>{$('go').disabled=false;});

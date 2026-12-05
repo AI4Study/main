@@ -60,6 +60,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let desktopHooks = {};
 let activeServer;
 let tasks,files,promptStore,mapOrganizer,temporaryRoot,mainContext,tempContext;
+const removingChats=new Set();
+const chatKey=(kind,id)=>kind+':'+id;
 const contextFor = id => isTemporaryChat(id) ? tempContext : mainContext;
 
 async function saveContext(sync) {
@@ -135,7 +137,7 @@ function serve(port = PORT) {
     const server = http.createServer((req, res) => {
       handle(req, res).catch((e) => {
         console.error('学习请求失败：', safeError(e));
-        if (!res.headersSent) json(res, 500, { error: 'server' });
+        if (!res.headersSent) json(res,e.status || 500,e.status ? {message:safeError(e)} : {error:'server'});
         else res.end();
       });
     });
@@ -212,7 +214,10 @@ async function handle(req, res) {
   if (parts[0] === 'api') {
     if (parts[1] === 'files') return fileAPI(req,res,url,parts);
     if (parts[1] === 'tasks') return taskAPI(req,res,url,parts);
-    if (parts[1] === 'chat-history' && req.method === 'GET') return json(res,200,chatHistory(url.searchParams));
+    if (parts[1] === 'chat-history' && parts.length===2) {
+      if(req.method==='GET')return json(res,200,chatHistory(url.searchParams));
+      return changeChatHistory(req,res,url.searchParams);
+    }
     if(req.method==='GET'&&parts[1]==='discussions'&&parts[2]&&ID.test(parts[2])){const d=getDiscussion(parts[2]);return d?json(res,200,discussionPublic(d)):json(res,404,{message:'讨论不存在'});}
     if(req.method==='GET'&&parts[1]==='discussions')return json(res,200,discussionHistory(ROOT,Object.fromEntries(url.searchParams)));
     if(parts[1]==='discussion-draft')return discussionDraft(req,res,url);
@@ -248,7 +253,11 @@ async function handle(req, res) {
     if (req.method === 'POST' && parts[1] === 'learning-page') return learningPage(req, res);
     if (req.method === 'GET' && parts[1] === 'export') return exportProject(res, url.searchParams.get('slug'), url.searchParams.get('format'), url.searchParams.get('structure') || 'outline');
     if (req.method === 'GET' && parts[1] === 'project' && parts[2] === 'zip') return zipProject(res, url.searchParams.get('slug'));
-    if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
+    if (req.method === 'DELETE' && parts[1] === 'project') {
+      const slug=url.searchParams.get('slug');
+      if(isTemporaryChat(slug))return deleteTopic(res,slug);
+      return changeChatHistory(req,res,new URLSearchParams({kind:'learning',id:slug??''}));
+    }
     return json(res, 404, { error: 'not_found' });
   }
 
@@ -363,6 +372,8 @@ async function handle(req, res) {
 }
 
 // 首页：学过的项目、收进来的思维模型
+const chatTrashRoot = () => path.join(ROOT,'_deleted','_chat');
+
 function chatHistory(params) {
   const active = new Set();
   for (const id of tasks.live.keys()) {
@@ -375,15 +386,75 @@ function chatHistory(params) {
   const status = { active: [...active] };
   if (params.has('status')) return status;
   const query = (params.get('q') || '').trim().toLocaleLowerCase().slice(0,200);
+  const deleted=params.get('view')==='deleted';
+  const root=deleted ? chatTrashRoot() : ROOT;
   const history = [
-    ...listTopics(ROOT).filter(item => !query || [item.title,item.scope,item.last].some(value => value.toLocaleLowerCase().includes(query)))
-      .map(item => ({ url:'/'+encodeURIComponent(item.slug)+'/', title:item.title, at:item.at, mode:'learning' })),
-    ...discussionRecords(ROOT,query).map(item => ({ url:'/discuss/'+encodeURIComponent(item.id)+'/', title:item.question || '未命名探讨', at:item.at, mode:item.mode || 'cross' })),
-  ].sort((a,b) => b.at.localeCompare(a.at) || a.url.localeCompare(b.url));
+    ...listTopics(root).filter(item => !query || [item.title,item.scope,item.last].some(value => value.toLocaleLowerCase().includes(query)))
+      .map(item => ({id:item.slug,kind:'learning',url:'/'+encodeURIComponent(item.slug)+'/',title:item.title,at:item.at,mode:'learning',pinnedAt:deleted?'':item.pinnedAt,canDelete:!item.course})),
+    ...discussionRecords(root,query).map(item => ({id:item.id,kind:'discussion',url:'/discuss/'+encodeURIComponent(item.id)+'/',title:item.title || item.question || '未命名探讨',at:item.at,mode:item.mode || 'cross',pinnedAt:deleted?'':item.pinnedAt,canDelete:true})),
+  ].sort((a,b) => b.pinnedAt.localeCompare(a.pinnedAt) || b.at.localeCompare(a.at) || a.url.localeCompare(b.url));
   const limit = Math.max(1,Math.min(80,Math.trunc(Number(params.get('limit')))||30));
   const pages = Math.max(1,Math.ceil(history.length/limit));
   const page = Math.max(1,Math.min(pages,Math.trunc(Number(params.get('page')))||1));
   return { ...status, records: history.slice((page-1)*limit,page*limit), page, pages, total:history.length };
+}
+
+async function changeChatHistory(req,res,params) {
+  const kind=params.get('kind');
+  const id=params.get('id') || '';
+  const learning=kind==='learning';
+  if((!learning&&kind!=='discussion') || !(learning?SLUG:ID).test(id) || isTemporaryChat(id)){
+    return json(res,400,{message:'该对话不在保存的历史记录中。'});
+  }
+  const target=learning?id:path.join('discussions',id+'.json');
+  const live=path.join(ROOT,target);
+  const trash=path.join(chatTrashRoot(),target);
+  const metadata=location=>learning?path.join(location,'topic.json'):location;
+  const key=chatKey(kind,id);
+  if(removingChats.has(key))return json(res,409,{message:'正在删除这条对话。'});
+  if(req.method==='POST'&&params.get('action')==='restore'){
+    if(!readJson(metadata(trash)))return json(res,404,{message:'已删除的对话不存在。'});
+    if(fs.existsSync(live))return json(res,409,{message:'同一位置已有其他记录，无法恢复这条对话。'});
+    fs.mkdirSync(path.dirname(live),{recursive:true});
+    fs.renameSync(trash,live);
+    if(learning)mapOrganizer.queue(live,{retry:true});
+    return json(res,200,{ok:true});
+  }
+  if(req.method==='PATCH'){
+    const change=await readBody(req,res);
+    if(change===undefined)return;
+    if(removingChats.has(key))return json(res,409,{message:'正在删除这条对话。'});
+    const record=readJson(metadata(live));
+    if(!record)return json(res,404,{message:'找不到这条对话。'});
+    if(Object.hasOwn(change||{},'title')){
+      const title=str(change.title);
+      if(!title || title.length>80)return json(res,400,{message:'请输入 1 到 80 字的标题。'});
+      record.title=title;
+      if(learning)record.manualTitle=true;
+    }else if(typeof change?.pinned==='boolean'){
+      if(change.pinned)record.historyPinnedAt=new Date().toISOString();
+      else delete record.historyPinnedAt;
+    }else return json(res,400,{message:'无法识别这个对话操作。'});
+    writeJson(metadata(live),record);
+    return json(res,200,{ok:true});
+  }
+  if(req.method!=='DELETE')return json(res,405,{message:'不支持此操作。'});
+  const record=readJson(metadata(live));
+  if(!record)return json(res,404,{message:'找不到这条对话。'});
+  if(learning&&record.course)return json(res,409,{message:'课程仍可在「课程与收藏」中查看。'});
+  if(fs.existsSync(trash))return json(res,409,{message:'已删除记录中已有同一位置的对话，请先恢复那条记录。'});
+  removingChats.add(key);
+  try{
+    const belongs=task=>learning?task.meta.slug===id:task.meta.discussionId===id;
+    await Promise.all(tasks.list().filter(belongs).map(task=>tasks.stop(task.id)));
+    for(const run of RUNS.get(live)??[])run.kill();
+    if(learning)mapOrganizer.forget(live);
+    fs.mkdirSync(path.dirname(trash),{recursive:true});
+    fs.renameSync(live,trash);
+    return json(res,200,{ok:true});
+  }finally{
+    removingChats.delete(key);
+  }
 }
 
 const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), discussions: listDiscussions(), page: codeRev() });
@@ -505,6 +576,9 @@ function partialField(text,key) {
   try{return JSON.parse('"'+m[1].replace(/\\$/,'')+'"');}catch{return '';}
 }
 function createTask(kind,input,meta) {
+  if(removingChats.has(chatKey('learning',meta.slug))||removingChats.has(chatKey('discussion',meta.discussionId))){
+    throw Object.assign(Error('这条对话正在删除。'),{status:409});
+  }
   const temporary = isTemporaryChat(meta.slug) || isTemporaryChat(meta.discussionId) || isTemporaryScope(meta.fileScope);
   return tasks.create(kind,input,temporary ? {...meta,temporary:true} : meta);
 }
@@ -517,22 +591,28 @@ function launchTask(t) {
     return executeAuxiliary(task,ctx);
   });
 }
+function unavailableChatTask({meta}) {
+  const {slug,discussionId}=meta;
+  return (SLUG.test(slug||'')&&fs.existsSync(path.join(chatTrashRoot(),slug,'topic.json'))) ||
+    (ID.test(discussionId||'')&&fs.existsSync(path.join(chatTrashRoot(),'discussions',discussionId+'.json')));
+}
 async function taskAPI(req,res,url,parts) {
   const id=parts[2],t=id?tasks.tasks.get(id):null;
   if(req.method==='GET'&&!id) {
     let list=tasks.list();const slug=url.searchParams.get('slug');
-    list=list.filter(t=>slug?t.meta.slug===slug:!t.meta.temporary);
+    list=list.filter(t=>!unavailableChatTask(t)&&(slug?t.meta.slug===slug:!t.meta.temporary));
     const entries = list.slice(0,50).map(({text, events, result, ...summary}) => {
       const blocks = arr(result?.blocks).map(({t,md,alt}) => ({t,md,alt}));
       return {...summary,...(blocks.length ? {result:{blocks}} : {})};
     });
     return json(res,200,{tasks:entries});
   }
-  if(!t)return json(res,404,{error:'not_found'});
+  if(!t||unavailableChatTask(t))return json(res,404,{error:'not_found'});
   if(req.method==='GET'&&parts[3]==='stream')return tasks.stream(t,res);
   if(req.method==='GET')return json(res,200,tasks.snapshot(t));
   if(req.method==='POST'&&parts[3]==='cancel'){await tasks.stop(id);return json(res,200,tasks.snapshot(t));}
   if(req.method==='POST'&&parts[3]==='resume'){
+    if(removingChats.has(chatKey('learning',t.meta.slug))||removingChats.has(chatKey('discussion',t.meta.discussionId)))return json(res,409,{message:'这条对话正在删除。'});
     if(tasks.live.has(id))return json(res,200,tasks.snapshot(t));
     if(t.status==='completed')return json(res,409,{error:'completed'});
     if(['ask','branch-summary','guide-diagram'].includes(t.kind)&&!projectDir(t.meta.slug))return json(res,404,{error:'project_deleted'});
@@ -1125,7 +1205,7 @@ async function prepareTopic(dir, q) {
   const out = parseObject(r.text);
   const s = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : '');
   if (out) {
-    if (s(out.title, 40)) topic.title = s(out.title, 40);
+    if (!topic.manualTitle && s(out.title, 40)) topic.title = s(out.title, 40);
     topic.scope = s(out.scope, 300) || topic.scope;
     topic.brief = s(out.brief, 12000) || topic.brief;
     if (Array.isArray(out.starters)) topic.starters = out.starters.map((x) => s(x, 200)).filter(Boolean).slice(0, 4);
