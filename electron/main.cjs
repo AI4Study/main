@@ -2,9 +2,9 @@ const {app,BrowserWindow,ipcMain,Menu,Tray,nativeImage,nativeTheme,globalShortcu
 const path=require('node:path');const fs=require('node:fs/promises');const {randomBytes}=require('node:crypto');
 app.setPath('userData',process.env.VIBE_STUDIO_DATA || path.join(app.getPath('appData'),'CognitiveStudio'));
 if(process.platform==='win32')app.setAppUserModelId('org.vibelearning.studio');
-let engine,provider,prompts,main,tray,root,quitting=false;const windows=new Set();
+let engine,provider,prompts,main,tray,root,closeWindow,quitting=false;const windows=new Set();
 const {windowBounds}=require('./window-layout.cjs');
-const {finishQuit}=require('./shutdown.cjs');
+const {createWindowClose,finishQuit}=require('./shutdown.cjs');
 const iconPath=path.join(__dirname,process.platform==='win32'?'../assets/icon.ico':'../assets/icon.png');
 function validSender(event){return engine&&event.senderFrame===event.sender.mainFrame&&windows.has(BrowserWindow.fromWebContents(event.sender))&&new URL(event.senderFrame.url).origin===engine.origin;}
 // Match the sidebar palette in workspace-theme.css.
@@ -14,7 +14,7 @@ function windowTitleBar() {
 }
 function createWindow(route='/',kind='main'){const w=new BrowserWindow({...windowBounds(kind,screen.getPrimaryDisplay().workAreaSize),title:'一问生枝',show:false,backgroundColor:'#fdfefc',titleBarStyle:process.platform==='win32'?'hidden':process.platform==='darwin'?'hiddenInset':'default',...(process.platform==='win32'?{titleBarOverlay:windowTitleBar()}:{}),icon:iconPath,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
  if(process.platform==='win32')w.setMenuBarVisibility(false);
- windows.add(w);w.webContents.on('will-navigate',(e,url)=>{try{if(new URL(url).origin!==engine.origin){e.preventDefault();if(/^https?:/.test(url))shell.openExternal(url);}}catch{e.preventDefault();}});w.webContents.setWindowOpenHandler(({url})=>{if(url.startsWith(engine.origin+'/'))showMain(new URL(url).pathname+new URL(url).search+new URL(url).hash);else if(/^https?:/.test(url))shell.openExternal(url);return {action:'deny'};});w.webContents.on('will-attach-webview',e=>e.preventDefault());w.loadURL(engine.origin+route);w.once('ready-to-show',()=>w.show());w.on('close',e=>{if(!quitting){e.preventDefault();w.hide();}});w.on('closed',()=>{windows.delete(w);if(w===main)main=null;});return w;}
+ windows.add(w);w.webContents.on('will-navigate',(e,url)=>{try{if(new URL(url).origin!==engine.origin){e.preventDefault();if(/^https?:/.test(url))shell.openExternal(url);}}catch{e.preventDefault();}});w.webContents.setWindowOpenHandler(({url})=>{if(url.startsWith(engine.origin+'/'))showMain(new URL(url).pathname+new URL(url).search+new URL(url).hash);else if(/^https?:/.test(url))shell.openExternal(url);return {action:'deny'};});w.webContents.on('will-attach-webview',e=>e.preventDefault());w.loadURL(engine.origin+route);w.once('ready-to-show',()=>w.show());w.on('close',event=>{if(!quitting){event.preventDefault();closeWindow(w).catch(()=>{if(!w.isDestroyed())w.hide();});}});w.on('closed',()=>{windows.delete(w);if(w===main)main=null;});return w;}
 function showMain(route){if(!engine)return;if(!main)main=createWindow(route||'/');else if(route)main.loadURL(engine.origin+route);main.show();if(main.isMinimized())main.restore();main.focus();}
 async function importFolder(){const result=await dialog.showOpenDialog(BrowserWindow.getFocusedWindow()||main,{title:'选择含 topic.json 的学习项目文件夹',properties:['openDirectory']});if(result.canceled)return {canceled:true};const {importProject}=await import('../src/core/project-import.mjs');const imported=await importProject(result.filePaths[0],path.join(root,'learning-data'));engine.queueMap(imported.slug);showMain('/'+imported.slug+'/');return imported;}
 async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData');const {ProviderVault}=await import('../src/core/credentials.mjs');const {PromptStore}=await import('../src/core/prompt-store.mjs');const {desktopHTTP,desktopHome}=await import('../src/desktop/http.mjs');const {startLearningEngine}=await import('../src/engine/serve.mjs');
@@ -27,7 +27,19 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
   for(const window of windows)window.setTitleBarOverlay(titleBar);
  });
  Menu.setApplicationMenu(Menu.buildFromTemplate([...(process.platform==='darwin'?[{label:'一问生枝',submenu:[{label:'关于一问生枝',role:'about'},{type:'separator'},{label:'模型设置',click:()=>showMain('/?settings=1')},{label:'退出一问生枝',role:'quit'}]}]:[]),{label:'文件',submenu:[{label:'工作台',accelerator:'CommandOrControl+1',click:()=>showMain('/')},{label:'导入学习项目…',click:()=>importFolder().catch(e=>dialog.showErrorBox('导入失败',e.message))},{type:'separator'},...(process.platform!=='darwin'?[{label:'退出一问生枝',role:'quit'}]:[])]},{label:'编辑',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'视图',submenu:[{role:'reload'},{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'},...(!app.isPackaged?[{type:'separator'},{label:'开发者工具',role:'toggleDevTools'}]:[])]},{label:'窗口',submenu:[{role:'minimize'},{role:'close'}]}]));
- const trayIcon=nativeImage.createFromPath(iconPath).resize({width:18,height:18});tray=new Tray(trayIcon);tray.setToolTip('一问生枝');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开工作台',click:()=>showMain('/')},{type:'separator'},{label:'退出',click:()=>app.quit()}]));tray.on('click',()=>showMain());main=createWindow();
+ const trayIcon=nativeImage.createFromPath(iconPath).resize({width:18,height:18});tray=new Tray(trayIcon);tray.setToolTip('一问生枝');tray.setContextMenu(Menu.buildFromTemplate([{label:'打开工作台',click:()=>showMain('/')},{type:'separator'},{label:'退出',click:()=>app.quit()}]));tray.on('click',()=>showMain());
+ const marker=path.join(root,'close-hint-seen');
+ const alreadyShown=await fs.access(marker).then(()=>true,()=>false);
+ closeWindow=createWindowClose({
+  alreadyShown,isQuitting:()=>quitting,quit:()=>app.quit(),
+  remember:()=>fs.writeFile(marker,'1',{mode:0o600}).catch(()=>{}),
+  confirm:window=>dialog.showMessageBox(window,{
+   type:'info',title:'关闭一问生枝',message:'要隐藏窗口还是退出应用？',
+   detail:'隐藏到托盘后，程序仍在后台运行。要完全退出，请选择「退出应用」，或在托盘菜单里点「退出」。',
+   buttons:['隐藏到托盘','退出应用','取消'],defaultId:0,cancelId:2,noLink:true,
+  }),
+ });
+ main=createWindow();
 }
 if(!app.requestSingleInstanceLock())app.quit();else{app.on('second-instance',()=>showMain());app.whenReady().then(boot).catch(e=>{dialog.showErrorBox('启动失败',e.message);app.exit(1);});app.on('activate',()=>{if(!quitting)showMain();});app.on('window-all-closed',()=>{});app.on('before-quit',event=>{if(!engine)return;event.preventDefault();if(quitting)return;quitting=true;finishQuit(engine,globalShortcut,app);});}
 
