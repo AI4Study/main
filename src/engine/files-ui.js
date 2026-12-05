@@ -2,7 +2,7 @@
  if(window.FileUI)return;
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const first=location.pathname.split('/').filter(Boolean)[0];
- let scope=first&&!['learn','library','discuss','quick','prompts','_course'].includes(first)?first:'library',items=[],busy=false,refreshing=null,detailId='',detailData=null,shownUnits=0,lastSignature='';
+ let scope=first&&!['projects','learn','library','discuss','quick','prompts','_course'].includes(first)?first:'library',items=[],busy=false,refreshing=null,detailId='',detailData=null,shownUnits=0,lastSignature='';
  const privateScope=value=>/^temp(?:chat|files)-[0-9a-f]{32}$/.test(value);
  let explicitSelection=false;let selected={};try{if(!privateScope(scope))selected=JSON.parse(localStorage.getItem('file-selection:'+scope)||'{}');}catch{}
  let defaultScope=scope;
@@ -247,7 +247,7 @@
   persist();
   paintList();
  }
- window.FileUI={selection:refs,open,refresh,clearSelection,isUploading:()=>busy,useDraftScope(nextScope){
+ window.FileUI={selection:refs,open,refresh,clearSelection,get scope(){return scope;},isUploading:()=>busy,useDraftScope(nextScope){
   const next=nextScope||defaultScope;
   if(next===scope)return;
   draftSelections.set(scope,{selected,explicitSelection});

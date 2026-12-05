@@ -63,14 +63,14 @@ test('background generations survive disconnect, merge concurrent saves and reco
     const publicText=JSON.stringify(await get('/api/tasks'));assert.ok(!publicText.includes(cfg.apiKey));assert.ok(!publicText.includes('"input"'));
   });
   let discussionId;
-  await t.test('roles run independently in parallel and each statement is durable before the moderator finishes',async()=>{
+  await t.test('roles run sequentially and each statement is durable before the next role finishes',async()=>{
     const g=gate();let roles=0;
     fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;
       if(p.includes('你只扮演')){roles++;if(!p.includes('文科视角'))await g.promise;return answer(statement);}
       return answer(map);
     };
-    const x=await identify(await post('/api/discuss',{question:'并行讨论',mode:'cross'}));discussionId=x.id;
-    await until(async()=>{const d=await readDiscussion(x.id);return roles===3&&d.statements.length===1;});
+    const x=await identify(await post('/api/discuss',{question:'逐个讨论',mode:'cross'}));discussionId=x.id;
+    await until(async()=>{const d=await readDiscussion(x.id);return roles===2&&d.statements.length===1;});
     await x.reader.cancel();g.resolve();
     await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');
     assert.equal((await readDiscussion(x.id)).statements.length,3);
@@ -96,16 +96,16 @@ test('background generations survive disconnect, merge concurrent saves and reco
   await t.test('HTTP 401 is visible, never retried, never completed or archived as successful',async()=>{
     let calls=0;fetcher=async()=>{calls++;return new Response('{}',{status:401});};
     const rows=(await (await post('/api/discuss',{question:'失效密钥',mode:'cross'})).text()).trim().split('\n').map(JSON.parse);
-    assert.equal(calls,3);assert.ok(!rows.some(r=>r.done));const error=rows.find(r=>r.httpStatus===401);assert.match(error.message,/密钥无效/);
+    assert.equal(calls,1);assert.ok(!rows.some(r=>r.done));const error=rows.find(r=>r.httpStatus===401);assert.match(error.message,/密钥无效/);
     const saved=await readDiscussion(rows[0].id);assert.equal(saved.status,'failed');assert.equal(saved.statements.length,0);
   });
   await t.test('retry only generates a missing role and moderator; completed roles remain saved',async()=>{
     fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;return answer(p.includes('你只扮演「理科')?'invalid':statement);};
     const rows=(await (await post('/api/discuss',{question:'阶段恢复',mode:'cross'})).text()).trim().split('\n').map(JSON.parse),x=rows[0];
-    assert.equal((await readDiscussion(x.id)).statements.length,2);let calls=0;
-    fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;if(p.includes('你只扮演')||p.includes('下面是同一题的几份'))calls++;assert.ok(!p.includes('你只扮演「文科'));assert.ok(!p.includes('你只扮演「落地'));return answer(p.includes('你只扮演')?statement:map);};
+    assert.equal((await readDiscussion(x.id)).statements.length,1);let calls=0;
+    fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;if(p.includes('你只扮演')||p.includes('下面是同一题的几份'))calls++;assert.ok(!p.includes('你只扮演「文科'));return answer(p.includes('你只扮演')?statement:map);};
     assert.equal((await post('/api/tasks/'+x.taskId+'/resume')).status,202);
-    await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');assert.equal(calls,2);assert.equal((await readDiscussion(x.id)).statements.length,3);
+    await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');assert.equal(calls,3);assert.equal((await readDiscussion(x.id)).statements.length,3);
   });
   await t.test('explicit app shutdown preserves partial main content and exposes a retry after restart',async()=>{
     const g=gate();fetcher=async(_u,o)=>delayedText('{"t":"text","md":"退出前的内容"}\n','{"t":"text","md":"后续"}',g.promise,o.signal);

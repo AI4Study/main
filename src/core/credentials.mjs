@@ -27,11 +27,21 @@ export class ProviderVault {
     const s = this.raw();
     return { baseUrl:s.baseUrl, model:s.model, protocol:s.protocol || 'chat', reasoningEffort:s.reasoningEffort || '', timeoutSeconds:timeoutFor(s), apiKey:s.encryptedKey ? this.vault.decrypt(s.encryptedKey) : '' };
   }
+  async configAsync() {
+    const s=this.raw();
+    const apiKey=s.encryptedKey ? await (this.vault.decryptAsync||this.vault.decrypt).call(this.vault,s.encryptedKey) : '';
+    return {baseUrl:s.baseUrl,model:s.model,protocol:s.protocol||'chat',reasoningEffort:s.reasoningEffort||'',timeoutSeconds:timeoutFor(s),apiKey};
+  }
   public() {
     const s = this.raw();
     return { baseUrl:s.baseUrl, model:s.model, protocol:s.protocol || 'chat', reasoningEffort:s.reasoningEffort || '', timeoutSeconds:timeoutFor(s), keySet:!!s.encryptedKey, keyStorage:this.vault.description, connection:s.connection || { status:'untested' } };
   }
-  save(input) {
+  async saveAsync(input) {
+    if(input.apiKey!==undefined&&typeof input.apiKey!=='string')throw Error('API Key 格式无效');
+    const encrypted=input.apiKey?.trim()&&this.vault.encryptAsync ? await this.vault.encryptAsync(input.apiKey.trim()) : undefined;
+    return this.save(input,encrypted);
+  }
+  save(input,encrypted) {
     const s = this.raw(), previous = this.revision(s);
     let u;
     try { u = new URL(input.baseUrl === undefined ? s.baseUrl : String(input.baseUrl).trim()); }
@@ -49,7 +59,7 @@ export class ProviderVault {
     s.timeoutPolicy = 2;
     if (input.clearKey) delete s.encryptedKey;
     if (input.apiKey !== undefined && typeof input.apiKey !== 'string') throw new Error('API Key 格式无效');
-    if (input.apiKey?.trim()) s.encryptedKey = this.vault.encrypt(input.apiKey.trim());
+    if (input.apiKey?.trim()) s.encryptedKey = encrypted ?? this.vault.encrypt(input.apiKey.trim());
     if (!input.clearKey && (!s.model || !s.encryptedKey)) throw new Error('需要模型名与 API Key');
     if (this.revision(s) !== previous) delete s.connection;
     this.write(s); return this.public();

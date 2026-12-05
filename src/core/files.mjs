@@ -8,6 +8,7 @@ import {createFileIndex,pdfPagesFromQuestion,rankFileUnits} from './file-search.
 const ID=/^[a-f0-9-]{36}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 import {writeJsonAtomic} from './json-storage.mjs';
 import {isTemporaryChat,isTemporaryUpload,isTemporaryScope} from './temporary-session.mjs';
+import {isWorkspaceId,workspaceFilesRoot} from './workspaces.mjs';
 const read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
 const originalName = record => record.opaque ? 'original.bin' : 'original.'+record.ext;
 const cleanName = name => String(name || '').replace(/[\\/\x00-\x1f\x7f]/g,'_').trim().slice(0,180);
@@ -40,6 +41,7 @@ export class FileStore {
  }
  base(scope='library'){
   if(scope==='library')return path.join(this.root,'_library');
+  if(isWorkspaceId(scope))return workspaceFilesRoot(this.root,scope);
   if(isTemporaryUpload(scope))return path.join(this.temporaryRoot,'_uploads',scope);
   const root=isTemporaryChat(scope)?this.temporaryRoot:this.root;
   if(!SLUG.test(scope)||!fs.existsSync(path.join(root,scope,'topic.json')))throw Error('找不到学习项目');

@@ -33,6 +33,7 @@ import {PromptStore} from '../core/prompt-store.mjs';
 import {modelHistory,openDshContext} from '../core/dsh-context.mjs';
 import {learningSession,roleSession,sideSession,learningHistory,sameRoleHistory,sideHistory,learningSourceRecords} from './session-context.mjs';
 import {historicalSources} from '../core/source-history.mjs';
+import {WorkspaceStore,isWorkspaceId} from '../core/workspaces.mjs';
 import {createMapOrganizer,mapOrganizationInput,organizationPrompt,normalizeOrganization} from './map-organization.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
 
@@ -60,13 +61,13 @@ const DEFAULT_LEARNER = '没有特别说明。当他从零学起：讲真概念�
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let desktopHooks = {};
 let activeServer;
-let tasks,files,promptStore,mapOrganizer,temporaryRoot,mainContext,tempContext;
+let tasks,files,promptStore,mapOrganizer,temporaryRoot,mainContext,tempContext,workspaces;
 const removingChats=new Set();
 const chatKey=(kind,id)=>kind+':'+id;
 const contextFor = id => isTemporaryChat(id) ? tempContext : mainContext;
-function attachmentContext(refs,question){
+async function attachmentContext(refs,question){
   let model='';
-  try { model=providerConfig()?.model||''; } catch { /* Preserve the usual credentials error. */ }
+  try { model=(desktopHooks.provider?.public?.()||await settings())?.model||''; } catch { /* Preserve the usual credentials error. */ }
   const autoVision=/^(?:deepseek-flash|deepseek-v4-flash-vision-exp|qwen(?:[\d.]+)?-vl(?:-[\w.-]+)?)$/i.test(model);
   return files.prepareContext(refs,question,{autoVision});
 }
@@ -86,6 +87,7 @@ export async function startLearningEngine(options = {}) {
   fs.mkdirSync(ROOT, { recursive: true, mode: 0o700 });
   temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(),'yiwen-temporary-'));
   files = new FileStore(ROOT,temporaryRoot);
+  workspaces = new WorkspaceStore(ROOT);
   promptStore = new PromptStore(ROOT);
   tasks = new TaskStore(ROOT);
   for(const t of tasks.tasks.values())if(t.status==='interrupted'){
@@ -189,10 +191,11 @@ async function handle(req, res) {
   if (await desktopHooks.onRequest?.(req, res, url)) return;
   if (url.pathname === '/learn/' && req.method === 'GET') return html(res, fs.readFileSync(path.join(HERE, 'history.html'), 'utf8'));
   if (url.pathname === '/library/' && req.method === 'GET') return html(res, homePage());
+  if (url.pathname === '/projects/' && req.method === 'GET') return html(res,fs.readFileSync(path.join(HERE,'projects.html'),'utf8'));
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
-  if(['/files-ui.js','/files-ui.css','/learning-map.js','/workspace-theme.css','/chat-history.js','/math.js','/thinking.js','/prompt-editor.js'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
+  if(['/files-ui.js','/files-ui.css','/learning-map.js','/workspace-theme.css','/chat-history.js','/math.js','/thinking.js','/prompt-editor.js','/projects.js'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
   if (url.pathname === '/shell.js' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     const script = fs.readFileSync(path.join(HERE,'shell.js'),'utf8');
@@ -219,6 +222,7 @@ async function handle(req, res) {
     return html(res, homePage(id));
   }
   if (parts[0] === 'api') {
+    if(parts[1]==='workspaces')return workspaceAPI(req,res,url,parts);
     if (parts[1] === 'files') return fileAPI(req,res,url,parts);
     if (parts[1] === 'tasks') return taskAPI(req,res,url,parts);
     if (parts[1] === 'chat-history' && parts.length===2) {
@@ -399,7 +403,7 @@ function chatHistory(params) {
     ...listTopics(root).filter(item => !query || [item.title,item.scope,item.last].some(value => value.toLocaleLowerCase().includes(query)))
       .map(item => ({id:item.slug,kind:'learning',url:'/'+encodeURIComponent(item.slug)+'/',title:item.title,at:item.at,mode:'learning',pinnedAt:deleted?'':item.pinnedAt,canDelete:!item.course})),
     ...discussionRecords(root,query).map(item => ({id:item.id,kind:'discussion',url:'/discuss/'+encodeURIComponent(item.id)+'/',title:item.title || item.question || '未命名探讨',at:item.at,mode:item.mode || 'cross',pinnedAt:deleted?'':item.pinnedAt,canDelete:true})),
-  ].sort((a,b) => b.pinnedAt.localeCompare(a.pinnedAt) || b.at.localeCompare(a.at) || a.url.localeCompare(b.url));
+  ].map(item=>({...item,workspaceId:workspaces.membership(item)?.id||''})).filter(item=>params.get('ungrouped')!=='1'||!item.workspaceId).sort((a,b) => b.pinnedAt.localeCompare(a.pinnedAt) || b.at.localeCompare(a.at) || a.url.localeCompare(b.url));
   const limit = Math.max(1,Math.min(80,Math.trunc(Number(params.get('limit')))||30));
   const pages = Math.max(1,Math.ceil(history.length/limit));
   const page = Math.max(1,Math.min(pages,Math.trunc(Number(params.get('page')))||1));
@@ -465,6 +469,37 @@ async function changeChatHistory(req,res,params) {
 }
 
 const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), discussions: listDiscussions(), page: codeRev() });
+async function workspaceAPI(req,res,url,parts){
+ const id=parts[2],action=parts[3];
+ try{
+  if(req.method==='GET'&&id==='context')return json(res,200,{workspace:workspaces.membership({kind:url.searchParams.get('kind'),id:url.searchParams.get('id')})});
+  if(req.method==='GET'&&!id)return json(res,200,{workspaces:workspaces.list(Object.fromEntries(url.searchParams))});
+  if(req.method==='POST'&&!id){const body=await readBody(req,res);if(body===undefined)return;return json(res,201,{workspace:workspaces.create(body)});}
+  if(req.method==='POST'&&id==='order'){const body=await readBody(req,res);if(body===undefined)return;return json(res,200,workspaces.reorder(body.ids));}
+  if(!isWorkspaceId(id))return json(res,400,{message:'项目编号无效'});
+  if(req.method==='POST'&&action==='restore')return json(res,200,{workspace:workspaces.restore(id)});
+  if(action==='members'){
+   if(req.method==='DELETE')return json(res,200,workspaces.detach(id,{kind:url.searchParams.get('kind'),id:url.searchParams.get('id')}));
+   if(req.method==='POST'){const body=await readBody(req,res);if(body===undefined)return;return json(res,200,{workspace:workspaces.move(id,body)});}
+  }
+  if(req.method==='GET'){
+   const workspace=workspaces.get(id),query=(url.searchParams.get('q')||'').trim().toLocaleLowerCase();
+   const all=workspaces.records(workspace).filter(r=>!query||[r.title,r.mode].join(' ').toLocaleLowerCase().includes(query));
+   const pages=Math.max(1,Math.ceil(all.length/30)),page=Math.min(pages,Math.max(1,Math.trunc(Number(url.searchParams.get('page')))||1));
+   return json(res,200,{workspace,records:all.slice((page-1)*30,page*30),page,pages,total:all.length});
+  }
+  if(req.method==='PATCH'){const body=await readBody(req,res);if(body===undefined)return;return json(res,200,{workspace:workspaces.update(id,body)});}
+  if(req.method==='DELETE')return json(res,200,workspaces.remove(id));
+  return json(res,405,{message:'不支持此操作'});
+ }catch(error){return json(res,error.status||400,{message:safeError(error)});}
+}
+function workspaceForNew(id,temporary=false){
+ if(!id)return null;
+ if(temporary)throw Object.assign(Error('临时对话不加入保存的项目'),{status:400});
+ const workspace=workspaces.get(id);
+ if(workspace.archived)throw Object.assign(Error('请先取消项目归档再开始新对话'),{status:409});
+ return workspace;
+}
 function discussionPublic(d){return {...d,summaryStale:!!d.summary&&!!arr(d.followups).length&&d.summaryRevision!==contentRevision(d),map:d.map?asMap(d.map,arr(d.statements).filter(x=>!x.absent).map(x=>x.id),d.statements):null};}
 function listDiscussions(){return discussionHistory(ROOT).discussions;}
 // course：打开的是哪门课的页（没有就是首页）
@@ -481,6 +516,7 @@ async function newTopic(req, res) {
   const q = String(body?.q ?? '').trim();
   if (!q || q.length > 4000) return json(res, 400, { error: 'q' });
   const temporary = body.temporary === true;
+  const workspace=workspaceForNew(body.workspaceId,temporary);
   if (!temporary && hasTemporaryFiles(body.files)) return json(res,400,{message:'临时附件只能用于临时对话。'});
   let slug;
   do slug = temporary ? temporaryId() : newId(); while (projectDir(slug));
@@ -509,11 +545,13 @@ async function newTopic(req, res) {
     if (Array.isArray(body.files)) {
       for (const ref of body.files.slice(0,12)) refs.push(files.copy(ref,slug,{autoSelect:!startsImmediately}));
     }
+    if(workspace)workspaces.move(workspace.id,{kind:'learning',id:slug});
     if (startsImmediately) {
       const task = await startLearningAsk(dir,{question:q,qa:{q},files:refs,guideAction:'start'},true);
       return json(res,202,{slug,taskId:task.id});
     }
   } catch (error) {
+    if(workspace)try{workspaces.detach(workspace.id,{kind:'learning',id:slug});}catch{}
     fs.rmSync(dir,{recursive:true,force:true});
     return json(res,error.status||400,{error:error.code||'files',message:safeError(error)});
   }
@@ -554,6 +592,7 @@ async function discuss(req, res) {
     ...(Number.isInteger(body.origin.start)&&Number.isInteger(body.origin.end)&&body.origin.start>=0&&body.origin.end>body.origin.start?{start:body.origin.start,end:body.origin.end}:{})
   }:null;
   const temporary = body.temporary === true || isTemporaryChat(origin?.slug);
+  const workspace=workspaceForNew(body.workspaceId||(!temporary&&origin?.slug?workspaces.membership({kind:'learning',id:origin.slug})?.id:''),temporary);
   if (!temporary && hasTemporaryFiles(body.files)) return json(res,400,{message:'临时附件只能用于临时对话。'});
   let attachments;try{attachments=await attachmentContext(body.files||[],question);}catch(e){return json(res,400,{error:'files',message:safeError(e)});}
   const id=temporary ? temporaryId() : newId(),file=discussionFile(id);
@@ -561,8 +600,9 @@ async function discuss(req, res) {
   const manualSource={type:'material',id:'discussion-'+id,name:'本场补充材料',units:material.split(/\n\s*\n/).filter(Boolean).map((text,i)=>({index:i+1,key:'D-'+id+'-'+(i+1),label:'第 '+(i+1)+' 段',text}))};
   const manualText=manualSource.units.map(u=>'【资料:'+u.key+'｜本场补充材料 · '+u.label+'】\n'+u.text).join('\n\n');
   const frozen='【题目】\n'+question+'\n\n【材料】\n'+(manualText||'没有额外材料。')+'\n'+originData.text+'\n'+attachments.text+'\n'+citationRule;
-  writeJson(file,{id,question,mode,material,origin,...(temporary?{temporary:true}:{}),statements:[],followups:[],map:null,status:'running',createdAt:new Date().toISOString(),label:'AI 模拟视角',sourceContext:originData.snapshot,materialIds:body.materialIds,sources:[...originData.sources,...(material?[manualSource]:[]),...attachments.used]});
-  const t=createTask('discuss',{id,mode,frozen,images:attachments.images,fileRefs:body.files||[]},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
+  writeJson(file,{id,question,mode,interaction:MODES[mode].interaction,material,origin,...(temporary?{temporary:true}:{}),statements:[],followups:[],map:null,status:'running',createdAt:new Date().toISOString(),label:'AI 模拟视角',sourceContext:originData.snapshot,materialIds:body.materialIds,sources:[...originData.sources,...(material?[manualSource]:[]),...attachments.used]});
+  if(workspace)try{workspaces.move(workspace.id,{kind:'discussion',id});}catch(error){fs.rmSync(file,{force:true});throw error;}
+  const t=createTask('discuss',{id,mode,interaction:MODES[mode].interaction,frozen,images:attachments.images,fileRefs:body.files||[]},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
   mergeDiscussion(id,{taskId:t.id});
   launchTask(t);
   if (body.background === true) return json(res,202,{id,taskId:t.id});
@@ -636,8 +676,9 @@ async function executeDiscussion(t,ctx) {
   const {id,mode,frozen}=t.input;
   let d=mergeDiscussion(id,{status:'running',note:'',error:null});
   if(!d)throw new Error('讨论记录已不存在');
-  const stages={},runs=new Set();let fatal=null;
-  const stage=(role,patch)=>{stages[role]={...stages[role],...patch};mergeDiscussion(id,{stages});ctx.emit({stages,phase:'role',role}, {progress:'三个视角独立陈述',stages});};
+  const roles=MODES[mode].roles,interaction=t.input.interaction||'independent';
+  const stages=Object.fromEntries(roles.map((role,index)=>[role.id,{name:role.name,position:index+1,queued:true,status:'等待前一视角发言'}])),runs=new Set();let fatal=null;
+  const stage=(role,patch)=>{stages[role]={...stages[role],...patch};const status=(stages[role].name||'视角')+'（'+stages[role].position+'/3）：'+(patch.status||'正在发言');mergeDiscussion(id,{stages});ctx.emit({stages,phase:'role',role,status},{progress:status,stages});};
   const ask=async(prompt,role)=>{
     ctx.check();if(fatal)throw fatal;
     let raw='',lastPreview=0;
@@ -652,32 +693,33 @@ async function executeDiscussion(t,ctx) {
     return r;
   };
   try {
-    const results=await Promise.allSettled(MODES[mode].roles.map(async role=>{
+    for(const [index,role] of roles.entries()){
+      ctx.check();
       const old=arr(d.statements).find(s=>s.id===role.id&&!s.absent);
-      if(old){stage(role.id,{name:role.name,status:'已保存',done:true});ctx.emit({statement:old});return old;}
-      stage(role.id,{name:role.name,status:'等待模型响应'});
+      if(old){stage(role.id,{name:role.name,status:'已保存',done:true,queued:false});ctx.emit({statement:old});continue;}
+      stage(role.id,{name:role.name,status:'等待模型响应',queued:false});
       try {
         let statement;
         for(let attempt=0;attempt<2&&!statement;attempt++){
-          const r=await ask(readPrompt('role-guidance')+'\n'+rolePrompt(mode,role,frozen),role.id);
+          const latest=getDiscussion(id),prior=roles.slice(0,index).flatMap(previous=>arr(latest?.statements).filter(s=>s.id===previous.id&&!s.absent));
+          const r=await ask(readPrompt('role-guidance')+'\n'+rolePrompt(mode,role,frozen,prior,interaction),role.id);
           statement=asStatement(role,parseModelObject(r.text));
         }
         if(!statement)throw new Error(role.name+'没有返回完整发言；可重试这个未完成阶段。');
         const latest=mergeDiscussion(id,current=>({...current,statements:[...arr(current.statements).filter(s=>s.id!==role.id),statement]}));
         await saveContext(()=>roleSession(contextFor(id),latest,role.id));
-        stage(role.id,{name:role.name,status:'已保存',done:true,preview:statement.claim});ctx.emit({statement});return statement;
+        stage(role.id,{name:role.name,status:'已保存',done:true,preview:statement.claim});ctx.emit({statement});
       }catch(e){stage(role.id,{name:role.name,status:e.message,failed:true});throw e;}
-    }));
+    }
     ctx.check();if(fatal)throw fatal;
     d=readJson(discussionFile(id));
     const present=arr(d.statements).filter(s=>!s.absent);
-    if(results.some(r=>r.status==='rejected'))throw results.find(r=>r.status==='rejected').reason;
     if(present.length<2)throw new Error('有效发言不足两份，讨论尚未完成。');
     let map=d.map;
     if(!map){
       ctx.emit({phase:'map',status:'主持人正在整理共识与分歧'},{progress:'主持人正在整理共识与分歧'});
       for(let attempt=0;attempt<2&&!map;attempt++){
-        const r=await ask(readPrompt('moderator-guidance')+'\n'+mapPrompt(mode,present));
+        const r=await ask(readPrompt('moderator-guidance')+'\n'+mapPrompt(mode,present,interaction));
         const raw=parseModelObject(r.text);if(raw)map=asMap(raw,present.map(s=>s.id),present);
       }
       if(!map)throw new Error('发言已经保存，主持人整理尚未完成；可以继续。');
@@ -1124,6 +1166,8 @@ async function integrateRequest(req,res,legacy=false){
   const temporary=isTemporaryChat(body?.id);
   if(body?.slug && isTemporaryChat(body.slug)!==temporary) return json(res,400,{message:'请选择同为临时或同为普通的学习项目。'});
   const result=integrateDiscussion(storageRoot(body?.id),{...body,...(legacy?{kind:'summary'}:{})},{learner:learner(),temporary,store:files});
+  const workspace=!temporary&&workspaces.membership({kind:'discussion',id:body.id});
+  if(workspace&&!workspace.archived&&!workspaces.membership({kind:'learning',id:result.slug}))workspaces.move(workspace.id,{kind:'learning',id:result.slug});
   const dir=projectDir(result.slug);if(dir)mapOrganizer.queue(dir);
   return json(res,200,result);
  }
@@ -1192,7 +1236,7 @@ async function learningPage(req, res) {
 async function testProvider(req, res) {
   const revision = desktopHooks.provider?.revision?.();
   let cfg;
-  try { cfg = providerConfig(); }
+  try { cfg = await providerConfig(); }
   catch { return json(res, 400, { ok:false, message:'无法读取本机密钥，请重新填写 API Key。' }); }
   if (!cfg) return json(res, 400, { ok:false, error:'no_provider', message:'请先填写 URL、模型名和 API Key。' });
   const ctrl = new AbortController();
@@ -1423,7 +1467,8 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
   let attachments;
   try {
     if (!isTemporaryChat(path.basename(dir)) && hasTemporaryFiles(body.files)) throw Error('临时附件只能用于临时对话。');
-    attachments = await attachmentContext(body.files || [],qa.q);
+    const refs=(body.files||[]).map(ref=>isWorkspaceId(ref?.scope)?files.copy(ref,path.basename(dir),{autoSelect:false}):ref);
+    attachments = await attachmentContext(refs,qa.q);
   }
   catch (error) { throw Object.assign(error,{status:400,code:'files'}); }
   const selected=materialContext(dir,Array.isArray(body.materialIds)?body.materialIds:[]),memory=structured?projectMemory(dir,qa.thread||''):{text:'',entries:[]};
@@ -1432,7 +1477,7 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
   const records=structured ? qasOf(dir) : [];
   const slug=path.basename(dir);
   let config;
-  try { config=providerConfig(); } catch { /* Start keeps the standard credential error. */ }
+  try { config=await providerConfig(); } catch { /* Start keeps the standard credential error. */ }
   const options=config ? {config,fetcher:desktopHooks.fetcher} : null;
   const conversation=structured ? await learningSession(contextFor(slug),slug,records,qa,options) : null;
   const previousSources=historicalSources(conversation?learningSourceRecords(conversation,records):[],qa.sources,files,6-attachments.images.length);
@@ -1671,9 +1716,9 @@ async function executeAuxiliary(t,ctx) {
 // 模型仅接收拼好的文字材料，不具备文件读取、联网检索或命令执行工具。
 // 返回 { done: Promise<{ text, model } 或 { error, message, text }>, kill }
 const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。你没有读文件和上网的工具，只根据用户消息里的材料回答。';
-function settings() { return desktopHooks.provider?.config() || {}; }
-function providerConfig() {
-  const s = settings();
+async function settings() { return await (desktopHooks.provider?.configAsync?.() ?? desktopHooks.provider?.config()) || {}; }
+async function providerConfig() {
+  const s = await settings();
   const baseUrl = typeof s.baseUrl === 'string' ? s.baseUrl.trim().replace(/\/$/, '') : '';
   const model = typeof s.model === 'string' ? s.model.trim() : '';
   const apiKey = typeof s.apiKey === 'string' ? s.apiKey.trim() : '';
@@ -1688,7 +1733,7 @@ async function saveProvider(req, res) {
   if (body === undefined) return;
   if (!desktopHooks.provider) return json(res, 503, { error: 'provider_unavailable' });
   try {
-    const saved=await desktopHooks.provider.save(body);
+    const saved=await (desktopHooks.provider.saveAsync?.(body) ?? desktopHooks.provider.save(body));
     queueExistingMaps(true);
     return json(res,200,saved);
   }
@@ -1712,11 +1757,13 @@ function runAgent(opts) {
 }
 function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, fast = false, images=[], history=[] }) {
   const ctrl = new AbortController();
-  let cfg;
-  try { cfg = providerConfig(); }
-  catch { return {done:Promise.resolve({error:'credentials_unavailable',message:'无法读取本机密钥。macOS升级应用后可能需要重新授权或填写 API Key；请打开模型设置重新连接。',text:''}),kill:()=>ctrl.abort()}; }
   let text = '';
   const done = (async () => {
+    let cfg;
+    onStatus('正在读取本机模型设置');
+    try { cfg = await providerConfig(); }
+    catch { return {error:'credentials_unavailable',message:'无法读取本机密钥。macOS升级应用后可能需要重新授权或填写 API Key；请打开模型设置重新连接。',text:''}; }
+    if(ctrl.signal.aborted)return {error:'cancelled',message:'已停止生成',text};
     if (!cfg) return { error: 'no_provider', message: '请先在模型设置中填写接口、模型和密钥。', text };
     try {
       text = await complete(cfg, {

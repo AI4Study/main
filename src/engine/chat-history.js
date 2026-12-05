@@ -151,13 +151,15 @@
       if(menuButton===trigger)return;
     }
     menuButton=trigger;
-    const actions=[['重命名','rename'],[item.pinnedAt?'取消置顶':'置顶','pin']];
+    const actions=[['重命名','rename'],[item.pinnedAt?'取消置顶':'置顶','pin'],['移到项目','workspace']];
     if(item.canDelete)actions.push(['删除','delete']);
     recordMenu.replaceChildren(...actions.map(([label,action])=>{
       const control=button(label,action==='delete'?'is-danger':null);
       control.addEventListener('click',()=>{
         recordMenu.hidePopover();
-        if(action==='pin'){
+        if(action==='workspace'){
+          window.ProjectUI?.chooseFor(item).catch(problem=>announce(problem.message));
+        }else if(action==='pin'){
           trigger.focus();
           changeRecord(item,action).catch(problem=>announce(problem.message));
         }else askRecordAction(item,action,trigger);
@@ -240,7 +242,7 @@
     const recent = aside.querySelector('[data-chat-recent]');
     const items = aside.querySelector('[data-chat-items]');
     const revision=++recentVersion;
-    const data = await fetchHistory({limit:18});
+    const data = await fetchHistory({limit:18,ungrouped:'1'});
     if(revision!==recentVersion)return;
     updateActive(data.active);
     lastRead = Date.now();
@@ -378,7 +380,7 @@
       if (!drawerOpen()) return;
       if (event.key === 'Escape') { open(false); return; }
       if (event.key === 'Tab') {
-        const controls = [...aside.querySelectorAll('a[href],button,summary')].filter(item => item.getClientRects().length);
+        const controls = [...aside.querySelectorAll('a[href],button,summary,input,select,textarea')].filter(item => item.getClientRects().length);
         const first = controls[0], last = controls.at(-1);
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
         if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -412,6 +414,11 @@
     document.addEventListener('visibilitychange',() => { if (!document.hidden) window.ChatHistory.refresh(); });
     setInterval(refresh,2200);
     refresh();
+    if(!document.getElementById('projects-script')){
+      const script=document.createElement('script');script.id='projects-script';script.src='/projects.js';
+      window.ProjectUIReady=new Promise((resolve,reject)=>{script.onload=()=>resolve(window.ProjectUI?.ready);script.onerror=()=>reject(Error('项目入口未能加载，请刷新页面'));});
+      window.ProjectUIReady.catch(()=>{});document.body.append(script);
+    }
   }
 
   function temporaryMode(button, note, {locked=false, record=false}={}) {

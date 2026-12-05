@@ -12,6 +12,7 @@ export function summarySources(sources=[]) {
 export const MODES = {
   cross: {
     name: '文理交叉',
+    interaction: 'independent',
     note: '同一问题，用意义、机制和落地决定三种论证方式各说一遍。',
     roles: [
       { id: 'humanities', name: '文科视角', care: '意义、规范、历史语境和谁承担后果', method: '概念辨析、规范论证、具体情境', ignore: '容易把可测量的机制说成无关紧要' },
@@ -21,6 +22,7 @@ export const MODES = {
   },
   levels: {
     name: '高低层次',
+    interaction: 'dialogue',
     note: '同一现象，从原理、机制到做到具体对象上，各看一层。',
     roles: [
       { id: 'principle', name: '原理层', care: '这件事为什么会这样，哪条规律在起作用', method: '从基本约束推导，说明什么条件下规律成立', ignore: '容易停在理想情形，不提材料、噪声和做不到的地方' },
@@ -30,6 +32,7 @@ export const MODES = {
   },
   branches: {
     name: '学科分支',
+    interaction: 'dialogue',
     note: '同一事件，从制度、经济和社会文化三条文科分支来看。',
     roles: [
       { id: 'polity', name: '制度与权力', care: '谁有权决定，规则和强制怎样改变结果', method: '找出决策者、规则、执行和反抗', ignore: '容易把一切收成权力，看不见生计和日常' },
@@ -43,7 +46,10 @@ const ROLE_SHAPE = `只输出一个 JSON 对象，不要markdown。字段：
 {"claim":"一句主张","premises":["前提"],"evidence":["依据，分清是题目材料还是你的既有知识"],"scope":"这话在什么范围内成立","uncertainty":"你还不确定什么"}
 先写 claim 字段，让学习者尽早看到一句可读主张。每个数组最多两条，整份发言控制在 350 字以内。主张必须能被题目里的事实约束。依据如果不是题目材料，写成「未独立核验：…」。你是 AI 模拟视角，不是该领域的独立专家。`;
 
-export function rolePrompt(mode, role, frozen) {
+export function rolePrompt(mode, role, frozen, previous=[],interaction=MODES[mode]?.interaction||'independent') {
+  const dialogue=interaction==='dialogue';
+  const exchange=dialogue ? '【本场交互规则】依次发言，可阅读下面已经完成的发言。先明确承接、澄清或质疑其中一个具体观点，再给出本视角的新贡献；不要重复复述整段。前人的说法是同一模型的产物，不能当作新的事实证据。可以同意，不为对立而编造异议。' : '【本场交互规则】本视角独立作答，未提供其他视角的发言。不要猜测、虚构或回应别人说过什么；保留自己的问题、证据和判断。';
+  const prior=dialogue&&previous.length?'【此前发言（模型产物，不是独立核验的资料）】\n'+JSON.stringify(previous):dialogue?'你是首个发言的视角，先提出清楚的问题框架和可供后续核查的主张。':'';
   return `你只扮演「${role.name}」。这是 AI 模拟视角。
 你关心：${role.care}
 你的方法：${role.method}
@@ -52,12 +58,15 @@ export function rolePrompt(mode, role, frozen) {
 
 ${frozen}
 
+${exchange}
+${prior}
+
 ${ROLE_SHAPE}`;
 }
 
-export function mapPrompt(mode, statements) {
+export function mapPrompt(mode, statements, interaction=MODES[mode]?.interaction||'independent') {
   const body = statements.map((s) => `【${s.id} ${s.name}】\n主张：${s.claim}\n前提：${s.premises.join('；') || '（无）'}\n依据：${s.evidence.join('；') || '（无）'}\n范围：${s.scope}\n不确定：${s.uncertainty}`).join('\n\n');
-  return `你是整理者，不新增事实，不扮演新的专家。下面是同一题的几份 AI 模拟视角，它们互不可见。
+  return `你是整理者，不新增事实，不扮演新的专家。下面是同一题的几份 AI 模拟视角。${interaction==='dialogue'?'它们依次发言，后者看过前者；识别承接、补充和实际发生的纠正，不能把附和当作独立证据相互验证。':'它们独立作答，互相不可见；寻找真实差异与一致之处。'}所有视角均由同一模型模拟，共识不等于事实已经得到独立核验。
 如果它们实质同意，就写出共识和适用边界，分歧数组留空。不要为了看起来全面而编造反对意见。
 每一项的 ids 只能从这些 id 里选：${statements.map((s) => s.id).join('、')}。一项至少引用一个真实 id。
 

@@ -346,7 +346,10 @@ __SOURCES_SCRIPT__
       '<div class="acts"><button type="button" class="linkish" data-quick="' + esc(s.id) + '">侧边追问</button> · <button type="button" class="linkish" data-follow="' + esc(s.id) + '">追问</button></div>' + fupList + fupForm + '</article>';
   }
   function showStatements(list) {
-    $('grid').innerHTML = (list || []).map(card).join('');
+    const order={cross:['humanities','science','practice'],levels:['principle','mechanism','making'],branches:['polity','economy','society']}[mode]||[];
+    $('grid').innerHTML = (list || []).slice().sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(card).join('');
+    let note=document.getElementById('discussion-interaction');if(!note){note=document.createElement('p');note.id='discussion-interaction';note.className='discussion-interaction';$('grid').before(note);}
+    note.textContent=(saved.interaction==='dialogue'?'逐轮对话：后一个视角可阅读并回应此前发言。':'独立陈述：各视角不读取其他视角的回答。')+' 所有视角均由同一模型模拟。';
     locateSource();
     if(saved.sources)SourceUI.enhance(document,[{...saved,id:currentId}]);
     if (followArm) { const el = document.querySelector('.fup-in'); if (el) el.focus({ preventScroll: true }); }
@@ -853,9 +856,9 @@ __SOURCES_SCRIPT__
     const previews={};
     function renderStages(stages){
       showStatements(statements);
-      for(const [id,st] of Object.entries(stages))if(!statements.some(s=>s.id===id)){
+      for(const [id,st] of Object.entries(stages))if(!st.queued&&!statements.some(s=>s.id===id)){
         const article=document.createElement('article');article.className='card';article.dataset.pendingRole=id;
-        article.innerHTML='<h2>'+esc(st.name||id)+'</h2><div class="md">'+StudyMath.markdown(st.preview||'')+'</div>';
+        article.innerHTML='<h2>'+esc(st.name||id)+'</h2><div class="md">'+StudyMath.markdown(st.preview||'')+'</div><p class="speaker-status">'+esc(st.status||'正在发言')+'</p>';
         $('grid').append(article);
       }
     }
@@ -896,14 +899,15 @@ __SOURCES_SCRIPT__
     const question=$('q').value.trim();if(!question){$('status').textContent='先写下问题。';return;}
     if(!(await window.appHasKey?.())){window.appOpenSettings?.();return;}
     await draftReady;if(draftError){$('status').textContent=draftError.message;return;}
+    await window.ProjectUIReady;
     await window.FileUI?.ready;
     let selectedFiles;try{selectedFiles=window.FileUI?.selection()||[];}catch(e){$('status').textContent=e.message;return;}
-    epoch++;currentId='';taskId='';discussionRunning=true;saved.question=question;saved.temporary=isTemporary();followups=[];followArm='';followContext='';followDraft='';
+    epoch++;currentId='';taskId='';discussionRunning=true;saved.question=question;saved.temporary=isTemporary();saved.interaction=mode==='cross'?'independent':'dialogue';followups=[];followArm='';followContext='';followDraft='';
     for(const key of ['id','statements','followups','summary','accepted','integrations','map','note','taskId','sources','sourceContext','summaryRevision','summaryStale'])delete saved[key];
     integrationTarget=compatibleOrigin()?.slug||'_new';integrationTitle='';integrationRole='';integrationBusy=false;integrationNotice='';
     window.__statements=[];$('discussion-sources').innerHTML='';document.querySelector('main.page').dataset.sourceRecord='';$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
     quickCtx=null;quickSessions=new Map();hideQuick();quickList();
-    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,temporary:saved.temporary,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch,Date.now(),selectedFiles);
+    watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,workspaceId:saved.temporary?'':window.ProjectUI?.workspaceId,temporary:saved.temporary,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch,Date.now(),selectedFiles);
   });
   async function openProgress(resume) {
     const button = $('resume-discussion');

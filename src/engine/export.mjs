@@ -84,7 +84,7 @@ export function exportSnapshot(dir,root,pages,qas){
   const integrations=arr(d.integrations).filter(l=>l.slug===slug&&ids.has(l.qa));
   if(!sourceKept&&!refs.has(d.id||name.slice(0,-5))&&!integrations.length)continue;
   // Whitelist persisted discussion content; no task inputs or other project links.
-  const copy={};for(const k of ['id','question','mode','material','statements','map','note','status','createdAt','followups','summary','summaryRevision','summaryPromptRevision','updatedAt','sources'])if(d[k]!==undefined)copy[k]=d[k];
+  const copy={};for(const k of ['id','question','mode','interaction','material','statements','map','note','status','createdAt','followups','summary','summaryRevision','summaryPromptRevision','updatedAt','sources'])if(d[k]!==undefined)copy[k]=d[k];
   if(copy.map)copy.map=asMap(copy.map,(copy.statements||[]).filter(s=>!s.absent).map(s=>s.id),copy.statements);
   copy.id = name.slice(0,-5);copy.integrations=integrations;
   if(sourceKept){copy.origin=d.origin;if(d.sourceContext)copy.sourceContext=d.sourceContext;copy.materialIds=d.materialIds;}

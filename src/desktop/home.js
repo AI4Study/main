@@ -81,16 +81,17 @@
     try {
       const provider = await UI.request('/api/provider');
       if (!provider.keySet) { status(); return await UI.settings(); }
+      await window.ProjectUIReady;
       await window.FileUI?.ready;
       const files = window.FileUI?.selection() || [];
       let target;
       if (current === 'discussion') {
         const discussion = await UI.request('/api/discuss', {
-          question, mode: $('modes').value, files, background: true, temporary: temporary.enabled,
+          question, mode: $('modes').value, files, background: true, temporary: temporary.enabled,workspaceId:temporary.enabled?'':window.ProjectUI?.workspaceId,
         });
         target = '/discuss/' + encodeURIComponent(discussion.id) + '/';
       } else {
-        const project = await UI.request('/api/new', {q:question,guided:true,files,background:true,temporary:temporary.enabled});
+        const project = await UI.request('/api/new', {q:question,guided:true,files,background:true,temporary:temporary.enabled,workspaceId:temporary.enabled?'':window.ProjectUI?.workspaceId});
         target = '/' + encodeURIComponent(project.slug) + '/';
       }
       window.FileUI?.clearSelection(files);
