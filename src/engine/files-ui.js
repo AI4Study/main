@@ -98,7 +98,7 @@
      if(task.status==='failed')message(task.error?.message||'任务未完成');
      else if(task.status==='running'||task.status==='queued'){
       if(task.kind==='file-ocr'&&window.ThinkingStatus){
-       ThinkingStatus.start($('.file-message'),task.startedAt);
+       ThinkingStatus.start($('.file-message'),task.startedAt,task.progress);
        if(inlineStatus)inlineStatus.hidden=true;
       }else message(task.progress||'正在处理文件');
      }else window.ThinkingStatus?.stop($('.file-message'));

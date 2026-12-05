@@ -1,10 +1,15 @@
 import {answer,array} from '../core/workflow-state.mjs';
-import {historyText,projectedTurns} from '../core/dsh-context.mjs';
+import {historyText,projectedTurns,matchingHistoryRows} from '../core/dsh-context.mjs';
 
 const answerRow = qa => ({id:qa.id,question:qa.q,answer:answer(qa),model:qa.model});
 const sourceId = qa => qa?.anchor?.qa || qa?.retell?.qa || qa?.origin?.sourceQa;
 const complete = qa => qa?.id && !qa.generating && !qa.interrupted && !qa.lesson &&
   !['summary','learning-summary'].includes(qa.kind) && answer(qa).trim();
+
+export function learningSourceRecords(session,records) {
+  const ids=new Set(matchingHistoryRows(session,records.filter(complete).map(answerRow)).map(row=>row.id));
+  return records.filter(qa=>ids.has(qa.id));
+}
 
 export async function learningSession(store, slug, records, next={}, options=null) {
   const byId=new Map(records.map(qa=>[qa.id,qa]));

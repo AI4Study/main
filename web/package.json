@@ -1,6 +1,6 @@
 {
   "name": "vibe-learning",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "一问生枝：边讲边画的学习页 + 多视角探讨，Windows 本机运行，用 OpenAI 兼容接口。",
   "type": "module",
   "private": true,

@@ -103,7 +103,7 @@ test('background generations survive disconnect, merge concurrent saves and reco
     fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;return answer(p.includes('你只扮演「理科')?'invalid':statement);};
     const rows=(await (await post('/api/discuss',{question:'阶段恢复',mode:'cross'})).text()).trim().split('\n').map(JSON.parse),x=rows[0];
     assert.equal((await readDiscussion(x.id)).statements.length,2);let calls=0;
-    fetcher=async(_u,o)=>{calls++;const p=JSON.parse(o.body).messages[1].content;assert.ok(!p.includes('你只扮演「文科'));assert.ok(!p.includes('你只扮演「落地'));return answer(p.includes('你只扮演')?statement:map);};
+    fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;if(p.includes('你只扮演')||p.includes('下面是同一题的几份'))calls++;assert.ok(!p.includes('你只扮演「文科'));assert.ok(!p.includes('你只扮演「落地'));return answer(p.includes('你只扮演')?statement:map);};
     assert.equal((await post('/api/tasks/'+x.taskId+'/resume')).status,202);
     await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');assert.equal(calls,2);assert.equal((await readDiscussion(x.id)).statements.length,3);
   });

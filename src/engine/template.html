@@ -1286,7 +1286,9 @@ __SOURCES_SCRIPT__
           // 每来一小段就重画，一帧最多画一次
           if (!p.frame) p.frame = requestAnimationFrame(() => { p.frame = 0; if (S.pending === p) renderPending(); });
         },
-        onStatus: (_status, reset) => {
+        onStatus: (status, reset) => {
+          p.status=status;
+          ThinkingStatus.start($('pending-status'),p.started,status);
           if (reset) { p.text = ''; renderPending(); }
         },
       });
@@ -1567,7 +1569,7 @@ __SOURCES_SCRIPT__
   }
   // 正在回答：写完的块照常画，最后一块边收边画；文字后面跟一个闪烁的光标
   function pendingInner() {
-    return pendingBody() + '<div class="status" id="pending-status">'+ThinkingStatus.markup(S.pending.started)+'</div>';
+    return pendingBody() + '<div class="status" id="pending-status">'+ThinkingStatus.markup(S.pending.started,S.pending.status)+'</div>';
   }
   function pendingBody() {
     const { objs, tail } = scan(S.pending.text);
@@ -2138,7 +2140,7 @@ __SOURCES_SCRIPT__
     }
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     const askStatus=$('ask-status');
-    if (busy && !$('pending-status')) ThinkingStatus.start(askStatus,S.pending.started);
+    if (busy && !$('pending-status')) ThinkingStatus.start(askStatus,S.pending.started,S.pending.status);
     else ThinkingStatus.stop(askStatus,S.sample === undefined ? '正在连接本机服务…'
       : off ? '没连上本机服务，只能看，不能问。双击 start.bat 打开页面。' : '');
     askStatus.hidden = !askStatus.textContent;

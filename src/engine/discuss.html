@@ -571,7 +571,7 @@ __SOURCES_SCRIPT__
     $('quick-stop').hidden=!ctx.busy;
     $('quick-retry').hidden=ctx.busy || !ctx.pendingQuestion;
     $('quick-keep').disabled=ctx.busy || !ctx.turns.length || $('quick-mode').value==='independent';
-    if(ctx.busy)ThinkingStatus.start($('quick-progress'),ctx.started);
+    if(ctx.busy)ThinkingStatus.start($('quick-progress'),ctx.started,ctx.status);
     else ThinkingStatus.stop($('quick-progress'),ctx.error || '');
   }
   function openQuick(ctx) {
@@ -635,7 +635,8 @@ __SOURCES_SCRIPT__
       },{
         signal:ctx.ctrl.signal,resumeTask,
         onProgress:p=>{
-          ctx.live=p.text;
+          ctx.live=p.text;ctx.status=p.status;
+          if(quickCtx===ctx)ThinkingStatus.start($('quick-progress'),ctx.started,p.status);
           if (quickCtx===ctx && $('quick-live')) $('quick-live').innerHTML=StudyMath.markdown(p.text);
         }
       });
@@ -878,6 +879,7 @@ __SOURCES_SCRIPT__
             }
             window.ChatHistory?.refresh();
           }
+          if(o.status)ThinkingStatus.start($('status'),startedAt,o.status);
           if(o.stages){Object.assign(previews,o.stages);renderStages(previews);}
           if(o.statement){const i=statements.findIndex(s=>s.id===o.statement.id);if(i>=0)statements[i]=o.statement;else statements.push(o.statement);window.__statements=statements;saved.statements=statements;renderStages(previews);}
           if(o.done){ended=true;discussionRunning=false;if(!saved.sources)loadDiscussionSources(currentId).catch(()=>{});showMap(o.map,o.note);$('discussion-map-link').hidden=!o.map;saved.status='completed';ThinkingStatus.stop($('status'),'');}

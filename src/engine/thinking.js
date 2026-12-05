@@ -1,52 +1,32 @@
 (() => {
-  const phases = [
-    '正在检索相关材料',
-    '正在补充必要背景',
-    '正在整理核心内容',
-    '正在提炼关键要点',
-    '正在归纳主要关系',
-    '正在梳理论述脉络',
-    '正在组织说明结构',
-    '正在安排内容层次',
-    '正在对应材料与观点',
-    '正在形成初步图示',
-    '正在生成可视化图例',
-    '正在完善图示内容',
-    '正在生成配套图解',
-    '正在整合文字与图示',
-    '正在统一术语表述',
-    '正在检查逻辑衔接',
-    '正在核对关键信息',
-    '正在收敛当前说明',
-    '正在复核内容完整性',
-    '正在准备呈现结果',
-  ];
-  const step = 5000;
   const timestamp = started => Number(started) || Date.now();
-  function label(started, now = Date.now()) {
+  function label(started, now = Date.now(), phase = '') {
     const elapsed = Math.max(0,now-timestamp(started));
-    return phases[Math.floor(elapsed/step)%phases.length];
+    return (phase || '正在等待模型响应') + ' · 已等待 ' + Math.floor(elapsed/1000) + ' 秒';
   }
   function draw(element, now = Date.now()) {
-    const value = label(element.dataset.thinking,now);
+    const value = label(element.dataset.thinking,now,element.dataset.thinkingPhase);
     if (element.textContent !== value) element.textContent = value;
   }
-  function start(element, started) {
+  function start(element, started, phase) {
     if (!element) return;
     element.dataset.thinking = String(timestamp(started || element.dataset.thinking));
+    if(phase!==undefined)element.dataset.thinkingPhase=String(phase);
     draw(element);
   }
   function stop(element, message) {
     if (!element) return;
     if (element.hasAttribute('data-thinking')) {
       delete element.dataset.thinking;
+      delete element.dataset.thinkingPhase;
       if (message === undefined) element.textContent = '';
     }
     if (message !== undefined) element.textContent = message;
   }
-  function markup(started) {
+  function markup(started, phase = '') {
     const clock = timestamp(started);
-    return '<span data-thinking="'+clock+'" role="status">'+label(clock)+'</span>';
+    const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    return '<span data-thinking="'+clock+'" data-thinking-phase="'+esc(phase)+'" role="status">'+esc(label(clock,Date.now(),phase))+'</span>';
   }
   window.ThinkingStatus = {start,stop,markup};
   setInterval(() => {

@@ -79,6 +79,7 @@ export async function openDshContext(root) {
   const locks=new Map();
   const fibers=[fiber];
   const shutdown=new AbortController();
+  const warned=new Set();
   let compaction;
 
   async function compact(session,turn,options) {
@@ -158,6 +159,15 @@ export async function openDshContext(root) {
       }finally{
         await handle?.close();
       }
+    }).catch(error=>{
+      if(shutdown.signal.aborted)throw error;
+      // JSONL is a derived cache. Original QA records remain authoritative.
+      // Keep a damaged log intact and rebuild the full fork in memory.
+      if(!warned.has(id)){warned.add(id);console.warn('会话缓存无法读取或写入，已从原始问答恢复上下文。');}
+      const session=Session.create(id,fork?.events,undefined,fork?.count);
+      let turn=session.snapshotEvents().findLast(event=>event.type==='turn/start')?.data.turn??0;
+      session.append(desired.flatMap(([q,a])=>turnInputs(++turn,q,a)));
+      return session;
     });
     locks.set(id,current);
     try{return await current;}
@@ -175,6 +185,11 @@ export async function openDshContext(root) {
       while(fibers.length)await fibers.pop().dispose();
     },
   };
+}
+
+export function matchingHistoryRows(session,rows) {
+  const ids=new Set(session.deriveMessages().filter(message=>message.role==='assistant').map(message=>message.id));
+  return rows.filter(row=>ids.has(messagesFor({...row,question:text(row.question,4000),answer:text(row.answer,18000)})[1].id));
 }
 
 export function projectedTurns(session,{own=false}={}) {

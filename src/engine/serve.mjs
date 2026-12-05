@@ -31,7 +31,8 @@ import {quickPrompt,quickHistory,carryQuick} from '../core/quick-session.mjs';
 import {writeJsonAtomic as writeJson} from '../core/json-storage.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
 import {modelHistory,openDshContext} from '../core/dsh-context.mjs';
-import {learningSession,roleSession,sideSession,learningHistory,sameRoleHistory,sideHistory} from './session-context.mjs';
+import {learningSession,roleSession,sideSession,learningHistory,sameRoleHistory,sideHistory,learningSourceRecords} from './session-context.mjs';
+import {historicalSources} from '../core/source-history.mjs';
 import {createMapOrganizer,mapOrganizationInput,organizationPrompt,normalizeOrganization} from './map-organization.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
 
@@ -1434,6 +1435,8 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
   try { config=providerConfig(); } catch { /* Start keeps the standard credential error. */ }
   const options=config ? {config,fetcher:desktopHooks.fetcher} : null;
   const conversation=structured ? await learningSession(contextFor(slug),slug,records,qa,options) : null;
+  const previousSources=historicalSources(conversation?learningSourceRecords(conversation,records):[],qa.sources,files,6-attachments.images.length);
+  qa.sources.push(...previousSources.sources);
   const history=conversation&&question ? modelHistory(conversation) : [];
   const compatibilityHistory=conversation&&!question ? learningHistory(conversation) : '';
   let guidance = '';
@@ -1446,8 +1449,8 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
     guidance = guidedInstruction(action,qa.guideGoal,[context,figure?.text].filter(Boolean).join('\n\n'),readPrompt('guided-tutor'));
   }
   const instructions=structured ? [learningPrompt(topic,qa,records,body),compatibilityHistory ? '【会话历史】\n'+compatibilityHistory : '', '【他现在问】\n'+qa.q] : [flatten(turns)];
-  const prompt = [guidance,...instructions,attachments.text,selected.text,memory.text,structured ? correctionRule+'\n'+citationRule : ''].filter(Boolean).join('\n');
-  const t=createTask('ask',{prompt,history,images:attachments.images,qa,guided:!!guidance,outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const prompt = [guidance,...instructions,attachments.text,selected.text,previousSources.text,memory.text,structured ? correctionRule+'\n'+citationRule : ''].filter(Boolean).join('\n');
+  const t=createTask('ask',{prompt,history,images:[...attachments.images,...previousSources.images],qa,guided:!!guidance,outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return t;
 }
 async function executeLearning(t,ctx) {
@@ -1463,7 +1466,7 @@ async function executeLearning(t,ctx) {
     const old = readJson(file) || {};
     const meta = guided && final && !interrupted ? guideOptions(objects) : null;
     const saved = {
-      ...old, ...qa, blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
+      ...old, ...qa, ...(old.retention!==undefined?{retention:old.retention}:{}), blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
       ...(meta ? {guideGoal:meta.goal || qa.guideGoal, guideOptions:meta.options} : {}),
     };
     writeJson(file,saved);
