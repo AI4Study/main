@@ -6,7 +6,7 @@ const sourceId = qa => qa?.anchor?.qa || qa?.retell?.qa || qa?.origin?.sourceQa;
 const complete = qa => qa?.id && !qa.generating && !qa.interrupted && !qa.lesson &&
   !['summary','learning-summary'].includes(qa.kind) && answer(qa).trim();
 
-export async function learningSession(store, slug, records, next={}) {
+export async function learningSession(store, slug, records, next={}, options=null) {
   const byId=new Map(records.map(qa=>[qa.id,qa]));
   const cache=new Map();
   async function sessionFor(thread, current, stack) {
@@ -21,7 +21,8 @@ export async function learningSession(store, slug, records, next={}) {
       const source=await sessionFor(parent,anchor,new Set([...stack,thread]));
       fork=store.fork(source,answerRow(anchor));
     }
-    const result=await store.reconcile(['learning',slug,thread],own.map(answerRow),fork);
+    const requestedThread=next.thread||'';
+    const result=await store.reconcile(['learning',slug,thread],own.map(answerRow),fork,thread===requestedThread?options:null);
     cache.set(thread,result);
     return result;
   }

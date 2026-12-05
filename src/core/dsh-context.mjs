@@ -1,7 +1,12 @@
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {Context} from '@deepseek-ai/cordis';
-import {Session, SESSION_FORMAT_VERSION, buildForkSeed} from '@deepseek-ai/dsh-session';
+import SessionStore,{Session, SESSION_FORMAT_VERSION, buildForkSeed} from '@deepseek-ai/dsh-session';
+import SessionProjections from '@deepseek-ai/dsh-session-projection';
+import TokenMeter from '@deepseek-ai/dsh-token-meter';
+import BasicCompaction from '@deepseek-ai/dsh-compaction-basic';
+import {isCompactCheckpointSource} from '@deepseek-ai/dsh-compaction/checkpoint';
+import {attachLlm,providerRoute,withModelProvider} from './provider.mjs';
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,32);
@@ -40,13 +45,26 @@ function visibleOwn(session) {
   });
 }
 
+function authoredMessages(session) {
+  const events=session.snapshotEvents();
+  const reset=events.findLast(event=>session.isOwnSeq(event.seq)&&event.type==='user/message'&&event.data.id===resetId);
+  return events.slice((reset?.seq??-1)+1).flatMap(event=>{
+    if(!session.isOwnSeq(event.seq))return [];
+    if(event.type==='user/message'&&event.data.source.kind==='user')return [event.data];
+    if(event.type==='assistant/message')return [event.data.message];
+    return [];
+  });
+}
+
 function restore(handle,record) {
   return Session.fromRestore(handle.id,record.events,handle.header,handle.inheritedEventCount,record.eventState);
 }
 
 function branchSeed(parent,row) {
   const id=messagesFor(row)[1].id;
-  const seq=parent.surface.nodes.find(count=>parent.deriveEventMessage(parent.eventAt(count))?.id===id);
+  // A checkpoint may shadow the source in the current model surface. Forks
+  // still use the immutable event for the original answer and its exact cut.
+  const seq=parent.snapshotEvents().findLast(event=>event.type==='assistant/message'&&event.data.message.id===id)?.seq;
   if(seq===undefined)return null;
   const closed=parent.eventAt(seq+2);
   const boundary=closed?.type==='turn/end' ? closed.seq : seq;
@@ -59,8 +77,49 @@ export async function openDshContext(root) {
   await fiber.await();
   const storage=context.sessionPersistence;
   const locks=new Map();
+  const fibers=[fiber];
+  const shutdown=new AbortController();
+  let compaction;
 
-  async function reconcile(key, rows, fork=null) {
+  async function compact(session,turn,options) {
+    compaction??=(async()=>{
+      const sessionFiber=context.plugin(SessionStore);
+      const projectionFiber=context.plugin(SessionProjections);
+      fibers.push(sessionFiber,projectionFiber);
+      await Promise.all([sessionFiber.await(),projectionFiber.await(),attachLlm(context,fibers)]);
+      const meter=context.plugin(TokenMeter);
+      fibers.push(meter);
+      await meter.await();
+      const basic=context.plugin(BasicCompaction,{auto:false,maxTokens:1600});
+      fibers.push(basic);
+      await basic.await();
+    })();
+    await compaction;
+    const {config,fetcher}=options;
+    const route={provider:providerRoute(config),model:config.model};
+    const {nodes,totalTokens}=context.tokenMeter.measure(session);
+    if(totalTokens<Math.min(8200,options.tokenBudget??8200))return;
+    const omit=nodes.filter(node=>session.isOwnSeq(node.seq));
+    const visible=omit.filter(node=>session.deriveEventMessage(session.eventAt(node.seq))?.id!==resetId);
+    const assistants=visible.filter(node=>session.eventAt(node.seq).type==='assistant/message');
+    const end=assistants.at(-4)?.seq;
+    if(end===undefined)return;
+    const start=visible[0].seq;
+    const previous=session.snapshotEvents().findLast(event=>event.type==='compaction/end');
+    if(previous?.data.error&&Date.now()-previous.time<60000)return;
+    const signal=AbortSignal.any([shutdown.signal,AbortSignal.timeout(24000)]);
+    session.append([['turn/start',{turn}],['step/start',{turn,step:1}]]);
+    try{
+      await withModelProvider(config,{fetcher},()=>context.compaction.compactRegion(start,end,{session,options:route},signal));
+    }catch{
+      // The DSH engine closes unsuccessful attempts. The original history
+      // still serves the request when the configured model cannot summarize.
+    }finally{
+      session.append([['step/end',{turn,step:1}],['turn/end',{turn,reason:{kind:'completed'}}]]);
+    }
+  }
+
+  async function reconcile(key, rows, fork=null, options=null) {
     const normalized=rows.map(row=>({
       id:row.id,question:text(row.question,4000),answer:text(row.answer,18000),model:row.model,
     })).filter(row=>row.question&&row.answer);
@@ -82,9 +141,9 @@ export async function openDshContext(root) {
           handle=await storage.create(session.header,fork ? {inheritedEventCount:fork.count} : undefined);
         }
         const own=visibleOwn(session);
-        const active=own.filter(node=>node.message.id!==resetId);
+        const active=authoredMessages(session);
         const expectedIds=desired.flat().map(message=>message.id);
-        const matches=active.length%2===0 && active.every((node,index)=>node.message.id===expectedIds[index]);
+        const matches=active.length%2===0 && active.every((message,index)=>message.id===expectedIds[index]);
         if(!matches && own.length){
           session.append('user/message',{id:resetId,role:'user',source:{kind:'user'},content:[]},
             {surfaceOp:{op:'replace',startSeq:own[0].seq,endSeq:own.at(-1).seq},sourceEventSeqs:own.map(node=>node.seq)});
@@ -92,6 +151,7 @@ export async function openDshContext(root) {
         let turn=session.snapshotEvents().findLast(event=>event.type==='turn/start')?.data.turn ?? 0;
         const remaining=desired.slice(matches ? active.length/2 : 0);
         if(remaining.length)session.append(remaining.flatMap(([q,a])=>turnInputs(++turn,q,a)));
+        if(options?.config && normalized.length>=4)await compact(session,turn+1,options);
         if(session.seq>storedSize)await handle.append(session.snapshotEvents(storedSize));
         await handle.flush();
         return session;
@@ -109,7 +169,11 @@ export async function openDshContext(root) {
     fork(parent,row){return branchSeed(parent,{
       id:row.id,question:text(row.question,4000),answer:text(row.answer,18000),
     });},
-    async close(){await Promise.allSettled(locks.values());await fiber.dispose();},
+    async close(){
+      shutdown.abort();
+      await Promise.allSettled(locks.values());
+      while(fibers.length)await fibers.pop().dispose();
+    },
   };
 }
 
@@ -119,22 +183,53 @@ export function projectedTurns(session,{own=false}={}) {
   for(const message of modelHistory){
     const content=message.content.filter(item=>item.type==='text').map(item=>item.text).join('\n').trim();
     if(!content || message.id===resetId)continue;
+    if(isCompactCheckpointSource(message.source)){turns.push({summary:content});continue;}
     if(message.role==='user')turns.push({question:content,answer:''});
     else if(message.role==='assistant' && turns.length)turns.at(-1).answer=content;
   }
-  return turns.filter(turn=>turn.answer);
+  return turns.filter(turn=>turn.answer||turn.summary);
 }
 
-// The app's existing provider adapter serializes the projected dialogue into a
-// single user payload for compatibility with its OpenAI-compatible endpoints.
+export function modelHistory(session,budget=19000) {
+  const messages=session.deriveMessages().filter(message=>message.id!==resetId);
+  const chosen=[];
+  const shorten=(message,limit)=>{
+    const original=message.content.filter(block=>block.type==='text').map(block=>block.text).join('\n');
+    const clipped=original.slice(0,limit);
+    return {...message,content:[block(clipped+(clipped.length<original.length?'…':''))]};
+  };
+  const checkpoints=messages.filter(message=>isCompactCheckpointSource(message.source)).slice(-2);
+  if(checkpoints.length)budget-=3600;
+  for(let index=messages.length-1;index>0&&budget>300;index--){
+    const assistant=messages[index];
+    const user=messages[index-1];
+    if(assistant.role!=='assistant'||user.role!=='user'||isCompactCheckpointSource(user.source))continue;
+    const question=shorten(user,Math.min(1200,Math.floor(budget/4)));
+    const reply=shorten(assistant,Math.min(3600,budget-question.content[0].text.length));
+    chosen.push({index:index-1,messages:[question,reply]});
+    budget-=question.content[0].text.length+reply.content[0].text.length+16;
+    index--;
+  }
+  for(const checkpoint of checkpoints){
+    chosen.push({index:messages.indexOf(checkpoint),messages:[shorten(checkpoint,Math.floor(3600/checkpoints.length))]});
+  }
+  return chosen.sort((a,b)=>a.index-b.index).flatMap(unit=>unit.messages);
+}
+
+// The legacy API and purpose-specific context snippets retain plain text.
 export function historyText(turns,budget=16000) {
   const context=[];
+  const checkpoint=turns.filter(turn=>turn.summary).at(-1)?.summary;
+  const summary=checkpoint?.slice(0,Math.min(3600,Math.floor(budget/3)));
+  if(summary)budget-=summary.length+32;
   for(let index=turns.length-1;index>=0 && budget>300;index--){
     const {question,answer}=turns[index];
+    if(!answer)continue;
     const q=question.slice(0,Math.min(1200,Math.floor(budget/4)));
     const a=answer.slice(0,Math.min(3600,budget-q.length-20));
     context.push('学习者：'+q+'\n回答：'+a+(a.length<answer.length?'…':''));
     budget-=q.length+a.length+20;
   }
+  if(summary)context.push('较早对话的摘要：\n'+summary);
   return context.reverse().join('\n\n');
 }

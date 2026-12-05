@@ -1,23 +1,24 @@
 # 一问生枝开发交接
 
-## 当前检查点
+## 当前状态
 
-本地 `main` 保存了 DSH 会话接入，以及同一工作区里已完成的侧边追问、临时模式、地图和界面调整。处理线上发布前，先用 `git status --short --branch` 确认本地与 `origin/main` 的差异。
+- 会话底座使用 DeepSeek Harness 官方 Session、分支和 JSONL 存储，锁定 0.2.2-rc.5。旧对话在续聊时同步到新会话日志。侧边追问继承到指定回答，讨论视角各自续聊，临时模式使用独立存储。
+- 模型调用使用 DSH 的模型路由与流式消息组装。桌面普通学习请求按原有轮次发送历史，继续支持 Chat Completions、Responses、原有图片附件和模型设置。长对话使用 DSH 的 Token Meter 与 Basic Compaction，早期轮次压缩成摘要，最近轮次保留，原始记录仍可用于精确分支。
+- 循序渐进学习、互动图解、学习树、多视角探讨和离线导出继续由应用管理。工作台已移除独立的「快速讲解」「提示词」「打开数据目录」菜单项。
 
-- 主线与侧边分支使用 DeepSeek Harness 官方 `Session` 和 JSONL 存储，锁定 `0.2.2-rc.5`。旧对话在续聊时按已保存的问答同步，分支从指定的来源问答继承。各讨论视角单独续聊，临时会话的日志保存在临时目录。
-- 循序渐进学习、互动图解、学习树、多视角探讨和离线导出继续由应用管理。现有模型接口继续可用，每轮依据 DSH 投影后的会话历史构建请求，长对话按最近历史控制输入长度。
-- 工作台移除了独立的「快速讲解」「提示词」「打开数据目录」菜单项。学习和探讨中可以打开侧边追问，新对话可以开启临时模式。
+## 代码入口
 
-## 从这里接手
-
-| 要处理的内容 | 入口 |
+| 内容 | 入口 |
 | --- | --- |
-| DSH 事件、历史投影、分支和落盘 | [`src/core/dsh-context.mjs`](src/core/dsh-context.mjs)、[`src/engine/session-context.mjs`](src/engine/session-context.mjs) |
-| 对话请求、任务和数据隔离 | [`src/engine/serve.mjs`](src/engine/serve.mjs)、[`src/core/temporary-session.mjs`](src/core/temporary-session.mjs) |
-| 学习与探讨页面 | [`src/engine/template.html`](src/engine/template.html)、[`src/engine/discuss.html`](src/engine/discuss.html) |
-| AI 地图组织 | [`src/engine/map-organization.mjs`](src/engine/map-organization.mjs) |
-| DSH 接入与临时模式回归 | [`tests/dsh-context.test.mjs`](tests/dsh-context.test.mjs)、[`tests/temporary-chat.test.mjs`](tests/temporary-chat.test.mjs) |
+| DSH 记录、上下文和压缩 | [dsh-context.mjs](src/core/dsh-context.mjs)、[session-context.mjs](src/engine/session-context.mjs) |
+| 模型提供商、协议、流式响应 | [provider.mjs](src/core/provider.mjs) |
+| 对话请求、任务与数据隔离 | [serve.mjs](src/engine/serve.mjs)、[temporary-session.mjs](src/core/temporary-session.mjs) |
+| 学习、探讨与地图 | [template.html](src/engine/template.html)、[discuss.html](src/engine/discuss.html)、[map-organization.mjs](src/engine/map-organization.mjs) |
+| 协议、分支与临时会话回归 | [provider.test.mjs](tests/provider.test.mjs)、[dsh-context.test.mjs](tests/dsh-context.test.mjs)、[temporary-chat.test.mjs](tests/temporary-chat.test.mjs) |
+| Windows 打包 | [dist-win.mjs](scripts/dist-win.mjs) |
 
-新环境使用 Node.js 24，先运行 `npm ci`。本地启动用 `npm start`。提交前运行 `npm run check` 和 `npm test`。这个检查点的应用代码已通过语法检查和 122 项自动回归，覆盖分支截点、重启续聊、临时记录隔离等，模型回答由测试模拟。
+## 运行与验证
 
-下一步可在 Windows 桌面验证旧对话续聊、侧边分支和临时会话退出行为，再按发布需要运行 `npm run dist:win`。本轮侧重隔离测试，真实模型和新安装包的实机验收待做。Windows 正式学习数据位于 `%APPDATA%/CognitiveStudio/`，测试使用独立目录。
+使用 Node.js 24，先运行 `npm ci`，本地启动使用 `npm start`。语法检查和 124 项自动回归通过。Windows 原生程序已验证旧对话续聊、侧边分支重启恢复、临时对话退出清除、长对话压缩和一次真实模型连接。界面与长对话验收使用隔离数据和本地模拟模型。正式学习数据位于 Windows 的 `%APPDATA%/CognitiveStudio/`。
+
+Windows 从项目目录运行 `npm run dist:win`，安装版和免安装版生成在 `release/`。打包在系统临时目录运行，并在生成包之前加载实际的 `app.asar` 服务入口，以尽早发现中文路径和缺失依赖问题。安装包采用当前仓库的未签名构建设置。

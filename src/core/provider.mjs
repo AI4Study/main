@@ -1,3 +1,7 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
+import {Context} from '@deepseek-ai/cordis';
+import LlmRuntime,{BlockAssembler,LlmAdapter,LlmError} from '@deepseek-ai/dsh-llm';
+
 export function endpoint(base,protocol='chat') {
   const u=new URL(base);u.pathname=u.pathname.replace(/\/+$/,'');
   const suffix=protocol==='responses'?'/responses':'/chat/completions';
@@ -7,42 +11,156 @@ export function endpoint(base,protocol='chat') {
 export function parseJSON(text){let s=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');try{return JSON.parse(s);}catch{throw new Error('模型返回的JSON格式不完整，请重试或调整Prompt；已有内容已保留');}}
 export function safeError(error,key=''){let s=String(error?.message||error);if(key)s=s.split(key).join('[已隐藏密钥]');return s.replace(/Bearer\s+[^\s"']+/gi,'Bearer [已隐藏]').slice(0,400);}
 export async function* sseData(body){const reader=body.getReader();const dec=new TextDecoder();let buffer='';try{while(true){const {done,value}=await reader.read();buffer+=dec.decode(value,{stream:!done});let at;while((at=buffer.search(/\r?\n\r?\n/))>=0){const m=buffer.slice(at).match(/^\r?\n\r?\n/)[0];const block=buffer.slice(0,at);buffer=buffer.slice(at+m.length);const data=block.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');if(data)yield data;}if(done){if(buffer.trim()){const data=buffer.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');if(data)yield data;}break;}if(buffer.length>2e6)throw new Error('API流式响应过大');}}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}}
-export async function complete(config,{system,user,signal,onDelta=()=>{},onStatus=()=>{},fast=false,images=[]},fetcher=fetch){
-  if(!config.apiKey||!config.model)throw new Error('请先在设置中填写模型名称和API密钥');
-  if(!Array.isArray(images)||images.length>6||images.some(i=>!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(i.url)||i.url.length>8e6))throw new Error('图片输入无效或过大');
-  const protocol=config.protocol||'chat';
-  const chatContent=images.length?[{type:'text',text:user},...images.flatMap(i=>[{type:'text',text:'以下图片来源：'+i.label},{type:'image_url',image_url:{url:i.url}}])]:user;
-  const responseContent=images.length?[{role:'user',content:[{type:'input_text',text:user},...images.flatMap(i=>[{type:'input_text',text:'以下图片来源：'+i.label},{type:'input_image',image_url:i.url}])]}]:user;
-  const messages=[{role:'system',content:system},{role:'user',content:chatContent}];
-  const body=protocol==='responses'?{model:config.model,instructions:system,input:responseContent,stream:true}:{model:config.model,messages,stream:true};
-  if(['low','medium','high','max'].includes(config.reasoningEffort)){
-    if(protocol==='responses')body.reasoning={effort:config.reasoningEffort};
-    else body.reasoning_effort=config.reasoningEffort;
+const configuredRequest=new AsyncLocalStorage();
+const CHAT='studio-chat';
+const RESPONSES='studio-responses';
+const textBlock=text=>({type:'text',text});
+const messageText=message=>message.content.filter(block=>block.type==='text').map(block=>block.text).join('\n');
+
+export const providerRoute=config=>config.protocol==='responses'?RESPONSES:CHAT;
+
+export function withModelProvider(config,options,run) {
+  return configuredRequest.run({config,fetcher:options.fetcher??fetch,onStatus:options.onStatus??(()=>{}),images:options.images??[]},run);
+}
+
+export async function attachLlm(context,fibers=null) {
+  const runtime=context.plugin(LlmRuntime);
+  fibers?.push(runtime);
+  await runtime.await();
+  context.llm.registerAdapter([CHAT,RESPONSES],new StudioAdapter());
+  return context.llm;
+}
+
+function usageOf(data) {
+  const usage=data.usage ?? data.response?.usage;
+  const input=usage?.prompt_tokens ?? usage?.input_tokens;
+  const output=usage?.completion_tokens ?? usage?.output_tokens;
+  if(!Number.isInteger(input)||!Number.isInteger(output)||input<0||output<0)return;
+  const cached=usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens;
+  const cacheReadTokens=Number.isInteger(cached)&&cached>0&&cached<=input ? cached : 0;
+  return {inputTokens:input-cacheReadTokens,outputTokens:output,totalTokens:input+output,...(cacheReadTokens ? {cacheReadTokens} : {})};
+}
+
+function wireBody(options,images) {
+  const protocol=options.provider===RESPONSES?'responses':'chat';
+  const system=[options.system,...options.messages.filter(message=>message.role==='system').map(messageText)].filter(Boolean).join('\n\n');
+  const messages=[];
+  for(const message of options.messages){
+    if(message.role!=='user'&&message.role!=='assistant')continue;
+    const content=messageText(message);
+    const preceding=messages.at(-1);
+    if(preceding?.role===message.role)preceding.content+='\n\n'+content;
+    else messages.push({role:message.role,content});
   }
-  // Only the official K3.1 Chat endpoint has a documented low-effort fast path.
-  if((fast||!config.reasoningEffort)&&protocol==='chat'&&['api.moonshot.cn','api.moonshot.ai'].includes(new URL(config.baseUrl).hostname)&&/^kimi-k3\.1-pro(?:-highspeed)?$/.test(config.model))body.reasoning_effort='low';
-  const timeoutSeconds=Number.isInteger(config.timeoutSeconds)&&config.timeoutSeconds>=30&&config.timeoutSeconds<=900?config.timeoutSeconds:600;
-  const timeoutSignal=AbortSignal.timeout(timeoutSeconds*1000);
-  try{
+  const last=messages.at(-1);
+  if(images.length && last?.role==='user'){
+    last.content=protocol==='chat'
+      ? [textBlock(last.content),...images.flatMap(i=>[textBlock('以下图片来源：'+i.label),{type:'image_url',image_url:{url:i.url}}])]
+      : [{type:'input_text',text:last.content},...images.flatMap(i=>[{type:'input_text',text:'以下图片来源：'+i.label},{type:'input_image',image_url:i.url}])];
+  }
+  const body=protocol==='responses'
+    ? {model:options.model,instructions:system,input:messages.length===1&&typeof last.content==='string'?last.content:messages,stream:true}
+    : {model:options.model,messages:[...(system?[{role:'system',content:system}]:[]),...messages],stream:true};
+  if(options.reasoningEffort){
+    if(protocol==='responses')body.reasoning={effort:options.reasoningEffort};
+    else body.reasoning_effort=options.reasoningEffort;
+  }
+  if(options.maxTokens)body[protocol==='responses'?'max_output_tokens':'max_tokens']=options.maxTokens;
+  return {protocol,body};
+}
+
+function providerFailure(status,images) {
+  const label={400:images.length?'接口不接受本次图片请求，请确认模型支持视觉输入；可关闭原图发送，仅使用已解析文字':'请求参数不被接口接受，请检查协议、模型名和推理档位',401:'密钥无效或已过期',403:'接口拒绝访问',404:'接口路径或模型不存在',429:'请求过多或额度不足'}[status]||'服务端请求失败';
+  const code={400:'INVALID_REQUEST',401:'AUTH',403:'AUTH',404:'MODEL_NOT_FOUND',429:'RATE_LIMIT'}[status]||'PROVIDER_ERROR';
+  return new LlmError(label+'（HTTP '+status+'）',code,{status});
+}
+
+class StudioAdapter extends LlmAdapter {
+  async resolveModel(provider,model) {
+    return {...await super.resolveModel(provider,model),reasoning:{efforts:['low','medium','high','max'].map(id=>({id,name:id}))}};
+  }
+
+  async *stream(options) {
+    const {config,fetcher,onStatus,images}=configuredRequest.getStore();
+    const requestImages=options.purpose==='compaction'?[]:images;
+    const {protocol,body}=wireBody(options,requestImages);
     onStatus('正在连接模型服务');
-    const res=await fetcher(endpoint(config.baseUrl,protocol),{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${config.apiKey}`},body:JSON.stringify(body),signal:signal?AbortSignal.any([signal,timeoutSignal]):timeoutSignal,redirect:'error'});
-    if(!res.ok){const label={400:images.length?'接口不接受本次图片请求，请确认模型支持视觉输入；可关闭原图发送，仅使用已解析文字':'请求参数不被接口接受，请检查协议、模型名和推理档位',401:'密钥无效或已过期',403:'接口拒绝访问',404:'接口路径或模型不存在',429:'请求过多或额度不足'}[res.status]||'服务端请求失败';throw Object.assign(new Error(`${label}（HTTP ${res.status}）`),{httpStatus:res.status,retryable:res.status===429||res.status>=500});}
+    const response=await fetcher(endpoint(config.baseUrl,protocol),{
+      method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+config.apiKey},
+      body:JSON.stringify(body),signal:options.signal,redirect:'error',
+    });
+    if(!response.ok)throw providerFailure(response.status,requestImages);
     onStatus('服务已响应，等待正文');
-    let text='';let ended=false;
-    let thinking=false,writing=false;
-    if(!(res.headers.get('content-type')||'').includes('text/event-stream')){const j=await res.json();text=j.choices?.[0]?.message?.content??j.output?.flatMap(o=>o.content||[]).map(c=>c.text||'').join('')??'';if(typeof text!=='string')throw new Error('接口响应缺少文本');onStatus('正在接收正文');onDelta(text);}
-    else for await(const raw of sseData(res.body)){
-      if(raw==='[DONE]'){ended=true;break;}const j=JSON.parse(raw);
-      if(j.error||j.type==='error'||j.type==='response.failed')throw new Error('模型服务返回错误，请检查模型和额度');
-      if(j.type==='response.incomplete')throw new Error('模型输出达到限制，内容尚未完整，请减少步数后重试');
-      const choice=j.choices?.[0];if(choice?.finish_reason==='length')throw new Error('模型输出达到长度限制，请减少步数后重试');
-      if(!thinking&&!writing&&(choice?.delta?.reasoning_content||j.type==='response.reasoning_summary_text.delta'||j.type==='response.reasoning_text.delta')){thinking=true;onStatus('模型正在推理，尚未返回正文');}
-      if(choice?.finish_reason)ended=true;if(j.type==='response.completed')ended=true;
-      const delta=protocol==='responses'?(j.type==='response.output_text.delta'?j.delta:''):(choice?.delta?.content||'');
-      if(typeof delta==='string'&&delta){if(!writing){writing=true;onStatus('正在接收正文');}text+=delta;if(text.length>200000)throw new Error('模型输出过长');onDelta(delta);}
+    const streaming=(response.headers.get('content-type')||'').includes('text/event-stream');
+    let ended=!streaming,finish={kind:'stop'},length=0,thinking=false;
+    const packets=streaming?sseData(response.body):[await response.json()];
+    for await(const packet of packets){
+      if(packet==='[DONE]'){ended=true;break;}
+      const data=typeof packet==='string'?JSON.parse(packet):packet;
+      if(data.error||data.type==='error'||data.type==='response.failed')throw Error('模型服务返回错误，请检查模型和额度');
+      const choice=data.choices?.[0];
+      if(data.type==='response.incomplete'||choice?.finish_reason==='length'){
+        finish={kind:'max-tokens'};
+        ended=true;
+      }
+      if(!thinking&&!length&&(choice?.delta?.reasoning_content||data.type==='response.reasoning_summary_text.delta'||data.type==='response.reasoning_text.delta')){
+        thinking=true;
+        onStatus('模型正在推理，尚未返回正文');
+      }
+      const delta=streaming
+        ? protocol==='responses' ? (data.type==='response.output_text.delta'?data.delta:'') : choice?.delta?.content
+        : choice?.message?.content??data.output?.flatMap(item=>item.content||[]).map(block=>block.text||'').join('');
+      if(typeof delta==='string'&&delta){
+        if(!length)onStatus('正在接收正文');
+        length+=delta.length;
+        if(length>200000)throw Error('模型输出过长');
+        yield {type:'text-delta',index:0,text:delta};
+      }
+      const usage=usageOf(data);
+      if(usage)yield {type:'usage',usage};
+      if(choice?.finish_reason||data.type==='response.completed')ended=true;
     }
-    if(!text.trim())throw new Error('模型未返回可用文本');
-    if((res.headers.get('content-type')||'').includes('text/event-stream')&&!ended)throw new Error('连接提前断开，请重试；已有内容已保留');
+    if(!ended)throw Error('连接提前断开，请重试；已有内容已保留');
+    yield {type:'finish',reason:finish};
+  }
+}
+
+let sharedLlm;
+export async function complete(config,{
+  system,user,history=[],signal,onDelta=()=>{},onStatus=()=>{},onUsage=()=>{},fast=false,images=[],
+},fetcher=fetch){
+  if(!config.apiKey||!config.model)throw Error('请先在设置中填写模型名称和API密钥');
+  if(!Array.isArray(images)||images.length>6||images.some(i=>!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(i.url)||i.url.length>8e6))throw Error('图片输入无效或过大');
+  const timeoutSeconds=Number.isInteger(config.timeoutSeconds)&&config.timeoutSeconds>=30&&config.timeoutSeconds<=900?config.timeoutSeconds:600;
+  const timeout=AbortSignal.timeout(timeoutSeconds*1000);
+  let reasoningEffort=['low','medium','high','max'].includes(config.reasoningEffort)?config.reasoningEffort:undefined;
+  if((fast||!reasoningEffort)&&providerRoute(config)===CHAT&&['api.moonshot.cn','api.moonshot.ai'].includes(new URL(config.baseUrl).hostname)&&/^kimi-k3\.1-pro(?:-highspeed)?$/.test(config.model))reasoningEffort='low';
+  const assembler=new BlockAssembler();
+  try {
+    sharedLlm??=attachLlm(new Context());
+    const llm=await sharedLlm;
+    const options={
+      provider:providerRoute(config),model:config.model,system,reasoningEffort,
+      messages:[...history,{role:'user',content:[textBlock(user)]}],
+      signal:signal?AbortSignal.any([signal,timeout]):timeout,
+    };
+    await withModelProvider(config,{fetcher,onStatus,images},async()=>{
+      for await(const chunk of llm.stream(options)){
+        assembler.push(chunk);
+        if(chunk.type==='text-delta')onDelta(chunk.text);
+      }
+    });
+    const {finish,usage}=assembler;
+    if(finish.kind==='error'||finish.kind==='aborted')throw LlmError.fromFailure(finish.failure);
+    if(finish.kind==='max-tokens')throw Error('模型输出达到长度限制，请减少步数后重试');
+    const text=assembler.blocks().filter(block=>block.type==='text').map(block=>block.text).join('');
+    if(!text.trim())throw Error('模型未返回可用文本');
+    if(usage)onUsage(usage);
     return text;
-  }catch(e){if(signal?.aborted)throw new Error('已停止生成');if(timeoutSignal.aborted||e.name==='TimeoutError')throw new Error(`模型响应超过 ${timeoutSeconds} 秒，请检查网络，或在高级设置中延长超时时间`);throw Object.assign(new Error(safeError(e,config.apiKey)),{httpStatus:e.httpStatus,retryable:e.retryable});}
+  }catch(error){
+    if(signal?.aborted)throw Error('已停止生成');
+    if(timeout.aborted||error.name==='TimeoutError')throw Error('模型响应超过 '+timeoutSeconds+' 秒，请检查网络，或在高级设置中延长超时时间');
+    const httpStatus=error.failure?.status;
+    throw Object.assign(Error(safeError(error,config.apiKey)),{httpStatus,retryable:httpStatus===429||httpStatus>=500});
+  }
 }

@@ -30,7 +30,7 @@ import {temporaryId,isTemporaryChat,isTemporaryScope} from '../core/temporary-se
 import {quickPrompt,quickHistory,carryQuick} from '../core/quick-session.mjs';
 import {writeJsonAtomic as writeJson} from '../core/json-storage.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
-import {openDshContext} from '../core/dsh-context.mjs';
+import {modelHistory,openDshContext} from '../core/dsh-context.mjs';
 import {learningSession,roleSession,sideSession,learningHistory,sameRoleHistory,sideHistory} from './session-context.mjs';
 import {createMapOrganizer,mapOrganizationInput,organizationPrompt,normalizeOrganization} from './map-organization.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
@@ -1336,7 +1336,12 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
   const topic = readJson(path.join(dir,'topic.json'));
   const records=structured ? qasOf(dir) : [];
   const slug=path.basename(dir);
-  const conversation=structured ? learningHistory(await learningSession(contextFor(slug),slug,records,qa)) : '';
+  let config;
+  try { config=providerConfig(); } catch { /* Start keeps the standard credential error. */ }
+  const options=config ? {config,fetcher:desktopHooks.fetcher} : null;
+  const conversation=structured ? await learningSession(contextFor(slug),slug,records,qa,options) : null;
+  const history=conversation&&question ? modelHistory(conversation) : [];
+  const compatibilityHistory=conversation&&!question ? learningHistory(conversation) : '';
   let guidance = '';
   if (topic?.guided && structured) {
     const {action,goal,context}=guidedThreadState(qa,records,topic,body.guideAction);
@@ -1346,9 +1351,9 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
     if (figure) qa.guideFigure = figure.anchor;
     guidance = guidedInstruction(action,qa.guideGoal,[context,figure?.text].filter(Boolean).join('\n\n'),readPrompt('guided-tutor'));
   }
-  const instructions=structured ? [learningPrompt(topic,qa,records,body),conversation ? '【会话历史】\n'+conversation : '', '【他现在问】\n'+qa.q] : [flatten(turns)];
+  const instructions=structured ? [learningPrompt(topic,qa,records,body),compatibilityHistory ? '【会话历史】\n'+compatibilityHistory : '', '【他现在问】\n'+qa.q] : [flatten(turns)];
   const prompt = [guidance,...instructions,attachments.text,selected.text,memory.text,structured ? correctionRule+'\n'+citationRule : ''].filter(Boolean).join('\n');
-  const t=createTask('ask',{prompt,images:attachments.images,qa,guided:!!guidance,outputPacing:structured&&!guidance,persistEmpty},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const t=createTask('ask',{prompt,history,images:attachments.images,qa,guided:!!guidance,outputPacing:structured&&!guidance,persistEmpty},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return t;
 }
 async function executeLearning(t,ctx) {
@@ -1380,7 +1385,7 @@ async function executeLearning(t,ctx) {
     return saved;
   };
   try {
-    const run=ctx.track(runAgent({prompt:t.input.prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,images:t.input.images,onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
+    const run=ctx.track(runAgent({prompt:t.input.prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,history:t.input.history,images:t.input.images,onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
       raw+=delta;ctx.emit({delta});
       if(partialField(raw,'md'))t.timings.firstReadableMs??=Date.now()-t.startedAt;
       if(Date.now()-lastSave>500){persist();lastSave=Date.now();}
@@ -1605,7 +1610,7 @@ function runAgent(opts) {
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
-function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, fast = false, images=[] }) {
+function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, fast = false, images=[], history=[] }) {
   const ctrl = new AbortController();
   let cfg;
   try { cfg = providerConfig(); }
@@ -1615,7 +1620,7 @@ function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, fast = fa
     if (!cfg) return { error: 'no_provider', message: '请先在模型设置中填写接口、模型和密钥。', text };
     try {
       text = await complete(cfg, {
-        system: SYSTEM, user: prompt, signal: ctrl.signal, onStatus, fast, images,
+        system: SYSTEM, user: prompt, history, signal: ctrl.signal, onStatus, fast, images,
         onDelta: delta => { text += delta; onDelta(delta); }
       }, desktopHooks.fetcher || fetch);
       return { text, model: cfg.model };

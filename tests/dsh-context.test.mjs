@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {openDshContext,projectedTurns} from '../src/core/dsh-context.mjs';
+import {historyText,openDshContext,projectedTurns} from '../src/core/dsh-context.mjs';
 import {learningSession,roleSession,sameRoleHistory,sideSession,sideHistory} from '../src/engine/session-context.mjs';
 import {startLearningEngine} from '../src/engine/serve.mjs';
 
@@ -84,6 +84,57 @@ test('learning, role and side conversations inherit only their relevant DSH hist
   assert.deepEqual(projectedTurns(side).map(item=>item.question),['原题','侧边问题']);
 });
 
+test('DSH condenses long history, keeps recent turns, and forks a shadowed original answer',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-dsh-compact-'));
+  let store=await openDshContext(root);
+  t.after(async()=>{
+    await store.close();
+    await fs.rm(root,{recursive:true,force:true});
+  });
+  const archive=Array.from({length:8},(_,index)=>turn('turn-'+index,'问题 '+index,
+    ('学习细节 '+index+'：'+Array.from({length:100},(_,number)=>'第'+number+'步是比较前后条件，再核对例子。').join(''))));
+  const config={baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic',protocol:'chat'};
+  const requests=[];
+  const options={config,tokenBudget:600,fetcher:async(_url,settings)=>{
+    const request=JSON.parse(settings.body);
+    requests.push(request.messages);
+    return Response.json({
+      choices:[{message:{content:'最初已确认要保留的结论。'}}],
+      usage:{prompt_tokens:360,completion_tokens:12},
+    });
+  }};
+  const condensed=await store.reconcile('compact',archive,null,options);
+  assert.equal(requests.length,1);
+  assert.ok(requests[0].some(message=>message.role==='assistant'));
+  assert.ok(condensed.snapshotEvents().some(event=>event.type==='compaction/summary'));
+  const visible=projectedTurns(condensed);
+  assert.match(historyText(visible),/最初已确认要保留的结论/);
+  assert.deepEqual(visible.filter(item=>item.question).map(item=>item.question),['问题 5','问题 6','问题 7']);
+
+  const fork=store.fork(condensed,archive[0]);
+  assert.ok(fork);
+  const child=await store.reconcile('compact-child',[],fork);
+  assert.deepEqual(projectedTurns(child).map(item=>item.question),['问题 0']);
+  await store.close();
+
+  store=await openDshContext(root);
+  const next=turn('new','压缩后的下一题','新答案');
+  const restored=await store.reconcile('compact',[...archive,next]);
+  assert.equal(projectedTurns(restored).at(-1).question,next.question);
+  assert.match(historyText(projectedTurns(restored)),/最初已确认要保留的结论/);
+  assert.equal(restored.snapshotEvents().filter(event=>event.type==='compaction/summary').length,1);
+
+  const edited=archive.slice(1);
+  const cleaned=await store.reconcile('compact',edited);
+  assert.equal(projectedTurns(cleaned)[0].question,'问题 1');
+  assert.doesNotMatch(historyText(projectedTurns(cleaned)),/最初已确认要保留的结论/);
+
+  const failed=await store.reconcile('unavailable-summary',archive,null,{
+    ...options,fetcher:async()=>new Response('',{status:429}),
+  });
+  assert.deepEqual(projectedTurns(failed).map(item=>item.question),archive.map(item=>item.question));
+});
+
 test('after engine restart the model receives the saved fork context and ignores renderer history',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-dsh-engine-'));
   const requests=[];
@@ -91,7 +142,7 @@ test('after engine restart the model receives the saved fork context and ignores
     root,port:0,
     provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'})},
     fetcher:async(_url,options)=>{
-      requests.push(JSON.parse(options.body).messages.at(-1).content);
+      requests.push(JSON.parse(options.body).messages);
       return Response.json({choices:[{message:{content:JSON.stringify({t:'text',md:'测试回答'})}}]});
     },
   });
@@ -117,13 +168,15 @@ test('after engine restart the model receives the saved fork context and ignores
     question,qa:{q:question,...fields},turns:[{content:'页面传来的过时历史'}],
   });
   await result(await post('/'+slug+'/api/ask',{question:'分支产生后的主线问题'}));
-  assert.ok(requests.some(item=>item.includes('【他现在问】\n分支产生后的主线问题')));
+  assert.ok(requests.some(items=>items.at(-1).content.includes('【他现在问】\n分支产生后的主线问题')));
   await result(await send('选中内容的侧问',{thread:'branch',anchor:{qa:first.qaId,text:'测试回答'}}));
   await engine.close();
   engine=await start();
   await result(await send('重启后沿着分支继续',{thread:'branch'}));
-  const prompt=requests.findLast(item=>item.includes('【他现在问】\n重启后沿着分支继续'));
-  assert.ok(prompt);
-  assert.match(prompt,/【会话历史】[\s\S]*主线初始问题[\s\S]*选中内容的侧问/);
-  assert.doesNotMatch(prompt,/分支产生后的主线问题|页面传来的过时历史/);
+  const messages=requests.findLast(items=>items.at(-1).content.includes('【他现在问】\n重启后沿着分支继续'));
+  assert.ok(messages);
+  assert.deepEqual(messages.map(item=>item.role),['system','user','assistant','user','assistant','user']);
+  assert.equal(messages[1].content,'主线初始问题');
+  assert.equal(messages[3].content,'选中内容的侧问');
+  assert.doesNotMatch(messages.map(item=>item.content).join('\n'),/分支产生后的主线问题|页面传来的过时历史/);
 });
