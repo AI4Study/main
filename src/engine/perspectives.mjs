@@ -46,7 +46,7 @@ const ROLE_SHAPE = `只输出一个 JSON 对象，不要markdown。字段：
 {"claim":"一句主张","premises":["前提"],"evidence":["依据，分清是题目材料还是你的既有知识"],"scope":"这话在什么范围内成立","uncertainty":"你还不确定什么"}
 先写 claim 字段，让学习者尽早看到一句可读主张。每个数组最多两条，整份发言控制在 350 字以内。主张必须能被题目里的事实约束。依据如果不是题目材料，写成「未独立核验：…」。你是 AI 模拟视角，不是该领域的独立专家。`;
 
-export function rolePrompt(mode, role, frozen, previous=[],interaction=MODES[mode]?.interaction||'independent') {
+export function rolePrompt(mode, role, frozen, previous=[],interaction=MODES[mode]?.interaction||'independent',discipline='') {
   const dialogue=interaction==='dialogue';
   const exchange=dialogue ? '【本场交互规则】依次发言，可阅读下面已经完成的发言。先明确承接、澄清或质疑其中一个具体观点，再给出本视角的新贡献；不要重复复述整段。前人的说法是同一模型的产物，不能当作新的事实证据。可以同意，不为对立而编造异议。' : '【本场交互规则】本视角独立作答，未提供其他视角的发言。不要猜测、虚构或回应别人说过什么；保留自己的问题、证据和判断。';
   const prior=dialogue&&previous.length?'【此前发言（模型产物，不是独立核验的资料）】\n'+JSON.stringify(previous):dialogue?'你是首个发言的视角，先提出清楚的问题框架和可供后续核查的主张。':'';
@@ -56,7 +56,7 @@ export function rolePrompt(mode, role, frozen, previous=[],interaction=MODES[mod
 你容易忽略、这次必须自己点出的边界：${role.ignore}
 可以引用别的领域，但要写明连接是怎么来的。不要替其他视角下结论。
 
-${frozen}
+${discipline?'【本次加载的分科文档】\n'+discipline+'\n\n':''}${frozen}
 
 ${exchange}
 ${prior}

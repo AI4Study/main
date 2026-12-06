@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import {createHash} from 'node:crypto';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, setPromptReader } from './render.mjs';
 import { MODES, rolePrompt, mapPrompt, summaryPrompt, summarySources, parseObject as parseModelObject, asStatement, asMap } from './perspectives.mjs';
+import {disciplinePromptIds} from '../core/disciplines.mjs';
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
 import {answerHTML,selectedAnswersHTML,exportSnapshot,htmlExport,markdownExport,projectFiles,retainedAnswers} from './export.mjs';
@@ -703,7 +704,8 @@ async function executeDiscussion(t,ctx) {
         let statement;
         for(let attempt=0;attempt<2&&!statement;attempt++){
           const latest=getDiscussion(id),prior=roles.slice(0,index).flatMap(previous=>arr(latest?.statements).filter(s=>s.id===previous.id&&!s.absent));
-          const r=await ask(readPrompt('role-guidance')+'\n'+rolePrompt(mode,role,frozen,prior,interaction),role.id);
+          const discipline=disciplinePromptIds(role.id,frozen).map(id=>readPrompt(id)).join('\n\n');
+          const r=await ask(readPrompt('role-guidance')+'\n'+rolePrompt(mode,role,frozen,prior,interaction,discipline),role.id);
           statement=asStatement(role,parseModelObject(r.text));
         }
         if(!statement)throw new Error(role.name+'没有返回完整发言；可重试这个未完成阶段。');

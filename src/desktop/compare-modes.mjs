@@ -3,6 +3,7 @@ import path from 'node:path';
 import {MODES,rolePrompt,mapPrompt} from '../engine/perspectives.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
 import {complete} from '../core/provider.mjs';
+import {disciplinePromptIds} from '../core/disciplines.mjs';
 
 // Maintainer-only, explicitly invoked benchmark. The caller supplies an isolated
 // profile; credentials remain in memory and are never included in the report.
@@ -21,7 +22,8 @@ export async function compareModes({config,root,fetcher=fetch,onProgress=()=>{}}
  for(const [n,item] of cases.entries())for(const interaction of n%2?['dialogue','independent']:['independent','dialogue']){
   const statements=[],calls=[],started=Date.now(),record={...item,interaction,statements,calls,status:'running'};runs.push(record);await checkpoint();
   for(const role of MODES[item.mode].roles){
-   const prompt=prompts.read('role-guidance')+'\n'+rolePrompt(item.mode,role,'【题目】\n'+item.question,statements,interaction);
+   const discipline=disciplinePromptIds(role.id,item.question).map(id=>prompts.read(id)).join('\n\n');
+   const prompt=prompts.read('role-guidance')+'\n'+rolePrompt(item.mode,role,'【题目】\n'+item.question,statements,interaction,discipline);
    calls.push({role:role.id,prompt});
    const call=calls.at(-1),at=Date.now();
    onProgress(item.mode+' / '+interaction+' / '+role.name);

@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {endpoint,complete,sseData,parseJSON} from '../src/core/provider.mjs';import {sanitizeSVG} from '../src/core/svg.mjs';import {ProviderVault} from '../src/core/credentials.mjs';import {PromptStore} from '../src/core/prompt-store.mjs';import {importProject} from '../src/core/project-import.mjs';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
+import test from 'node:test';import assert from 'node:assert/strict';import {endpoint,complete,sseData,parseJSON} from '../src/core/provider.mjs';import {sanitizeSVG} from '../src/core/svg.mjs';import {ProviderVault} from '../src/core/credentials.mjs';import {PromptStore} from '../src/core/prompt-store.mjs';import {DISCIPLINE_PROMPTS,disciplinePromptIds} from '../src/core/disciplines.mjs';import {importProject} from '../src/core/project-import.mjs';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
 const cfg={baseUrl:'https://example.test/v1',model:'test',apiKey:'synthetic-secret',protocol:'chat'};
 const temp=async t=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'vibe-unit-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));return root;};
 test('endpoints accept full paths and switch protocol',()=>{assert.equal(endpoint('https://a.test/v1/'),'https://a.test/v1/chat/completions');assert.equal(endpoint('https://a.test/v1/chat/completions'),'https://a.test/v1/chat/completions');assert.equal(endpoint('https://a.test/v1/responses','chat'),'https://a.test/v1/chat/completions');assert.equal(endpoint('https://a.test/v1','responses'),'https://a.test/v1/responses');});
@@ -26,7 +26,33 @@ test('DSH routes concurrent model calls independently and reports platform token
 });
 test('errors redact keys and distinguish HTTP quota failures',async()=>{await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>new Response('',{status:429})),/额度不足/);await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>{throw Error('network '+cfg.apiKey);}),e=>!e.message.includes(cfg.apiKey));assert.deepEqual(parseJSON('```json\n{"a":1}\n```'),{a:1});});
 test('provider stores encrypted key, redacts public settings, keeps blank and clears explicitly',async t=>{const root=await temp(t);const vault=new ProviderVault(root,{description:'test',encrypt:x=>Buffer.from(x).toString('base64'),decrypt:x=>Buffer.from(x,'base64').toString()});vault.save({...cfg});assert.ok(vault.public().keySet);assert.equal(vault.public().apiKey,undefined);assert.ok(!(await fs.readFile(path.join(root,'provider.json'),'utf8')).includes(cfg.apiKey));vault.save({apiKey:''});assert.equal(vault.config().apiKey,cfg.apiKey);assert.throws(()=>vault.save({baseUrl:'http://remote.test'}),/HTTPS/);vault.save({clearKey:true});assert.equal(vault.config().apiKey,'');});
-test('prompt overrides restore to updated collaborator source',async t=>{const prompts=new PromptStore(await temp(t));const original=prompts.read('answer-spec');assert.match(original,/复述/);prompts.save('answer-spec','changed');assert.equal(prompts.read('answer-spec'),'changed');prompts.save('answer-spec',null);assert.equal(prompts.read('answer-spec'),original);assert.throws(()=>prompts.read('../../credentials'));});
+test('prompt overrides restore to updated collaborator source',async t=>{const prompts=new PromptStore(await temp(t));const original=prompts.read('answer-spec');assert.match(original,/复述/);assert.equal((original.match(/中文输出语言与论证边界/g)||[]).length,1);prompts.save('answer-spec','changed');assert.equal(prompts.read('answer-spec'),'changed');prompts.save('answer-spec',null);assert.equal(prompts.read('answer-spec'),original);assert.throws(()=>prompts.read('../../credentials'));});
+test('all 20 humanities, business and science discipline documents are registered, editable and restorable',async t=>{
+ const prompts=new PromptStore(await temp(t));
+ const specific=DISCIPLINE_PROMPTS.filter(d=>d.roles);
+ assert.deepEqual(specific.map(d=>d.name.replace('小学科 · ','')),['哲学','文学','历史学','艺术学','法学','政治学','社会学','民族学','马克思主义理论','教育学','心理学','地理学','经济学','金融学','财政学','国际经济与贸易','数学','物理','化学','生物']);
+ for(const d of DISCIPLINE_PROMPTS){
+  const original=prompts.read(d.id);assert.match(original,d.roles?/分科方法|学科文档/:/共同方法/);assert.equal(prompts.list().find(p=>p.id===d.id)?.custom,false);
+  prompts.save(d.id,'CUSTOM-'+d.id);assert.equal(prompts.read(d.id),'CUSTOM-'+d.id);assert.equal(prompts.list().find(p=>p.id===d.id)?.custom,true);
+  prompts.save(d.id,null);assert.equal(prompts.read(d.id),original);
+ }
+});
+test('discipline routing selects relevant documents per role and caps prompt growth',()=>{
+ assert.deepEqual(disciplinePromptIds('humanities','哲学与法学'),['discipline-humanities','discipline-philosophy','discipline-law']);
+ assert.deepEqual(disciplinePromptIds('society','民族学和教育学'),['discipline-humanities','discipline-ethnology','discipline-education']);
+ assert.deepEqual(disciplinePromptIds('society','人文地理'),['discipline-humanities','discipline-geography']);
+ assert.deepEqual(disciplinePromptIds('economy','财政学与国际贸易'),['discipline-business','discipline-public-finance','discipline-international-trade']);
+ assert.deepEqual(disciplinePromptIds('polity','普通问题'),['discipline-humanities']);
+ assert.deepEqual(disciplinePromptIds('economy','普通问题'),['discipline-business']);
+ assert.deepEqual(disciplinePromptIds('science','哲学与法学'),[]);
+ assert.deepEqual(disciplinePromptIds('science','概率论与统计学'),['discipline-mathematics']);
+ assert.deepEqual(disciplinePromptIds('principle','量子化学'),['discipline-physics','discipline-chemistry']);
+ assert.deepEqual(disciplinePromptIds('making','细胞生物学'),['discipline-biology']);
+ assert.deepEqual(disciplinePromptIds('science','普通问题'),[]);
+ assert.equal(disciplinePromptIds('science','数学、物理、化学、生物').length,2);
+ assert.equal(disciplinePromptIds('humanities','哲学、法学、政治学').filter(id=>!['discipline-humanities','discipline-business'].includes(id)).length,2);
+ for(const d of DISCIPLINE_PROMPTS.filter(d=>d.roles)){const role=d.category==='science'?'science':'humanities';assert.ok(disciplinePromptIds(role,d.name).includes(d.id),d.name+' must be selectable');}
+});
 test('SVG sanitizer preserves step attributes and removes executable and remote content',()=>{const svg=sanitizeSVG('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200"><script>alert(1)</script><foreignObject><div>bad</div></foreignObject><image href="https://evil.test/a"/><g data-step="2" onclick="evil()"><text x="10" y="20">中文</text><path d="M0 0L1 1" style="fill:var(--accent);background:url(https://evil.test)"/></g></svg>');assert.match(svg,/data-step="2"/);assert.match(svg,/中文/);assert.ok(!/script|foreignObject|onclick|evil.test|image/.test(svg));assert.equal(sanitizeSVG('<!DOCTYPE svg [<!ENTITY x "bad">]><svg/>'),'');});
 test('project import keeps schema, replaces slug, omits credentials and rejects symlinks',async t=>{const root=await temp(t);const source=path.join(root,'source'),target=path.join(root,'data');await fs.mkdir(source);await fs.mkdir(target);await fs.writeFile(path.join(source,'topic.json'),JSON.stringify({schema:2,slug:'old',title:'test',course:{video:'/private/file'}}));await fs.writeFile(path.join(source,'settings.json'),'secret');await fs.mkdir(path.join(source,'data','qa'),{recursive:true});await fs.writeFile(path.join(source,'data','qa','q1.json'),'{}');const imported=await importProject(source,target);assert.notEqual(imported.slug,'old');const topic=JSON.parse(await fs.readFile(path.join(target,imported.slug,'topic.json'),'utf8'));assert.equal(topic.course.video,undefined);await assert.rejects(fs.access(path.join(target,imported.slug,'settings.json')));await fs.symlink(root,path.join(source,'files'),process.platform==='win32'?'junction':'dir');await assert.rejects(importProject(source,target),/符号链接/);});
 
