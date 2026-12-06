@@ -1,10 +1,19 @@
 // Settings share the same editor across the workbench, learning and discussion.
+// Keep document-generation protocols out of teaching settings. Their stored
+// overrides stay compatible with the engine and are never deleted by this UI.
+const teachingRules=new Map([
+  ['guided-tutor','循序渐进教学'],
+  ['answer-spec','图解讲解与复述'],
+  ['role-guidance','讨论视角规则'],
+  ['moderator-guidance','主持人规则'],
+  ['summary-guidance','摘要与纠错'],
+]);
 export function mountPromptEditor(host) {
   if(host.querySelector('[data-prompt-editor]'))return;
   const panel=document.createElement('details');
   panel.className='prompt-editor-settings';panel.dataset.promptEditor='';
   panel.innerHTML=`<summary>学习与摘要规则</summary>
-    <p>主线和学习分支共用教学规则，保存后下一次请求生效。正在生成的回答保持原规则。</p>
+    <p>调整学习、讨论和总结的规则，保存后下一次请求生效。主线和学习分支共用教学规则。</p>
     <label>选择要修改的规则<select data-prompt-select aria-label="选择教学规则" disabled></select></label>
     <p data-prompt-description></p>
     <label>规则内容<textarea data-prompt-content aria-label="规则内容" rows="12" disabled></textarea></label>
@@ -19,7 +28,8 @@ export function mountPromptEditor(host) {
   const lock=value=>{busy=value;for(const el of [select,input,save,restore])el.disabled=value||!loaded;};
   async function request(body){
     const response=await fetch('/api/desktop/prompts',body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const data=await response.json();if(!response.ok||data.ok===false)throw Error(data.message||data.error||'规则未能保存');return data.data;
+    const data=await response.json();if(!response.ok||data.ok===false)throw Error(data.message||data.error||'规则未能保存');
+    return [...teachingRules].flatMap(([id,name])=>{const prompt=data.data.find(p=>p.id===id);return prompt?[{...prompt,name}]:[];});
   }
   function render(){
     select.replaceChildren(...prompts.map(p=>{const option=document.createElement('option');option.value=p.id;option.textContent=p.name+(p.custom?' · 已定制':'');return option;}));
