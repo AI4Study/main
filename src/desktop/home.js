@@ -86,8 +86,18 @@
   choices.forEach(button => { button.onclick = () => switchMode(button.dataset.workspace,true); });
   const requestedMode=new URLSearchParams(location.search).get('mode');
   switchMode(['learning','discussion'].includes(requestedMode)?requestedMode:window.ChatHistory.lastMode());
-  function updateStyle(){const descriptions={cross:'文理交叉：文科、理科分别提供有帮助的观点，主持人总结。',levels:'高低维（理科优化）：按相关学科和文档分支发言，主持人综合整理。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};$('workspace-style-description').textContent=current==='discussion'?descriptions[$('modes').value]:'';}
+  function updateStyle() {
+    const discussionDescriptions = {cross:'文理交叉：文科、理科分别提供有帮助的观点，主持人总结。',levels:'高低维（理科优化）：按相关学科和文档分支发言，主持人综合整理。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};
+    const learningDescriptions = {
+      concrete:'由特殊到一般：先看具体例子，再归纳规律，最后尝试迁移应用。',
+      abstract:'由一般到特殊：先建立概念和整体框架，再用具体例子加深理解。',
+      overview:'总分结合：先看整体脉络，再逐项拆解，最后串联成完整理解。',
+    };
+    $('workspace-style-description').textContent = current === 'discussion'
+      ? discussionDescriptions[$('modes').value] : learningDescriptions[$('learning-order').value];
+  }
   $('modes').addEventListener('change',updateStyle);
+  $('learning-order').addEventListener('change',updateStyle);
   document.addEventListener('chat-new-draft',event=>{if(starting||window.FileUI?.isUploading()){status('请等当前操作完成后再新建对话。');return;}Object.keys(drafts).forEach(key=>delete drafts[key]);input.value='';window.FileUI?.clearSelection(window.FileUI.selection());switchMode(event.detail.mode,true);});
   input.addEventListener('input',updateInput);
   input.addEventListener('keydown',event => {

@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {replaceBundle} from '../scripts/lib/mac-install.mjs';
+import {replaceBundle,macArtifactName} from '../scripts/lib/mac-install.mjs';
+
+test('Mac build and update resolve the configured public beta artifact names',async()=>{
+  const pkg=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8'));
+  for(const arch of ['arm64','x64'])for(const extension of ['zip','dmg']){
+    assert.equal(macArtifactName(pkg,arch,extension),`Yiwen-Shengzhi-${pkg.version}-public-beta-mac-${arch}.${extension}`);
+  }
+});
 async function fixture(t){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-install-test-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   const staged=path.join(root,'staged.app'),destination=path.join(root,'Applications','一问生枝.app'),legacy=path.join(root,'Applications','多元认知学习.app'),trash=path.join(root,'Trash'),data=path.join(root,'CognitiveStudio');

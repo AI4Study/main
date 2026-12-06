@@ -4,6 +4,7 @@ import os from 'node:os';
 import {createRequire} from 'node:module';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {macArtifactName} from './lib/mac-install.mjs';
 
 if(process.platform!=='darwin')throw new Error('Build the Mac installer on macOS.');
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -25,7 +26,7 @@ const output=path.resolve(root,pkg.build.directories.output);
 await fs.mkdir(output,{recursive:true});
 const app=path.join(buildRoot,arch==='arm64'?'mac-arm64':'mac',pkg.build.productName+'.app');
 await run('/usr/bin/codesign',['--verify','--deep','--strict',app]);
-const stem=`Yiwen-Shengzhi-${pkg.version}-public-beta-mac-${arch}`;
+const stem=macArtifactName(pkg,arch,'zip').slice(0,-4);
 const staging=await fs.mkdtemp(path.join(os.tmpdir(),'cognitive-dmg-'));
 try{
   await run('/usr/bin/ditto',[app,path.join(staging,path.basename(app))]);

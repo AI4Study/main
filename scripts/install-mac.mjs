@@ -4,14 +4,14 @@ import os from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {replaceBundle} from './lib/mac-install.mjs';
+import {replaceBundle,macArtifactName} from './lib/mac-install.mjs';
 
 if(process.platform!=='darwin')throw Error('请在Mac上安装。');
 const exec=promisify(execFile),root=fileURLToPath(new URL('../',import.meta.url));
 const pkg=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));
 const arch=process.argv.includes('--x64')?'x64':process.argv.includes('--arm64')?'arm64':process.arch;
 if(!['arm64','x64'].includes(arch))throw Error('不支持的Mac架构');
-const archive=path.join(root,'release',`Yiwen-Shengzhi-${pkg.version}-mac-${arch}.zip`);
+const archive=path.join(root,'release',macArtifactName(pkg,arch,'zip'));
 const applications='/Applications',destination=path.join(applications,pkg.build.productName+'.app');
 const exists=async p=>fs.access(p).then(()=>true,()=>false);
 const plist=async(bundle,key)=>(await exec('/usr/bin/plutil',['-extract',key,'raw','-o','-',path.join(bundle,'Contents','Info.plist')])).stdout.trim();

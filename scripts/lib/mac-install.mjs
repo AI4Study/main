@@ -2,6 +2,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 
+export function macArtifactName(pkg,arch,extension) {
+  const template=pkg.build?.mac?.artifactName||'Yiwen-Shengzhi-${version}-mac-${arch}.${ext}';
+  return template.replaceAll('${version}',pkg.version).replaceAll('${arch}',arch).replaceAll('${ext}',extension);
+}
+
 // Only callers' verified application bundles enter this transaction; user data is never a target.
 export async function replaceBundle({staged,destination,oldApps,trash,verify}) {
   await verify(staged);
