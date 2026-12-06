@@ -13,19 +13,19 @@ test('10–24 learning/discussion continuity, explicit materials, previews and h
  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
  const get=p=>fetch(engine.origin+p),post=(p,b)=>fetch(engine.origin+p,{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(b)});let discussion;
  await t.test('10,21,22 draft is inert and discussion freezes full source QA plus only selected materials',async()=>{
-  const before=requests.length,draft=await(await post('/api/discussion-draft',{question:'这个近似为什么成立',mode:'cross',origin:{slug:'sample',qa:'source',quote:'这个近似',figure:1,step:2},materialIds:['yes'],files:[]})).json();assert.equal(requests.length,before);const stored=await(await get('/api/discussion-draft?id='+draft.id)).json();assert.deepEqual(stored.materialIds,['yes']);
+  const before=requests.length,draft=await(await post('/api/discussion-draft',{question:'从物理学和数学看这个近似为什么成立',mode:'levels',origin:{slug:'sample',qa:'source',quote:'这个近似',figure:1,step:2},materialIds:['yes'],files:[]})).json();assert.equal(requests.length,before);const stored=await(await get('/api/discussion-draft?id='+draft.id)).json();assert.deepEqual(stored.materialIds,['yes']);
   const html=await(await get('/discuss/?draft='+draft.id+'&start=1')).text();for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);assert.equal(requests.length,before);assert.ok(!html.includes("setTimeout(() => $('go').click()"));
   const rows=(await(await post('/api/discuss',{...stored,material:'首轮补充材料'})).text()).trim().split('\n').map(JSON.parse);assert.ok(rows.some(x=>x.done),JSON.stringify(rows));discussion=rows.find(x=>x.done).id;
   const rolePrompts=requests.filter(p=>p.includes('你只扮演'));assert.equal(rolePrompts.length,2);for(const p of rolePrompts){assert.match(p,/FULL-SOURCE-QUESTION/);assert.match(p,/FULL-SOURCE-ANSWER/);assert.match(p,/SELECTED-PASSAGE/);assert.match(p,/首轮补充材料/);assert.ok(!p.includes('DESELECTED-SECRET'));}
   const d=await(await get('/api/discussions/'+discussion)).json();assert.equal(d.sourceContext.qa,'source');assert.equal(d.origin.figure,1);assert.equal(d.sources[0].units[0].text,'SELECTED-PASSAGE');
  });
  await t.test('19 next question uses authoritative same-role history and revised summary uses new followups',async()=>{
-  assert.equal((await post('/api/followup',{id:discussion,role:'science',question:'SCIENCE-FIRST'})).status,200);
-  await post('/api/followup',{id:discussion,role:'humanities',question:'OTHER-ROLE-ONLY'});
-  await post('/api/followup',{id:discussion,role:'science',question:'SCIENCE-SECOND'});const p=requests.at(-1);assert.match(p,/SCIENCE-FIRST/);assert.match(p,/FOLLOWUP-ANSWER-1/);assert.ok(!p.includes('OTHER-ROLE-ONLY'));
+  assert.equal((await post('/api/followup',{id:discussion,role:'discipline-physics',question:'SCIENCE-FIRST'})).status,200);
+  await post('/api/followup',{id:discussion,role:'discipline-mathematics',question:'OTHER-ROLE-ONLY'});
+  await post('/api/followup',{id:discussion,role:'discipline-physics',question:'SCIENCE-SECOND'});const p=requests.at(-1);assert.match(p,/SCIENCE-FIRST/);assert.match(p,/FOLLOWUP-ANSWER-1/);assert.ok(!p.includes('OTHER-ROLE-ONLY'));
   await post('/api/discuss/summary',{id:discussion,regenerate:true});assert.match(requests.at(-1),/SCIENCE-SECOND/);assert.match(requests.at(-1),/FOLLOWUP-ANSWER-3/);
   const accepted=await(await post('/api/discuss/integrate',{id:discussion,kind:'summary',slug:'sample'})).json();
-  await post('/api/followup',{id:discussion,role:'science',question:'AFTER-SUMMARY'});assert.equal((await post('/api/discuss/integrate',{id:discussion,kind:'summary',slug:'sample'})).status,409);
+  await post('/api/followup',{id:discussion,role:'discipline-physics',question:'AFTER-SUMMARY'});assert.equal((await post('/api/discuss/integrate',{id:discussion,kind:'summary',slug:'sample'})).status,409);
   const revised=await(await post('/api/discuss/summary',{id:discussion})).json();assert.match(requests.at(-1),/AFTER-SUMMARY/);const updated=await(await post('/api/discuss/integrate',{id:discussion,kind:'summary',slug:'sample'})).json();assert.equal(updated.qa,accepted.qa);assert.equal(updated.updated,true);assert.equal(JSON.parse(await fs.readFile(path.join(dir,'data/qa',updated.qa+'.json'))).blocks[0].md,revised.text);
  });
  await t.test('11 branch summary previews all rounds and only writes a main-line card when accepted',async()=>{
@@ -53,8 +53,8 @@ test('10–24 learning/discussion continuity, explicit materials, previews and h
   const {unzipSync}=await import('fflate'),{importProject}=await import('../src/core/project-import.mjs');const z=unzipSync(new Uint8Array(await(await get('/api/project/zip?slug=sample')).arrayBuffer())),unpacked=path.join(root,'unpacked');
   for(const [name,bytes] of Object.entries(z)){const file=path.join(unpacked,name);await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,bytes);}
   const imported=await importProject(path.join(unpacked,'sample'),root),names=await fs.readdir(path.join(root,imported.slug,'discussions'));let moved;
-  for(const name of names){const d=JSON.parse(await fs.readFile(path.join(root,imported.slug,'discussions',name)));if(d.question==='这个近似为什么成立')moved=d;}
-  assert.ok(moved?.sourceContext);assert.match(moved.sourceContext.answer,/FULL-SOURCE-ANSWER/);await post('/api/followup',{id:moved.id,role:'science',question:'换电脑后接着问'});assert.match(requests.at(-1),/FULL-SOURCE-ANSWER/);assert.match(requests.at(-1),/SELECTED-PASSAGE/);assert.ok(!requests.at(-1).includes('DESELECTED-SECRET'));
+  for(const name of names){const d=JSON.parse(await fs.readFile(path.join(root,imported.slug,'discussions',name)));if(d.question==='从物理学和数学看这个近似为什么成立')moved=d;}
+  assert.ok(moved?.sourceContext);assert.match(moved.sourceContext.answer,/FULL-SOURCE-ANSWER/);await post('/api/followup',{id:moved.id,role:'discipline-physics',question:'换电脑后接着问'});assert.match(requests.at(-1),/FULL-SOURCE-ANSWER/);assert.match(requests.at(-1),/SELECTED-PASSAGE/);assert.ok(!requests.at(-1).includes('DESELECTED-SECRET'));
  });
  await t.test('12 learning and discussion scripts compile with source locations, summaries and original placement',async()=>{
   for(const u of ['/sample/','/learn/','/discuss/'+discussion+'/']){const html=await(await get(u)).text();assert.ok(!html.includes('__SOURCES_SCRIPT__'));for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);}

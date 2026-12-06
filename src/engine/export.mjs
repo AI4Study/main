@@ -1,7 +1,7 @@
 // All export formats share this retained snapshot. Never copy raw QA folders.
 import fs from 'node:fs';
 import {FileStore} from '../core/files.mjs';
-import {asMap} from './perspectives.mjs';
+import {asMap,crossNarrator} from './perspectives.mjs';
 import path from 'node:path';
 import {standaloneHTML,stripUnsafeSVG} from './standalone.mjs';
 import {readTree,zipFiles} from './zip.mjs';
@@ -124,9 +124,10 @@ export function exportSnapshot(dir,root,pages,qas){
  return {topic,slug,qas,pages,groups:ordered,discussions};
 }
 function discussionGroups(snapshot){return snapshot.discussions.map(d=>({id:id('d',d.id),title:'讨论记录：'+d.question,items:[{id:id('ds',d.id),q:'',sources:d.sources||[],offline:true,blocks:[{t:'text',md:[
- '这是一场 AI 模拟多视角讨论。状态：'+({completed:'已完成',running:'进行中',failed:'失败，保留已有内容',interrupted:'已中断',stopped:'已停止'}[d.status]||'已保存')+'。',
- ...arr(d.statements).filter(s=>s&&typeof s==='object').map(s=>'### '+s.name+'\n\n'+(s.absent?'此视角未完成。':s.claim+'\n\n前提：'+arr(s.premises).join('；')+'\n\n依据：'+arr(s.evidence).join('；')+'\n\n范围：'+text(s.scope)+'\n\n不确定：'+text(s.uncertainty))),
- ...['consensus','premise','evidence','terms','open'].flatMap(k=>arr(d.map?.[k]).map(x=>'- '+x.point)),
+ '状态：'+({completed:'已完成',running:'进行中',failed:'失败，保留已有内容',interrupted:'已中断',stopped:'已停止'}[d.status]||'已保存')+'。',
+ ...arr(d.statements).filter(s=>s&&typeof s==='object').map(s=>s.id===crossNarrator.id?s.claim:'### '+s.name+'\n\n'+(s.absent?'此视角未完成。':s.claim+'\n\n前提：'+arr(s.premises).join('；')+'\n\n依据：'+arr(s.evidence).join('；')+'\n\n范围：'+text(s.scope)+'\n\n不确定：'+text(s.uncertainty))),
+ ...(['cross','levels'].includes(d.mode)&&d.map?.recap?['### 主持人总结\n\n'+d.map.recap]:[]),
+ ...['consensus','conflict','premise','evidence','terms','open'].flatMap(k=>arr(d.map?.[k]).map(x=>'- '+x.point)),
  ...(d.summary?['### 讨论摘要\n\n'+d.summary]:[]),...arr(d.followups).filter(f=>f&&typeof f==='object').map(f=>'### 追问：'+f.question+'\n\n'+text(f.text))
  ].join('\n\n')}],provenance:d.origin?.qa&&snapshot.qas.some(q=>q.id===d.origin.qa)?{label:'讨论发起位置',source:id('q',d.origin.qa),quote:d.origin.quote||''}:null}]}));}
 export function exportGroups(snapshot,structure='outline'){

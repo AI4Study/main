@@ -19,7 +19,7 @@
     element.innerHTML = glyph(name);
     element.append(label);
   }
-  const modes = {learning:'延伸（循序渐进）', cross:'文理互补', levels:'高低维（理科优化）', branches:'多视角（文科优化）'};
+  const modes = {learning:'延伸（循序渐进）', cross:'文理交叉', levels:'高低维（理科优化）', branches:'多视角（文科优化）'};
   const formatDate = new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'});
   const fullDate = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const $ = id => document.getElementById(id);

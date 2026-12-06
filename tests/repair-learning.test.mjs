@@ -24,8 +24,8 @@ test('repair flows preserve actionable state through the real local engine',asyn
       if (prompt.includes('你只扮演')) value = JSON.stringify({claim:'角色主张',premises:['准确前提'],evidence:['精准证据'],scope:'适用边界'});
       else if (prompt.includes('下面是同一题的几份')) value = JSON.stringify({
         agreement:true,consensus:[
-          {point:'真实共识',refs:[{role:'science',field:'evidence',index:0,quote:'精准证据'},{role:'humanities',field:'premises',index:0,quote:'准确前提'}]},
-          {point:'错误的单视角共识',refs:[{role:'humanities',field:'claim',index:0,quote:'角色主张'}]},
+          {point:'真实共识',refs:[{role:'discipline-physics',field:'evidence',index:0,quote:'精准证据'},{role:'discipline-mathematics',field:'premises',index:0,quote:'准确前提'}]},
+          {point:'错误的单视角共识',refs:[{role:'discipline-mathematics',field:'claim',index:0,quote:'角色主张'}]},
         ],
       });
       else if (prompt.includes('你继续扮演')) value = '前一轮答案位置标记';
@@ -83,7 +83,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
     await write(path.join(dir,'materials','omit.json'),{id:'omit',title:'取消勾选',text:'excluded-material-marker',at:'2026-01-02'});
     await write(path.join(dir,'data','qa','source.json'),{id:'source',q:'全部问题背景',at:'2025-01-01',blocks:[{t:'text',md:'点这一段；这是没有选中的完整回答正文。'}]});
     const start=prompts.length;
-    const result=await complete('/api/discuss',{question:'带背景讨论',mode:'cross',origin:{slug,qa:'source',quote:'点这一段',start:0,end:4,figure:0,step:2},materialIds:['keep']});
+    const result=await complete('/api/discuss',{question:'请从物理学和数学讨论背景',mode:'levels',origin:{slug,qa:'source',quote:'点这一段',start:0,end:4,figure:0,step:2},materialIds:['keep']});
     discussionId=result.id;
     const rolePrompts=prompts.slice(start).filter(prompt=>prompt.includes('你只扮演'));
     assert.equal(rolePrompts.length,2);
@@ -93,8 +93,8 @@ test('repair flows preserve actionable state through the real local engine',asyn
       assert.doesNotMatch(prompt,/excluded-material-marker/);
     }
     assert.deepEqual(result.map.consensus,[{
-      point:'真实共识',ids:['science','humanities'],
-      refs:[{role:'science',field:'evidence',index:0,quote:'精准证据',start:0},{role:'humanities',field:'premises',index:0,quote:'准确前提',start:0}],
+      point:'真实共识',ids:['discipline-physics','discipline-mathematics'],
+      refs:[{role:'discipline-physics',field:'evidence',index:0,quote:'精准证据',start:0},{role:'discipline-mathematics',field:'premises',index:0,quote:'准确前提',start:0}],
     }]);
     const page=await (await request('/discuss/'+discussionId+'/')).text();
     assert.match(page,/only-kept-material-marker/);
@@ -103,7 +103,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
 
   await t.test('discussion quick sessions survive re-entry, retry and carry only the chosen session',async () => {
     const url='/api/discuss/quick-sessions?id='+discussionId;
-    const base={discussionId,role:'science',selection:'精准证据',sessionId:'a'};
+    const base={discussionId,role:'discipline-physics',selection:'精准证据',sessionId:'a'};
     const failed=await events('/api/quicklearn',{...base,stream:true,question:'Quick error marker'});
     assert.equal(failed.at(-1).httpStatus,401);
     assert.equal((await json(url)).sessions[0].turns.length,0);
@@ -120,7 +120,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
     assert.equal(first.qa,same.qa);
     const qa=(await json('/'+slug+'/api/doc?path=qa/'+first.qa)).data;
     assert.equal(qa.origin.discussionId,discussionId);
-    assert.equal(qa.origin.role,'science');
+    assert.equal(qa.origin.role,'discipline-physics');
     assert.equal(qa.retention,'temporary');
     await json(url+'&session=b',undefined,'DELETE');
     assert.deepEqual((await json(url)).sessions.map(s=>s.id),['a']);
@@ -150,8 +150,8 @@ test('repair flows preserve actionable state through the real local engine',asyn
   });
 
   await t.test('role followups and regenerated summaries include recent history; discussion list searches and pages',async () => {
-    await json('/api/followup',{id:discussionId,role:'science',question:'首个追问标记'});
-    await json('/api/followup',{id:discussionId,role:'science',question:'接着上一轮'});
+    await json('/api/followup',{id:discussionId,role:'discipline-physics',question:'首个追问标记'});
+    await json('/api/followup',{id:discussionId,role:'discipline-physics',question:'接着上一轮'});
     assert.match(prompts.at(-1),/首个追问标记[\s\S]*前一轮答案位置标记/);
     await json('/api/discuss/summary',{id:discussionId,regenerate:true});
     assert.match(prompts.at(-1),/首个追问标记[\s\S]*接着上一轮/);

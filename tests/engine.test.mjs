@@ -27,17 +27,26 @@ await t.test('workbench modes switch around one main composer with attachments',
   const pub=await (await get('/api/provider')).text();
   assert.ok(!pub.includes('synthetic-test-key'));
 });
-await t.test('two independent perspectives and a traceable moderator recap coexist with background map organization',async()=>{
+await t.test('cross roles and moderator use the editable built-in document, including in follow-ups',async()=>{
+  const rules=(await (await get('/api/desktop/prompts')).json()).data;
+  const builtIn=rules.find(rule=>rule.id==='cross-guidance');
+  assert.match(builtIn.content,/文理交叉探讨指导原则[\s\S]*允许没有交叉[\s\S]*MicroLED/);
+  const start=requests.length;
   const res=await post('/api/discuss',{question:'测试问题',mode:'cross',material:'共同材料'});
   const rows=(await res.text()).trim().split('\n').map(JSON.parse),result=rows.find(r=>r.done);
-  assert.ok(result,JSON.stringify(rows));assert.equal(result.map.consensus[0].ids.length,2);
-  const roles=requests.filter(p=>p.includes('你只扮演「'));
-  const maps=requests.filter(p=>p.includes('下面是同一题的几份'));
-  assert.equal(roles.length,2);assert.equal(maps.length,1);assert.equal(result.map.recap,'确实一致');
-  for(const p of roles)assert.ok(!p.includes('独立陈述-'));
-  assert.match(maps[0],/独立陈述-/);
-  assert.ok(requests.every(p=>roles.includes(p)||maps.includes(p)||p.startsWith('【学习地图后台整理】')));
-  assert.equal(result.map.premise.length,0);
+  assert.ok(result,JSON.stringify(rows));assert.equal(result.map.recap,'确实一致');
+  assert.deepEqual(rows.flatMap(row=>row.statement?[row.statement.name]:[]),['文科视角','理科视角']);
+  assert.equal(requests.length-start,3);
+  for(const prompt of requests.slice(start))assert.ok(prompt.includes(builtIn.content));
+  for(const prompt of requests.slice(start,start+2))assert.match(prompt,/测试问题[\s\S]*共同材料/);
+  assert.equal((await post('/api/desktop/prompts',{id:'cross-guidance',content:'CUSTOM-CROSS-RULE'})).status,200);
+  const follow=(await (await post('/api/discuss/follow',{id:result.id,question:'从这个核心问题继续'})).text()).trim().split('\n').map(JSON.parse).at(-1);
+  assert.equal(follow.round.status,'completed');assert.equal(follow.round.map.recap,'确实一致');
+  assert.deepEqual(follow.round.statements.map(statement=>statement.name),['文科视角','理科视角']);
+  assert.match(requests.at(-3),/CUSTOM-CROSS-RULE[\s\S]*独立陈述-[\s\S]*从这个核心问题继续/);
+  assert.match(requests.at(-1),/CUSTOM-CROSS-RULE[\s\S]*从这个核心问题继续[\s\S]*放入 conflict/);
+  assert.equal((await post('/api/desktop/prompts',{id:'cross-guidance',content:null})).status,200);
+  assert.equal(prompts.read('cross-guidance'),builtIn.content);
 });
 await t.test('sending from the workbench starts one saved discussion that can be opened immediately',async()=>{
   const started=await post('/api/discuss',{question:'从主区输入框发出的问题',mode:'levels',background:true});

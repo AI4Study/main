@@ -1,6 +1,7 @@
 const teachingRules=new Map([
   ['guided-tutor','循序渐进教学'],
   ['answer-spec','图解讲解与复述'],
+  ['cross-guidance','文理交叉探讨指导原则'],
   ['role-guidance','讨论视角规则'],
   ['moderator-guidance','主持人规则'],
   ['summary-guidance','摘要与纠错'],

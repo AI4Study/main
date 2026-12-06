@@ -472,12 +472,12 @@ html[data-win-titlebar] dialog::backdrop { top:var(--win-titlebar-bottom); }
 .side-answer .qf details { margin-top:8px; font-size:13px; }
 .side-answer .qf summary { cursor:pointer; color:var(--ink-2); }
 .discussion-selection {
-  position:fixed; z-index:57; display:flex; gap:2px; padding:5px; border:1px solid var(--rule); border-radius:10px;
-  color:var(--ink); background:var(--sheet); box-shadow:var(--shadow); font:13px/1.5 var(--f-body);
+  position:fixed; z-index:57; display:flex; gap:2px; padding:4px; border-radius:10px;
+  color:var(--paper); background:var(--ink); box-shadow:var(--shadow); font:13px/1.5 var(--f-body);
 }
 .discussion-selection[hidden] { display:none; }
-.discussion-selection button { padding:6px 10px; border:0; border-radius:6px; color:var(--ink); background:transparent; font:inherit; cursor:pointer; }
-.discussion-selection button:hover { background:var(--accent-soft); }
+.discussion-selection button { padding:6px 10px; border:0; border-radius:6px; color:inherit; background:transparent; font:inherit; white-space:nowrap; cursor:pointer; }
+.discussion-selection button:hover { background:color-mix(in srgb,var(--paper) 16%,transparent); }
 .discussion-selection-mark { background:var(--marker); color:var(--marker-ink); border-radius:2px; }
 .chat-app .temporary-toggle { margin-left:auto; }
 .chat-app .temporary-toggle[aria-pressed="true"],.temporary-badge {

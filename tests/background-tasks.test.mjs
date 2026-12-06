@@ -70,10 +70,10 @@ test('background generations survive disconnect, merge concurrent saves and reco
   await t.test('roles run sequentially and each statement is durable before the next role finishes',async()=>{
     const g=gate();let roles=0;
     fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;
-      if(p.includes('你只扮演')){roles++;if(!p.includes('文科视角'))await g.promise;return answer(statement);}
+      if(p.includes('你只扮演')){roles++;if(!p.includes('你只扮演「物理」'))await g.promise;return answer(statement);}
       return answer(map);
     };
-    const x=await identify(await post('/api/discuss',{question:'逐个讨论',mode:'cross'}));discussionId=x.id;
+    const x=await identify(await post('/api/discuss',{question:'从物理学和数学逐个讨论',mode:'levels'}));discussionId=x.id;
     try{await until(async()=>{const d=await readDiscussion(x.id);
       assert.notEqual(d.status,'failed',JSON.stringify({roles,status:d.status,note:d.note,stages:d.stages}));
       assert.ok(roles<=2,JSON.stringify({roles,statements:d.statements,stages:d.stages}));
@@ -86,7 +86,7 @@ test('background generations survive disconnect, merge concurrent saves and reco
   await t.test('two out-of-order followups preserve both answers and concurrent summary/accepted changes',async()=>{
     const a=gate(),b=gate();let started=0;
     fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;started++;if(p.includes('追问甲')){await a.promise;return answer('回答甲');}await b.promise;return answer('回答乙');};
-    const ra=post('/api/followup',{id:discussionId,role:'science',question:'追问甲'}),rb=post('/api/followup',{id:discussionId,role:'science',question:'追问乙'});
+    const ra=post('/api/followup',{id:discussionId,role:'discipline-mathematics',question:'追问甲'}),rb=post('/api/followup',{id:discussionId,role:'discipline-mathematics',question:'追问乙'});
     await until(()=>started===2);
     const d=await readDiscussion(discussionId);d.summary='新摘要';d.accepted={qa:'accepted-marker'};
     await fs.writeFile(path.join(root,'discussions',discussionId+'.json'),JSON.stringify(d));
@@ -97,7 +97,7 @@ test('background generations survive disconnect, merge concurrent saves and reco
     const g=gate();fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;await g.promise;return answer(p.includes('你只扮演')?statement:map);};
     const x=await identify(await post('/api/discuss',{question:'另一道题',mode:'cross',id:discussionId}));
     assert.notEqual(x.id,discussionId);const d=await readDiscussion(x.id);assert.deepEqual(d.followups,[]);assert.equal(d.summary,undefined);assert.equal(d.accepted,undefined);
-    assert.equal((await post('/api/followup',{id:x.id,role:'science',question:'不能串到上一场'})).status,409);
+    assert.equal((await post('/api/followup',{id:x.id,role:'discipline-mathematics',question:'不能串到上一场'})).status,409);
     g.resolve();await x.reader.cancel();await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');
     assert.equal((await readDiscussion(discussionId)).followups.length,2);
   });
@@ -108,10 +108,10 @@ test('background generations survive disconnect, merge concurrent saves and reco
     const saved=await readDiscussion(rows[0].id);assert.equal(saved.status,'failed');assert.equal(saved.statements.length,0);
   });
   await t.test('retry only generates a missing role and moderator; completed roles remain saved',async()=>{
-    fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;return answer(p.includes('你只扮演「理科')?'invalid':statement);};
-    const rows=(await (await post('/api/discuss',{question:'阶段恢复',mode:'cross'})).text()).trim().split('\n').map(JSON.parse),x=rows[0];
+    fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;return answer(p.includes('你只扮演「数学')?'invalid':statement);};
+    const rows=(await (await post('/api/discuss',{question:'物理学和数学的阶段恢复',mode:'levels'})).text()).trim().split('\n').map(JSON.parse),x=rows[0];
     assert.equal((await readDiscussion(x.id)).statements.length,1);let calls=0;
-    fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;if(p.includes('你只扮演')||p.includes('下面是同一题的几份'))calls++;assert.ok(!p.includes('你只扮演「文科'));return answer(p.includes('你只扮演')?statement:map);};
+    fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;if(p.includes('你只扮演')||p.includes('下面是同一题的几份'))calls++;assert.ok(!p.includes('你只扮演「物理'));return answer(p.includes('你只扮演')?statement:map);};
     assert.equal((await post('/api/tasks/'+x.taskId+'/resume')).status,202);
     await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');assert.equal(calls,2);assert.equal((await readDiscussion(x.id)).statements.length,2);
   });

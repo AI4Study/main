@@ -23,14 +23,14 @@ export const DISCIPLINE_PROMPTS=[
  {id:'discipline-biology',name:'小学科 · 生物',category:'science',roles:['science','principle','mechanism','making'],keywords:['生物','植物','动物','生理','水生','微生物','病毒','神经','遗传','基因','表观遗传','发育','干细胞','细胞','蛋白质','酶','生物膜','生物信息','计算生物','进化'],description:'题目所给生物分支体系原文'},
 ];
 
-export function branchDisciplines(text=''){
+export function branchDisciplines(text='',category,limit=3){
  const source=String(text).toLowerCase();
  return DISCIPLINE_PROMPTS.map((discipline,index)=>{
-  if(!discipline.roles)return null;
+  if(!discipline.roles||(category&&discipline.category!==category))return null;
   const hits=discipline.keywords.filter(keyword=>source.includes(keyword));
   if(!hits.length)return null;
   return {discipline,index,count:hits.length,longest:Math.max(...hits.map(keyword=>keyword.length))};
- }).filter(Boolean).sort((a,b)=>b.count-a.count||b.longest-a.longest||a.index-b.index).slice(0,3).map(({discipline})=>discipline);
+ }).filter(Boolean).sort((a,b)=>b.count-a.count||b.longest-a.longest||a.index-b.index).slice(0,limit).map(({discipline})=>discipline);
 }
 
 export function disciplinePromptIds(roleId,text=''){

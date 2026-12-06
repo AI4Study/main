@@ -65,7 +65,7 @@
   choices.forEach(button => { button.onclick = () => switchMode(button.dataset.workspace,true); });
   const requestedMode=new URLSearchParams(location.search).get('mode');
   switchMode(['learning','discussion'].includes(requestedMode)?requestedMode:window.ChatHistory.lastMode());
-  function updateStyle(){const descriptions={cross:'文理互补：文科和理科各自回答，主持人总结。',levels:'高低维（理科优化）：从原理、机制到实现，逐轮回应。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};$('workspace-style-description').textContent=current==='discussion'?descriptions[$('modes').value]:'';}
+  function updateStyle(){const descriptions={cross:'文理交叉：文科、理科分别提供有帮助的观点，主持人总结。',levels:'高低维（理科优化）：按相关学科和文档分支发言，主持人综合整理。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};$('workspace-style-description').textContent=current==='discussion'?descriptions[$('modes').value]:'';}
   $('modes').addEventListener('change',updateStyle);
   document.addEventListener('chat-new-draft',event=>{if(starting||window.FileUI?.isUploading()){status('请等当前操作完成后再新建对话。');return;}Object.keys(drafts).forEach(key=>delete drafts[key]);input.value='';window.FileUI?.clearSelection(window.FileUI.selection());switchMode(event.detail.mode,true);});
   input.addEventListener('input',updateInput);

@@ -36,7 +36,7 @@ function branchText(d,role){
  const parts=['这条学习分支来自一场 AI 模拟视角讨论，原发言和材料不是已核实的事实。','讨论题目：'+d.question];
  if(d.material)parts.push('讨论材料：\n'+String(d.material).slice(0,5000));
  for(const s of present)parts.push('【'+s.name+'】\n主张：'+s.claim+'\n前提：'+arr(s.premises).join('；')+'\n依据：'+arr(s.evidence).join('；')+'\n范围：'+(s.scope||'')+'\n不确定：'+(s.uncertainty||''));
- if(d.map&&!role)for(const [key,label] of [['consensus','共识'],['premise','前提分歧'],['evidence','依据分歧'],['terms','术语分歧'],['open','未决问题']]){const points=arr(d.map[key]).map(x=>x.point);if(points.length)parts.push('【主持人整理 · '+label+'】'+points.join('；'));}
+ if(d.map&&!role)for(const [key,label] of [['consensus','共识'],['conflict','冲突'],['premise','前提分歧'],['evidence','依据分歧'],['terms','术语分歧'],['open','未决问题']]){const points=arr(d.map[key]).map(x=>x.point);if(points.length)parts.push('【主持人整理 · '+label+'】'+points.join('；'));}
  if(d.summary&&!role)parts.push('【已生成的讨论摘要】\n'+d.summary);
  for(const f of arr(d.followups).filter(f=>!role||f.role===role).slice(-8))parts.push('【讨论追问】'+f.question+'\n'+f.text);
  return parts.join('\n\n').slice(0,18000);

@@ -2507,6 +2507,9 @@ __SOURCES_SCRIPT__
     setTimeout(checkSelection, 0);
   });
   document.addEventListener('keyup', (e) => { if (e.shiftKey || e.key === 'Shift') checkSelection(); });
+  document.addEventListener('selectionchange', () => {
+    if (!window.getSelection()?.isCollapsed || SB?.mark == null) checkSelection();
+  });
   $('stream-scroll').addEventListener('scroll', () => {
     if (bar.hidden) return;
     // 点一处标记出来的工具条：页面滚动时跟着标记走。这时本来就没选中文字，不能因此收起来
