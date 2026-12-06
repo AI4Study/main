@@ -261,7 +261,11 @@ body.branch-chat main.page .grid { display:block; margin-top:18px; }
     <p class="status" id="branch-follow-status" role="status"></p>
   </form>
 </main>
-<button type="button" class="discussion-selection" id="discussion-selection" hidden>侧边追问</button>
+<div class="discussion-selection" id="discussion-selection" role="toolbar" aria-label="选中文本操作" hidden>
+  <button type="button" data-selection-action="copy">复制文本</button>
+  <button type="button" data-selection-action="quick">侧边追问</button>
+  <button type="button" data-selection-action="mark">标记</button>
+</div>
 <aside class="quick side-answer" id="quick" aria-labelledby="quick-h" hidden>
   <header class="side-answer-header">
     <h2 id="quick-h">侧边追问</h2>
@@ -706,7 +710,6 @@ __SOURCES_SCRIPT__
     finally {ctx.busy=false;paintQuick(ctx);quickList();}
   }
   function quickFor(role,quoted='') {
-    if(mode==='branches')return;
     if (!currentId || discussionRunning) {$('status').textContent='等这场探讨写完，再从这里分出去学习。';return;}
     const statement=arr(window.__statements).find(s=>s.id===role);
     if (!statement) return;
@@ -735,28 +738,76 @@ __SOURCES_SCRIPT__
   });
   const selectionButton=$('discussion-selection');
   let selectedPassage;
+  const selectionMarks=new Map();
+  function loadSelectionMarks() {
+    selectionMarks.clear();
+    if(!currentId||isTemporary())return;
+    try{
+      const stored=JSON.parse(localStorage.getItem('discussion-marks:'+currentId)||'{}');
+      for(const [role,quotes] of Object.entries(stored))if(Array.isArray(quotes))selectionMarks.set(role,quotes.filter(text=>typeof text==='string'&&text.length<=800));
+    }catch{}
+  }
+  function saveSelectionMarks() {
+    if(!currentId||isTemporary())return;
+    try{localStorage.setItem('discussion-marks:'+currentId,JSON.stringify(Object.fromEntries(selectionMarks)));}catch{}
+  }
+  function highlightSelection(root,quote) {
+    if(!root||!quote)return;
+    const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+    const nodes=[];let content='';
+    while(walker.nextNode()){nodes.push({node:walker.currentNode,start:content.length});content+=walker.currentNode.textContent;}
+    const at=content.indexOf(quote);if(at<0)return;
+    const position=offset=>{for(const item of nodes){const end=item.start+item.node.textContent.length;if(offset<=end)return {node:item.node,offset:offset-item.start};}return null;};
+    const start=position(at),end=position(at+quote.length);if(!start||!end)return;
+    const range=document.createRange();range.setStart(start.node,start.offset);range.setEnd(end.node,end.offset);
+    const mark=document.createElement('mark');mark.className='discussion-selection-mark';
+    mark.append(range.extractContents());range.insertNode(mark);
+  }
+  function applySelectionMarks() {
+    document.querySelectorAll('mark.discussion-selection-mark').forEach(mark=>mark.replaceWith(...mark.childNodes));
+    for(const [role,quotes] of selectionMarks){
+      for(const bubble of document.querySelectorAll('.branch-message[data-role="'+CSS.escape(role)+'"] .branch-bubble'))for(const quote of quotes)highlightSelection(bubble,quote);
+    }
+  }
+  function selectionMarked(passage) {return !!passage&&selectionMarks.get(passage.role)?.includes(passage.text);}
+  function clearDiscussionSelection() {getSelection()?.removeAllRanges();selectedPassage=null;selectionButton.hidden=true;}
   function checkDiscussionSelection() {
-    if(currentId){selectedPassage=null;selectionButton.hidden=true;return;}
     const selection=getSelection();
     const range=selection?.rangeCount && selection.getRangeAt(0);
-    const card=node=>(node?.nodeType===1 ? node : node?.parentElement)?.closest('#grid [data-role]');
-    const owner=range && card(range.startContainer);
+    const message=node=>(node?.nodeType===1 ? node : node?.parentElement)?.closest('.branch-message[data-role]');
+    const owner=range && message(range.startContainer);
     const text=selection?.toString().trim().slice(0,800);
-    selectedPassage=owner && owner===card(range.endContainer) && text ? {role:owner.dataset.role,text} : null;
+    const start=range&&(range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement)?.closest('.branch-bubble');
+    const end=range&&(range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement)?.closest('.branch-bubble');
+    selectedPassage=owner && owner===message(range.endContainer) && start && start===end && text ? {role:owner.dataset.role,text} : null;
     selectionButton.hidden=!selectedPassage;
     if (!selectedPassage) return;
+    selectionButton.querySelector('[data-selection-action="mark"]').textContent=selectionMarked(selectedPassage)?'取消标记':'标记';
     const rect=range.getBoundingClientRect();
     const button=selectionButton.getBoundingClientRect();
-    selectionButton.style.left=Math.max(8,Math.min(innerWidth-button.width-8,rect.left))+'px';
+    selectionButton.style.left=Math.max(8,Math.min(innerWidth-button.width-8,rect.left+rect.width/2-button.width/2))+'px';
     selectionButton.style.top=Math.max(8,Math.min(innerHeight-button.height-8,rect.bottom+8))+'px';
   }
   document.addEventListener('selectionchange',checkDiscussionSelection);
-  window.addEventListener('scroll',()=>{selectionButton.hidden=true;},{passive:true});
+  loadSelectionMarks();
+  window.addEventListener('scroll',()=>{if(!getSelection()?.toString().trim())selectionButton.hidden=true;},{passive:true});
   selectionButton.addEventListener('mousedown',event=>event.preventDefault());
-  selectionButton.addEventListener('click',()=>{
-    const passage=selectedPassage;
-    getSelection()?.removeAllRanges();
-    if(passage)quickFor(passage.role,passage.text);
+  selectionButton.addEventListener('click',async event=>{
+    const action=event.target.closest('[data-selection-action]')?.dataset.selectionAction,passage=selectedPassage;
+    if(!action||!passage)return;
+    if(action==='copy'){
+      try{if(window.desktop?.invoke){const result=await window.desktop.invoke('copyAnswer',{text:passage.text});if(!result.ok)throw Error(result.error||'复制失败');}else await navigator.clipboard.writeText(passage.text);$('status').textContent='已复制文本。';}
+      catch{$('status').textContent='无法访问剪贴板，可以选中文字手动复制。';}
+    }else if(action==='quick')quickFor(passage.role,passage.text);
+    else if(action==='mark'){
+      const quotes=selectionMarks.get(passage.role)||[],existing=quotes.indexOf(passage.text);
+      if(existing>=0)quotes.splice(existing,1);else quotes.push(passage.text);
+      if(quotes.length)selectionMarks.set(passage.role,quotes);else selectionMarks.delete(passage.role);
+      saveSelectionMarks();
+      applySelectionMarks();
+      selectionButton.querySelector('[data-selection-action="mark"]').textContent=selectionMarked(passage)?'取消标记':'标记';
+    }
+    clearDiscussionSelection();
   });
   function renderBranchFollowups() {
     const box=$('branch-followups'),form=$('branch-follow');if(!box||!form)return;
@@ -770,7 +821,7 @@ __SOURCES_SCRIPT__
       return groups;
     },[]);
     box.innerHTML=legacy.map(group=>branchUserMessage(group.question)+group.replies.map(item=>
-      branchShell(statements.find(s=>s.id===item.role)?.name||item.role,'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(item.text))+'</div>')).join('')).join('')+
+      branchShell(statements.find(s=>s.id===item.role)?.name||item.role,'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(item.text))+'</div>','f-'+item.id,item.role)).join('')).join('')+
       arr(saved.rounds).map(round=>{
         const prefix='r-'+round.id+'-';
         const busy=round.status==='running';
@@ -784,6 +835,7 @@ __SOURCES_SCRIPT__
     if(statements.some(statement=>statement.id===previous))select.value=previous;
     form.hidden=!statements.length;
     $('branch-follow-send').disabled=discussionRunning||groupSubmitting||!!groupWatching||!$('branch-follow-input').value.trim();
+    applySelectionMarks();
   }
   $('branch-follow').addEventListener('submit',async event=>{
     event.preventDefault();const input=$('branch-follow-input'),question=input.value.trim(),role=$('branch-follow-role').value;

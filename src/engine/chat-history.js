@@ -25,6 +25,8 @@
   const $ = id => document.getElementById(id);
   const page = $('history-results');
   let active = new Set();
+  let selectionEnabled=false,refreshHistoryPage=()=>{};
+  const selectedRecords=new Map(),recordItems=new Map(),selectionToolbars=[];
 
   function node(tag, className, label) {
     const element = document.createElement(tag);
@@ -53,6 +55,43 @@
     const element=node('button',className,label);
     element.type='button';
     return element;
+  }
+  const recordKey=item=>item.kind+':'+item.id;
+  function updateSelectionUI() {
+    for(const row of document.querySelectorAll('.chat-record-row[data-record-key]')){
+      const item=recordItems.get(row.dataset.recordKey),canSelect=selectionEnabled&&item?.canDelete&&row.dataset.deleted!=='true';
+      let checkbox=row.querySelector('.chat-record-select');
+      if(canSelect&&!checkbox){checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='chat-record-select';checkbox.addEventListener('click',event=>{event.preventDefault();toggleSelected(recordItems.get(row.dataset.recordKey));});row.prepend(checkbox);}
+      if(!canSelect){checkbox?.remove();row.classList.remove('is-selecting');continue;}
+      row.classList.add('is-selecting');checkbox.checked=selectedRecords.has(row.dataset.recordKey);checkbox.setAttribute('aria-label','选择「'+item.title+'」');
+    }
+    for(const toolbar of selectionToolbars){
+      const disabled=toolbar.dataset.deleted==='true';toolbar.hidden=disabled;
+      const toggle=toolbar.querySelector('[data-selection-toggle]'),all=toolbar.querySelector('[data-selection-all]'),remove=toolbar.querySelector('[data-selection-delete]'),cancel=toolbar.querySelector('[data-selection-cancel]'),count=toolbar.querySelector('[data-selection-count]');
+      toggle.hidden=selectionEnabled;all.hidden=remove.hidden=cancel.hidden=count.hidden=!selectionEnabled;remove.disabled=selectedRecords.size===0;
+      const root=toolbar.dataset.scope==='history'?page:aside?.querySelector('[data-chat-items]');
+      const records=[...(root?.querySelectorAll('.chat-record-row[data-can-delete="true"]')||[])].map(row=>recordItems.get(row.dataset.recordKey)).filter(Boolean);
+      all.textContent=records.length&&records.every(item=>selectedRecords.has(recordKey(item)))?'取消本页':'全选本页';count.textContent='已选 '+selectedRecords.size+' 条';
+    }
+  }
+  function setSelectionMode(enabled){selectionEnabled=enabled;if(!enabled)selectedRecords.clear();updateSelectionUI();}
+  function toggleSelected(item){if(!item?.canDelete)return;const key=recordKey(item);if(selectedRecords.has(key))selectedRecords.delete(key);else selectedRecords.set(key,item);updateSelectionUI();}
+  function selectionToolbar(scope){
+    const toolbar=node('div','chat-selection-toolbar');toolbar.dataset.scope=scope;
+    const toggle=button('多选','chat-selection-toggle');toggle.dataset.selectionToggle='';
+    const all=button('全选本页','chat-selection-all');all.dataset.selectionAll='';all.hidden=true;
+    const remove=button('删除所选','chat-selection-delete');remove.dataset.selectionDelete='';remove.hidden=true;remove.disabled=true;
+    const cancel=button('取消','chat-selection-cancel');cancel.dataset.selectionCancel='';cancel.hidden=true;
+    const count=node('span','chat-selection-count','已选 0 条');count.dataset.selectionCount='';count.hidden=true;
+    toolbar.append(toggle,all,remove,cancel,count);selectionToolbars.push(toolbar);
+    toggle.addEventListener('click',()=>setSelectionMode(true));cancel.addEventListener('click',()=>setSelectionMode(false));
+    all.addEventListener('click',()=>{
+      const root=scope==='history'?page:aside?.querySelector('[data-chat-items]');
+      const items=[...(root?.querySelectorAll('.chat-record-row[data-can-delete="true"]')||[])].map(row=>recordItems.get(row.dataset.recordKey)).filter(Boolean);
+      const complete=items.length&&items.every(item=>selectedRecords.has(recordKey(item)));
+      for(const item of items){const key=recordKey(item);if(complete)selectedRecords.delete(key);else selectedRecords.set(key,item);}updateSelectionUI();
+    });
+    remove.addEventListener('click',()=>askBulkDelete([...selectedRecords.values()],remove));return toolbar;
   }
   function announce(message) {
     let notice=$('chat-action-notice');
@@ -134,6 +173,32 @@
     recordDialog.showModal();
     if(deleting)cancel.focus();else{input.focus();input.select();}
   }
+
+  function askBulkDelete(items,trigger){
+    if(!items.length)return;
+    if(!recordDialog){recordDialog=node('dialog','chat-settings chat-record-dialog');recordDialog.setAttribute('aria-labelledby','chat-record-dialog-title');document.body.append(recordDialog);}
+    const heading=node('h2',null,'删除 '+items.length+' 条对话？');heading.id='chat-record-dialog-title';
+    const form=node('form'),description=node('p','chat-record-description','所选对话会移到「已删除」，之后可以恢复。'+items.slice(0,3).map(item=>'\n· '+item.title).join('')+(items.length>3?'\n还有 '+(items.length-3)+' 条':''));
+    const error=node('p','chat-record-error');error.setAttribute('role','status');
+    const footer=node('div','chat-record-dialog-actions'),cancel=button('取消','chat-action-button'),confirm=button('删除所选','chat-action-button is-danger');confirm.type='submit';footer.append(cancel,confirm);form.append(description,error,footer);recordDialog.replaceChildren(heading,form);
+    cancel.addEventListener('click',()=>recordDialog.close());recordDialog.onclose=()=>{if(trigger.isConnected)trigger.focus();};recordDialog.oncancel=event=>{if(confirm.disabled)event.preventDefault();};
+    recordDialog.showModal();confirm.focus();
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();if(confirm.disabled)return;confirm.disabled=cancel.disabled=true;error.textContent='正在删除…';
+      const results=await Promise.allSettled(items.map(async item=>{
+        const params=new URLSearchParams({kind:item.kind,id:item.id}),response=await fetch('/api/chat-history?'+params,{method:'DELETE',headers:{'Content-Type':'application/json'}}),result=await response.json();
+        if(!response.ok)throw Error(result.message||'删除失败');return item;
+      }));
+      const removed=results.filter(result=>result.status==='fulfilled').map(result=>result.value);
+      for(const item of removed)selectedRecords.delete(recordKey(item));
+      const failures=results.filter(result=>result.status==='rejected');recordDialog.close();document.dispatchEvent(new Event('chat-history-changed'));
+      if(!failures.length)setSelectionMode(false);else{selectionEnabled=true;updateSelectionUI();announce('已删除 '+removed.length+' 条，'+failures.length+' 条失败，失败项仍保留在选择中。');}
+      const current=removed.find(item=>location.pathname===item.url);
+      if(current)location.replace(current.kind==='learning'?newURL('learning'):'/');
+      else if(page)await refreshHistoryPage();
+    });
+  }
+
   function showRecordMenu(item,trigger) {
     if(!recordMenu){
       recordMenu=node('div','chat-record-menu');
@@ -184,8 +249,10 @@
 
   function rowOf(item, full=false, deleted=false) {
     const wrap=node('div','chat-record-row');
+    if(!deleted){const key=recordKey(item);wrap.dataset.recordKey=key;wrap.dataset.canDelete=String(!!item.canDelete);wrap.dataset.deleted='false';recordItems.set(key,item);}
     const row = node(deleted?'div':'a', 'chat-record');
     if(!deleted)row.href = item.url;
+    if(!deleted)row.addEventListener('click',event=>{if(!selectionEnabled)return;event.preventDefault();toggleSelected(item);});
     row.title = item.title;
     if (row.pathname === location.pathname) row.setAttribute('aria-current','page');
     const title = node('span','chat-record-title');
@@ -254,6 +321,7 @@
       items.replaceChildren(...data.records.map(item => rowOf(item)));
       recent.hidden=false;
       if(!data.records.length)items.append(node('p','side-label','还没有对话。先提出一个问题。'));
+      updateSelectionUI();
     }
   }
 
@@ -289,6 +357,7 @@
     <nav class="chat-global-nav" aria-label="全局导航"><a class="mode history-link" href="/learn/">全部记录</a><a class="mode library-link" href="/library/">课程与收藏</a></nav>
     <div class="chat-utility"><details class="chat-overflow"><summary aria-label="更多功能" title="更多功能">⋯</summary><div class="chat-menu"></div></details></div>`;
     if(settings)side.querySelector('.chat-utility').prepend(settings);dialogs.forEach(dialog=>side.append(dialog));
+    side.querySelector('[data-chat-recent]').prepend(selectionToolbar('recent'));
     const tabs=[...side.querySelectorAll('[data-side-tab]')];tabs.forEach((tab,index)=>{tab.onclick=()=>selectSideTab(tab.dataset.sideTab);tab.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;selectSideTab(tabs[next].dataset.sideTab,true);};});
     let initial=location.pathname==='/projects/'?'projects':'recent';try{initial=localStorage.getItem('chat-side-tab')||initial;}catch{}selectSideTab(initial==='projects'?'projects':'recent');
   }
@@ -506,6 +575,7 @@
     const prev = $('history-prev');
     const next = $('history-next');
     let currentPage = 1, timer = 0, version = 0;
+    const bulkToolbar=selectionToolbar('history');page.before(bulkToolbar);
     const urlState = () => new URLSearchParams(location.search);
     search.value = urlState().get('q') || '';
     let deleted=urlState().get('view')==='deleted';
@@ -516,6 +586,8 @@
       status.textContent = '正在读取记录…';
       try {
         trash.setAttribute('aria-pressed',String(deleted));
+        bulkToolbar.dataset.deleted=String(deleted);
+        if(deleted&&selectionEnabled)setSelectionMode(false);else updateSelectionUI();
         search.placeholder=deleted?'搜索已删除对话':'搜索对话';
         const data = await fetchHistory({q,page:number,view:deleted?'deleted':'all'});
         if (request !== version) return;
@@ -547,6 +619,7 @@
           }
         }
         updateActive(data.active);
+        updateSelectionUI();
         status.textContent = data.total ? '' : q ? '没有找到匹配的记录。' : deleted ? '还没有已删除的对话。' : '还没有对话记录。';
         pagination.hidden = data.pages <= 1;
         prev.disabled = data.page <= 1;
@@ -560,6 +633,7 @@
         status.replaceChildren(document.createTextNode(error.message + ' '),retry);
       }
     }
+    refreshHistoryPage=()=>render(currentPage);
 
     search.addEventListener('input',() => {
       version++;

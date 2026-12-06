@@ -2427,7 +2427,7 @@ __SOURCES_SCRIPT__
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = '<button type="button" data-sb="copy">复制文本</button>'+(info.in === 'q' ? '' : '<button type="button" data-sb="note">侧边追问</button><button type="button" data-sb="fork">分叉探讨</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = '<button type="button" data-sb="copy">复制文本</button>'+(info.in === 'q' ? '' : '<button type="button" data-sb="note">侧边追问</button><button type="button" data-sb="fork">延伸分析</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;

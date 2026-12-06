@@ -15,7 +15,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {createHash} from 'node:crypto';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, setPromptReader } from './render.mjs';
-import { MODES, rolesFor, explicitDisciplineIds, disciplineSelectionPrompt, rolePrompt, mapPrompt, summaryPrompt, summarySources, discussionVoices, moderatedMap, parseObject as parseModelObject, asStatement } from './perspectives.mjs';
+import { MODES, rolesFor, explicitDisciplineIds, disciplineSelectionPrompt, filterDisciplineIds, rolePrompt, mapPrompt, summaryPrompt, summarySources, discussionVoices, moderatedMap, parseObject as parseModelObject, asStatement } from './perspectives.mjs';
 import {disciplinePromptIds} from '../core/disciplines.mjs';
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
@@ -732,6 +732,18 @@ async function executeDiscussion(t,ctx) {
   let roles=arr(t.input.roles).length?t.input.roles:arr(d.roles);
   const interaction=t.input.interaction||MODES[mode].interaction;
   if(mode!=='branches')roles=MODES[mode].roles;
+  if(mode==='levels'&&!Array.isArray(d.selectedDisciplineIds)){
+    try{
+      ctx.emit({status:'正在筛选相关理科课程'});
+      const result=await ctx.track(runAgent({cwd:ROOT,fast:true,prompt:disciplineSelectionPrompt(d.question,t.input.routingMaterials,'levels')})).done;
+      ctx.check();if(result.error)throw failed(result);
+      const selected=filterDisciplineIds(parseModelObject(result.text)?.disciplineIds,'levels');
+      d=mergeDiscussion(id,{selectedDisciplineIds:selected});
+    }catch(error){
+      mergeDiscussion(id,{status:t.status==='running'?'failed':t.status,note:safeError(error)});
+      throw error;
+    }
+  }
   if(mode==='branches'&&!roles.length){
     try{
       ctx.emit({status:'正在选择相关学科'});
@@ -771,7 +783,7 @@ async function executeDiscussion(t,ctx) {
         let statement;
         for(let attempt=0;attempt<2&&!statement;attempt++){
           const latest=getDiscussion(id),prior=roles.slice(0,index).flatMap(previous=>arr(latest?.statements).filter(s=>s.id===previous.id&&!s.absent));
-          const discipline=mode==='branches'&&role.disciplineId?readPrompt(role.disciplineId):disciplinePromptIds(role.id,frozen).map(id=>readPrompt(id)).join('\n\n');
+          const discipline=mode==='branches'&&role.disciplineId?readPrompt(role.disciplineId):mode==='levels'?arr(latest?.selectedDisciplineIds||d.selectedDisciplineIds).map(id=>readPrompt(id)).join('\n\n'):disciplinePromptIds(role.id,frozen).map(id=>readPrompt(id)).join('\n\n');
           const r=await ask(readPrompt('role-guidance')+'\n'+rolePrompt(mode,role,frozen,prior,interaction,discipline),role.id);
           statement=asStatement(role,parseModelObject(r.text));
         }
@@ -1175,8 +1187,8 @@ async function executeGroupFollowup(t,ctx){
       if(round.statements.some(item=>item.id===roleId))continue;
       const role=arr(d.roles).find(item=>item.id===roleId)||MODES[d.mode].roles.find(item=>item.id===roleId)||{id:roleId,name:names.get(roleId),care:'只回应当前追问',method:'承接对话并给出实质分析',ignore:'避免重复已有观点'};
       publish({speaker:role.name});
-      const guide=role.disciplineId?readPrompt(role.disciplineId):'';
-      const statement=asStatement(role,await request(readPrompt('role-guidance')+'\n'+rolePrompt(d.mode==='cross'?'cross':'branches',role,frozen,round.statements,d.mode==='cross'?'independent':'dialogue',guide)));
+      const guide=role.disciplineId?readPrompt(role.disciplineId):d.mode==='levels'?arr(d.selectedDisciplineIds).map(id=>readPrompt(id)).join('\n\n'):'';
+      const statement=asStatement(role,await request(readPrompt('role-guidance')+'\n'+rolePrompt(d.mode==='cross'?'cross':d.mode,role,frozen,round.statements,d.mode==='cross'?'independent':'dialogue',guide)));
       if(!statement)throw Error(role.name+'暂时没有给出完整回答。');
       const statements=[...round.statements,statement];
       mergeDiscussion(id,current=>({...current,

@@ -152,6 +152,15 @@ body.chat-app .chat-sidebar :is(.mode,.navitem,.set):hover, body.chat-app .chat-
 .chat-sidebar [data-chat-items]:hover,.chat-sidebar [data-chat-items]:focus-within { scrollbar-color:var(--rule) transparent; }
 .chat-sidebar .side-label { padding:6px 12px 5px; margin:0; font-size:12px; font-weight:500; color:var(--ink-3); }
 .chat-record-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; border-radius:8px; }
+.chat-record-row.is-selecting { grid-template-columns:18px minmax(0,1fr) auto; gap:4px; }
+.chat-record-select { width:15px; height:15px; margin:0 0 0 3px; accent-color:var(--accent); cursor:pointer; }
+.history-content input.chat-record-select,.chat-sidebar input.chat-record-select { width:15px; min-height:15px; height:15px; padding:0; border:0; border-radius:3px; }
+.chat-selection-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:5px 0 9px; }
+.chat-selection-toolbar[hidden] { display:none; }
+.chat-selection-toolbar button { min-height:28px; padding:4px 8px; border:1px solid var(--rule); border-radius:7px; color:var(--ink-2); background:var(--sheet); font:12px/1.4 var(--f-body); cursor:pointer; }
+.chat-selection-toolbar button:hover:not(:disabled) { border-color:var(--accent); color:var(--ink); }
+.chat-selection-toolbar .chat-selection-delete { color:var(--r-contrast); }
+.chat-selection-toolbar .chat-selection-count { color:var(--ink-3); font-size:12px; }
 .chat-record-row:hover,.chat-record-row:focus-within { background:var(--accent-soft); }
 .chat-record-title { display:flex; align-items:center; gap:5px; flex:1; min-width:0; }
 .chat-record-title-text { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -462,9 +471,13 @@ html[data-win-titlebar] dialog::backdrop { top:var(--win-titlebar-bottom); }
 .side-answer .qf details { margin-top:8px; font-size:13px; }
 .side-answer .qf summary { cursor:pointer; color:var(--ink-2); }
 .discussion-selection {
-  position:fixed; z-index:57; padding:5px 10px; border:1px solid var(--rule); border-radius:7px;
-  color:var(--ink); background:var(--sheet); box-shadow:var(--shadow); font:13px/1.5 var(--f-body); cursor:pointer;
+  position:fixed; z-index:57; display:flex; gap:2px; padding:5px; border:1px solid var(--rule); border-radius:10px;
+  color:var(--ink); background:var(--sheet); box-shadow:var(--shadow); font:13px/1.5 var(--f-body);
 }
+.discussion-selection[hidden] { display:none; }
+.discussion-selection button { padding:6px 10px; border:0; border-radius:6px; color:var(--ink); background:transparent; font:inherit; cursor:pointer; }
+.discussion-selection button:hover { background:var(--accent-soft); }
+.discussion-selection-mark { background:var(--marker); color:var(--marker-ink); border-radius:2px; }
 .chat-app .temporary-toggle { margin-left:auto; }
 .chat-app .temporary-toggle[aria-pressed="true"],.temporary-badge {
   color:var(--accent); background:var(--accent-soft);
