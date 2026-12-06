@@ -568,9 +568,7 @@ body.chat-app .chat-sidebar .navitem { white-space:normal; line-height:1.45; hei
 
 /* Navigation and composer hierarchy, review phase one. */
 .chat-new-row { display:flex; align-items:stretch; gap:0; margin:0 3px 14px; }
-body.chat-app .chat-sidebar .chat-new-row > .chat-new { flex:1; margin:0; min-width:0; border-radius:10px 0 0 10px; border-right:0; }
-.chat-new-options { position:relative; flex:none; }
-.chat-new-options > summary { display:grid; place-items:center; box-sizing:border-box; width:36px; height:38px; margin:0; border:1px solid var(--rule); border-left:0; border-radius:0 10px 10px 0; background:var(--sheet); font-size:18px; }
+body.chat-app .chat-sidebar .chat-new-row > .chat-new { flex:1; margin:0; min-width:0; border-radius:10px; }
 .chat-side-browser { flex:1 1 auto; display:flex; flex-direction:column; min-height:0; width:100%; overflow:hidden; }
 .chat-side-tabs { display:flex; flex:none; gap:3px; padding:0 6px 6px; }
 .chat-side-tabs > button { flex:1; min-height:36px; border:0; border-radius:6px; background:transparent; color:var(--ink-3); font-size:13px; cursor:pointer; }
@@ -582,7 +580,7 @@ body.chat-app .chat-sidebar .chat-new-row > .chat-new { flex:1; margin:0; min-wi
 .chat-sidebar [data-side-panel] .project-tree { max-height:none; overflow:visible; }
 .chat-global-nav { flex:none; margin-top:14px; padding-top:8px; border-top:1px solid var(--rule); }
 .chat-app .chat-sidebar .chat-global-nav > .mode { min-height:36px; }
-.chat-sidebar-collapsed .chat-side-browser,.chat-sidebar-collapsed .chat-new-options { display:none; }
+.chat-sidebar-collapsed .chat-side-browser { display:none; }
 .chat-sidebar-collapsed .chat-new-row { width:36px; margin:0; }
 body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-radius:8px; border-right:1px solid var(--rule); }
 .workspace-mode-picker { display:flex; width:max-content; margin:0 auto; padding:3px; gap:3px; background:var(--rail-surface); border:1px solid var(--rule); border-radius:10px; }
@@ -595,8 +593,7 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
 .temporary-choice[aria-pressed="true"] .temporary-check { border-color:var(--accent); background:var(--accent); color:var(--accent-ink); }
 .temporary-choice[aria-pressed="true"] .temporary-check::after { content:'✓'; font-size:11px; }
 .project-new-conversation { display:flex; align-items:stretch; gap:0; }
-.project-new-conversation > .project-primary { border-radius:10px 0 0 10px; }
-.chat-app .project-new-conversation > details > summary { border-radius:0 10px 10px 0; min-width:36px; color:var(--sheet); background:var(--ink); border-color:var(--ink); }
+.project-new-conversation > .project-primary { border-radius:10px; }
 .project-overflow { position:relative; }
 .chat-app .project-overflow > summary { display:inline-flex; align-items:center; justify-content:center; width:auto; min-width:36px; height:36px; min-height:36px; padding:6px 11px; box-sizing:border-box; white-space:nowrap; line-height:1.45; font:500 13px/1.45 var(--f-body); border:1px solid var(--rule); border-radius:6px; background:var(--sheet); color:var(--ink); list-style:none; cursor:pointer; }
 .project-overflow > summary::-webkit-details-marker { display:none; }

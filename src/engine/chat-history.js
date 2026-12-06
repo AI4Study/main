@@ -19,7 +19,7 @@
     element.innerHTML = glyph(name);
     element.append(label);
   }
-  const modes = {learning:'延伸（循序渐进）', cross:'文理交叉', levels:'原理到实现', branches:'制度到文化'};
+  const modes = {learning:'延伸（循序渐进）', cross:'文理交叉', levels:'高低层次', branches:'学科分支'};
   const formatDate = new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'});
   const fullDate = new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
   const $ = id => document.getElementById(id);
@@ -272,7 +272,7 @@
 
   function lastMode(){try{const value=localStorage.getItem('last-learning-mode');if(['learning','discussion'].includes(value))return value;}catch{}return 'discussion';}
   function newURL(mode=lastMode(),workspace=''){const query=new URLSearchParams({mode});if(workspace)query.set('workspace',workspace);return '/?'+query;}
-  function updateNewLinks(){if(!aside)return;const workspace=window.ProjectUI?.workspaceId||'';aside.querySelector('.chat-new').href=newURL(lastMode(),workspace);aside.querySelectorAll('[data-new-mode]').forEach(link=>link.href=newURL(link.dataset.newMode,workspace));}
+  function updateNewLinks(){if(!aside)return;const workspace=window.ProjectUI?.workspaceId||'';aside.querySelector('.chat-new').href=newURL(lastMode(),workspace);}
   function rememberMode(mode){if(!['learning','discussion'].includes(mode))return;try{localStorage.setItem('last-learning-mode',mode);}catch{}updateNewLinks();}
   function selectSideTab(value,focus=false){
     if(!aside)return;aside.dataset.sideTab=value;try{localStorage.setItem('chat-side-tab',value);}catch{}
@@ -282,7 +282,7 @@
   function sharedSide(side){
     const settings=side.querySelector('#settings-open,#app-open-settings'),dialogs=[...side.querySelectorAll('dialog')];
     side.replaceChildren();side.innerHTML=`<a class="brand" href="/">一问生枝</a>
-    <div class="chat-new-row"><a class="chat-new" href="/">新对话</a><details class="chat-overflow chat-new-options"><summary aria-label="选择新对话模式" title="选择新对话模式">⌄</summary><div class="chat-menu"><a data-new-mode="learning" href="/?mode=learning">延伸 · 逐步理解</a><a data-new-mode="discussion" href="/?mode=discussion">分枝 · 多角度分析</a></div></details></div>
+    <div class="chat-new-row"><a class="chat-new" href="/">新对话</a></div>
     <div class="chat-side-browser"><div class="chat-side-tabs" role="tablist" aria-label="侧栏内容"><button id="side-recent-tab" role="tab" aria-controls="side-recent-panel" data-side-tab="recent">最近</button><button id="side-projects-tab" role="tab" aria-controls="side-projects-panel" data-side-tab="projects">项目</button></div>
     <section id="side-recent-panel" role="tabpanel" aria-labelledby="side-recent-tab" data-side-panel="recent"><div data-chat-recent><nav data-chat-items aria-label="最近对话"></nav></div></section>
     <section id="side-projects-panel" role="tabpanel" aria-labelledby="side-projects-tab" data-side-panel="projects" hidden></section></div>
@@ -338,11 +338,11 @@
       });
       toolsMenu.append(button);
     }
-    aside.querySelectorAll('.chat-new,[data-new-mode]').forEach(link=>link.addEventListener('click',event=>{
+    newLink.addEventListener('click',event=>{
       if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
-      const mode=link.dataset.newMode||lastMode();rememberMode(mode);
+      const mode=lastMode();rememberMode(mode);
       if(document.body.classList.contains('desktop-home')){event.preventDefault();document.dispatchEvent(new CustomEvent('chat-new-draft',{detail:{mode}}));}
-    }));
+    });
     const header = node('div','chat-mobile-bar');
     const toggle = node('button','chat-icon-button chat-mobile-toggle');
     toggle.type = 'button';
