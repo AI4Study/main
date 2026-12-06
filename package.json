@@ -62,9 +62,12 @@
       "icon": "assets/icon.ico"
     },
     "nsis": {
-      "oneClick": true,
-      "allowToChangeInstallationDirectory": false,
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
       "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "一问生枝",
       "perMachine": false,
       "runAfterFinish": true,
       "artifactName": "Yiwen-Shengzhi-Setup-${version}-public-beta-${arch}.${ext}"
