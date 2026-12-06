@@ -27,7 +27,7 @@ export async function learningSession(store, slug, records, next={}, options=nul
       fork=store.fork(source,answerRow(anchor));
     }
     const requestedThread=next.thread||'';
-    const result=await store.reconcile(['learning',slug,thread],own.map(answerRow),fork,thread===requestedThread?options:null);
+    const result=await store.reconcile(['learning',slug,thread],own.map(answerRow),fork,options?.preview||thread===requestedThread?options:null);
     cache.set(thread,result);
     return result;
   }

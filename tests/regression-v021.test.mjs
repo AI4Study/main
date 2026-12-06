@@ -109,7 +109,7 @@ test('v0.2.1 fixes pass through the real engine', async t => {
     assert.equal(d.origin.figure, 2);
     assert.equal(d.origin.step, 3);
     const roles = requests.filter(r => r.prompt.includes('你只扮演「'));
-    assert.equal(roles.length, 3);
+    assert.equal(roles.length, 2);
     assert.ok(roles.every(r => r.prompt.includes('PROJECT-MATERIAL-MARKER')));
     assert.ok(requests.every(r => r.body.reasoning_effort === 'low'));
   });

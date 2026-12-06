@@ -23,6 +23,18 @@ function embedSourcePreviews(sources, store) {
     } catch { /* 旧记录找不到原图时，仍可保留来源文字。 */ }
   }
 }
+export async function attachLessonImages(records,lookup){
+ const images=new Map();
+ const groups=records.flatMap(record=>[record,...arr(record.extra)]);
+ const queries=[...new Set(groups.flatMap(record=>arr(record?.blocks).filter(b=>b?.kind==='photo').map(b=>b.query)))].slice(0,12);
+ for(let start=0;start<queries.length;start+=6){
+  await Promise.all(queries.slice(start,start+6).map(async query=>{images.set(query,await lookup(query));}));
+ }
+ const blocks=record=>arr(record?.blocks).map(block=>block?.kind==='photo'?{...block,image:images.get(block.query)||null}:block);
+ return records.map(record=>({...record,blocks:blocks(record),
+  ...(Array.isArray(record.extra)?{extra:record.extra.map(extra=>({...extra,blocks:blocks(extra)}))}:{})}));
+}
+
 export function answerHTML(qa, root) {
   const question = String(qa.q || '').trim().toWellFormed();
   const heading = question.replace(/\s+/g, ' ');
@@ -44,7 +56,7 @@ function offlineAnswer(qa,store,question=qa.q) {
   return {id:id('q',qa.id),q:question,blocks,sources,knowledge:qa.knowledge,offline:true};
 }
 
-export function selectedAnswersHTML(qas,topic,root,name='') {
+export function selectedAnswersHTML(qas,topic,root,name='',demo=null) {
   const title = String(name || topic?.title || '离线学习页').trim().slice(0,100) || '离线学习页';
   const store = new FileStore(root);
   const selected = new Set(qas.map(qa => qa.id));
@@ -63,7 +75,9 @@ export function selectedAnswersHTML(qas,topic,root,name='') {
     return item;
   });
   const filename = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'').trim().replace(/[. ]+$/g,'') || '学习';
-  return {name:filename+' - 学习页.html',html:standaloneHTML({title,groups:[{items}]})};
+  const groups=[{items}];
+  if(demo)groups.push({id:'study-demo',title:'分步演示',items:[{blocks:[demo],offline:true}]});
+  return {name:filename+' - 学习页.html',html:standaloneHTML({title,groups})};
 }
 
 export function retainedAnswers(pages,qas){

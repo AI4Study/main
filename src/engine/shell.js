@@ -7,13 +7,14 @@
   side.id = 'app-side';
   side.innerHTML = `<button type="button" class="set" id="app-open-settings">设置</button>
     <dialog class="chat-settings" aria-labelledby="app-settings-title">
-    <header><h2 id="app-settings-title">模型设置</h2><button class="chat-icon-button" id="app-close-settings" type="button" aria-label="关闭模型设置">×</button></header>
+    <header><h2 id="app-settings-title">设置</h2><button class="chat-icon-button" id="app-close-settings" type="button" aria-label="关闭设置">×</button></header>
     <p class="need" id="app-need" hidden>请填写模型接口后开始对话。</p>
+    <details class="settings-section provider-settings"><summary>模型 API 配置</summary>
     <form class="form" id="app-settings">
       <label>接口地址 URL<input id="app-base" type="url" required placeholder="https://api.moonshot.cn/v1" autocomplete="off" spellcheck="false"></label>
       <label>模型名<input id="app-model" required placeholder="例如 kimi-k3" autocomplete="off" spellcheck="false"></label>
       <label>API Key<input id="app-key" type="password" placeholder="留空表示不改已保存的密钥" autocomplete="off"></label>
-      <details class="advanced"><summary>高级设置</summary>
+      <details class="settings-subsection advanced"><summary>高级设置</summary>
         <label>协议<select id="app-protocol"><option value="chat">Chat Completions</option><option value="responses">Responses</option></select></label>
         <label>推理档位<select id="app-reasoning"><option value="">自动（Kimi 更快，其余默认）</option><option value="low">低（low，更快）</option><option value="medium">中（medium）</option><option value="high">高（high）</option><option value="max">最高（max，更深入）</option></select></label>
         <label>超时（秒）<input id="app-timeout" type="number" min="30" max="900" step="1" value="600"></label>
@@ -22,7 +23,7 @@
       <button type="submit" class="save test" id="app-save">仅保存</button>
       <button type="button" class="save test" id="app-clear" hidden>移除密钥</button>
       <p class="note" id="app-note" role="status"></p>
-    </form></dialog>`;
+    </form></details></dialog>`;
   document.body.prepend(side);
   document.body.classList.add('has-app-side');
   import('/prompt-editor.js').then(({mountPromptEditor})=>mountPromptEditor(side.querySelector('dialog'))).catch(()=>{
@@ -37,7 +38,12 @@
     root.dataset.keyset = missing ? '0' : '1';
     need.hidden = !missing;
   };
-  window.appOpenSettings = () => { if (!settings.open) settings.showModal(); };
+  window.appOpenSettings = () => {
+    if(settings.open)return;
+    settings.querySelectorAll('details[open]').forEach(section=>{section.open=false;});
+    settings.showModal();
+    settings.querySelector('.provider-settings > summary').focus({preventScroll:true});
+  };
   openBtn.addEventListener('click', window.appOpenSettings);
   document.getElementById('app-close-settings').addEventListener('click', () => settings.close());
   if (window.ChatHistory) window.ChatHistory.mountSide(side);

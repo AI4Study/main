@@ -123,6 +123,8 @@ const SCRIPT = `
     try {
       if (b.kind === 'draw') inner = draw(b);
       else if (b.kind === 'steps') inner = steps(b);
+      else if (b.kind === 'chart') inner = Diagram.chart(b);
+      else if (b.kind === 'photo') {inner=Diagram.photo(b);if(!inner)return '';}
       else if (b.kind === 'formula' && typeof b.tex === 'string') {
         inner = StudyMath.formula(b.tex, true, b.tex);
         if (Array.isArray(b.parts)) inner += '<dl>' + b.parts.map(part => '<dt>'+esc(part.sym)+'</dt><dd>'+esc(part.means)+'</dd>').join('') + '</dl>';
@@ -239,7 +241,7 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
     (subtitle ? '<p>' + escapeHtml(subtitle) + '</p>' : '') +
     '<p class="meta">' + escapeHtml(date) + ' · 由一问生枝生成，双击就能看，不用联网</p></header>\n' +
     '<nav class="toc" id="toc" hidden></nav>\n<div id="doc"></div>\n' +
-    '<footer>这个文件里只能看，不能现场提问；要接着学，回到一问生枝里的这个主题。</footer>\n</div>\n' +
+    '<footer>图解和图表可离线操作。要继续提问，请回到一问生枝。</footer>\n</div>\n' +
     '<script id="doc-data" type="application/json">' + embed(data) + '</script>\n' +
     '<script>' + read('marked.min.js') + '</script>\n' +
     '<script>' + read('purify.min.js') + '</script>\n' +

@@ -34,5 +34,15 @@
    for(const node of nodes){const text=node.textContent,re=/【资料:([\w-]+)】/g;let m,last=0,fragment=document.createDocumentFragment(),found=false;while((m=re.exec(text))){const target=refs.get(m[1]);if(!target){found=true;fragment.append(document.createTextNode(text.slice(last,m.index)+'［引用未匹配，尚未核验：'+m[1]+'］'));last=re.lastIndex;continue;}found=true;fragment.append(document.createTextNode(text.slice(last,m.index)));const a=document.createElement('a');a.href='#'+target;a.textContent='［核对原文］';a.onclick=e=>{e.preventDefault();const el=document.getElementById(target);if(el){el.closest('details').open=true;el.scrollIntoView({block:'center'});}};fragment.append(a);last=re.lastIndex;}if(found){fragment.append(document.createTextNode(text.slice(last)));node.replaceWith(fragment);}}
   }
  }
- window.SourceUI={notes,enhance,attachments};
+ function dialogueText(value) {
+  const parts=String(value??'').split(/(\x60{3,}[\s\S]*?(?:\x60{3,}|$)|\x60[^\x60\n]*\x60)/g);
+  return parts.map((part,index)=>index%2?part:part
+   .replace(/【[ \t]*资料[ \t]*[:：][^】\r\n]*(?:】|$)/g,'')
+   .replace(/［(?:核对原文|引用未匹配，尚未核验[：:][^］\r\n]*)］/g,'')
+   .replace(/【[ \t]*(?:模型知识[ \t]*[·•・][ \t]*)?(?:未独立核验|未经独立核验|未核验)[ \t]*】/g,'')
+   .replace(/(^[ \t]*(?:[-*+] |\d+\. )?)(?:模型知识[ \t]*[·•・][ \t]*)?(?:未独立核验|未经独立核验|未核验)[ \t]*[:：][ \t]*/gm,'$1')
+   .replace(/^[ \t]*(?:模型知识[ \t]*[·•・][ \t]*)?(?:未独立核验|未经独立核验|未核验)[ \t]*[。.]?[ \t]*(?:\r?\n|$)/gm,'')
+  ).join('');
+ }
+ window.SourceUI={notes,enhance,attachments,dialogueText};
 })();

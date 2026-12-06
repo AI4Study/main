@@ -53,7 +53,7 @@ test('editable tutor, independent guided branches and evidence-preserving summar
   await json('/api/desktop/prompts',{id:'guided-tutor',content:'CUSTOM-TUTOR-MARKER：提示轮请保留答案。'});
   await ask('main1','','hint');assert.match(requests.at(-1),/CUSTOM-TUTOR-MARKER/);assert.match(requests.at(-1),/本轮动作：hint/);assert.match(requests.at(-1),/页面输出协议/);
   await json('/api/desktop/prompts',{id:'guided-tutor',content:null});
-  await ask('main2','','respond');assert.doesNotMatch(requests.at(-1),/CUSTOM-TUTOR-MARKER/);assert.match(requests.at(-1),/每轮只推进一个要点/);
+  await ask('main2','','respond');assert.doesNotMatch(requests.at(-1),/CUSTOM-TUTOR-MARKER/);assert.match(requests.at(-1),/先解答用户当前的问题/);
   assert.equal((await post('/api/desktop/prompts',{id:'../escape',content:'x'})).status,400);
  });
  await t.test('branches inherit tutor rules, keep separate goals, and resolve parent context after restart-style loads',async()=>{

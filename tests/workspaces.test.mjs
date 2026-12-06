@@ -21,6 +21,22 @@ test('project registry moves exclusively, persists and removes grouping without 
  const temporary={kind:'learning',id:'tempchat-'+ 'a'.repeat(32)};assert.throws(()=>store.move(a.id,temporary),/临时对话/);
 });
 
+test('creating a group assigns an existing conversation in the same write',async t=>{
+ const root=await fixture(t),store=new WorkspaceStore(root),ref={kind:'discussion',id:'existing-discussion'};
+ await write(root,'discussions/existing-discussion.json',{id:ref.id,question:'原有对话',mode:'branches'});
+ const original=store.create({title:'旧分组'});
+ store.move(original.id,ref);
+ const workspace=store.create({title:'  新分组  ',member:{...ref,title:'不要保存此字段'}});
+ const reloaded=new WorkspaceStore(root);
+ assert.equal(reloaded.membership(ref).title,'新分组');
+ assert.deepEqual(reloaded.get(workspace.id).members,[ref]);
+ assert.deepEqual(reloaded.get(original.id).members,[]);
+ assert.equal(reloaded.resolve(ref).title,'原有对话');
+ assert.throws(()=>store.create({title:'不存在',member:{kind:'discussion',id:'missing'}}),/已保存的普通对话/);
+ assert.throws(()=>store.create({title:'空标识',member:null}),/已保存的普通对话/);
+ assert.equal(reloaded.list().length,2);
+});
+
 test('damaged registry is not silently replaced and deleted chats do not appear as live members',async t=>{
  const root=await fixture(t),store=new WorkspaceStore(root),w=store.create({title:'测试'});store.move(w.id,{kind:'learning',id:'sample'});await fs.rename(path.join(root,'sample'),path.join(root,'deleted-sample'));assert.equal(store.list()[0].count,0);
  await fs.writeFile(store.file,'{"schema":99,"workspaces":[]}');assert.throws(()=>store.create({title:'不要覆盖'}),/无法读取/);assert.match(await fs.readFile(store.file,'utf8'),/99/);

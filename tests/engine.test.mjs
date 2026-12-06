@@ -27,13 +27,13 @@ await t.test('workbench modes switch around one main composer with attachments',
   const pub=await (await get('/api/provider')).text();
   assert.ok(!pub.includes('synthetic-test-key'));
 });
-await t.test('four independent discussion requests and traceable map coexist with background map organization',async()=>{
+await t.test('two independent perspectives and a traceable moderator recap coexist with background map organization',async()=>{
   const res=await post('/api/discuss',{question:'测试问题',mode:'cross',material:'共同材料'});
   const rows=(await res.text()).trim().split('\n').map(JSON.parse),result=rows.find(r=>r.done);
-  assert.ok(result,JSON.stringify(rows));assert.equal(result.map.consensus[0].ids.length,3);
+  assert.ok(result,JSON.stringify(rows));assert.equal(result.map.consensus[0].ids.length,2);
   const roles=requests.filter(p=>p.includes('你只扮演「'));
   const maps=requests.filter(p=>p.includes('下面是同一题的几份'));
-  assert.equal(roles.length,3);assert.equal(maps.length,1);
+  assert.equal(roles.length,2);assert.equal(maps.length,1);assert.equal(result.map.recap,'确实一致');
   for(const p of roles)assert.ok(!p.includes('独立陈述-'));
   assert.match(maps[0],/独立陈述-/);
   assert.ok(requests.every(p=>roles.includes(p)||maps.includes(p)||p.startsWith('【学习地图后台整理】')));

@@ -168,8 +168,55 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
 .map .perspective-claim p { color:var(--ink); margin:0; overflow-wrap:anywhere; }
 .perspective-claim .ids { display:flex; flex-wrap:wrap; gap:5px; margin:8px 0 0; }
 @media(max-width:540px) { .perspective-roles button { font-size:12px; } .perspective-claim { padding:8px; } }
-.evidence-hit{background:var(--marker);color:var(--marker-ink)}[data-evidence]{scroll-margin-top:80px}.source-notes{padding:14px;border:1px solid var(--rule);border-radius:10px;font-size:13px}.source-notes blockquote{white-space:pre-wrap;border-left:3px solid var(--rule);padding-left:12px}.source-notes section{margin:16px 0}.material-choice{display:block;margin:8px 0}
+.evidence-hit{background:var(--marker);color:var(--marker-ink)}[data-evidence]{scroll-margin-top:80px}.material-choice{display:block;margin:8px 0}
 .quick>label,.quick>select{margin:4px 16px}.quick .qf{overflow:auto;max-height:54%}
+body.saved-discussion.branch-chat { --branch-other:color-mix(in srgb,var(--sheet) 94%,var(--accent) 6%); --branch-own:#d5ebc8; --branch-own-ink:#203623; }
+body.saved-discussion.branch-chat main.page { width:min(100%,850px); padding-inline:clamp(15px,4vw,42px); }
+body.branch-chat .discussion-question { display:flex; align-items:flex-start; justify-content:flex-end; gap:9px; width:100%; max-width:none; margin:0 0 20px; padding:0; background:transparent; }
+.branch-user-bubble { max-width:78%; padding:10px 14px; border-radius:12px 3px 12px 12px; background:var(--branch-own,#d5ebc8); color:var(--branch-own-ink,#203623); white-space:pre-wrap; overflow-wrap:anywhere; }
+.branch-avatar { flex:0 0 35px; width:35px; height:35px; display:grid; place-items:center; border-radius:9px; background:var(--accent-soft); color:var(--accent); font-size:14px; font-weight:600; }
+.branch-message[data-avatar-tone="1"] > .branch-avatar { background:color-mix(in srgb,var(--paper) 79%,#8495bc); color:var(--ink-2); }
+.branch-message[data-avatar-tone="2"] > .branch-avatar { background:color-mix(in srgb,var(--paper) 76%,#c19c62); color:var(--ink-2); }
+.branch-user-avatar { background:var(--rail-surface); color:var(--ink-2); }
+body.branch-chat main.page .grid { display:block; margin-top:18px; }
+.branch-message { display:flex; align-items:flex-start; gap:10px; margin:0 0 18px; scroll-margin-top:80px; }
+.branch-message-main { min-width:0; max-width:82%; }
+.branch-message.user { justify-content:flex-end; }
+.branch-message.user .branch-message-main { display:flex; justify-content:flex-end; }
+.branch-nickname { display:block; margin:0 0 4px 2px; color:var(--ink-2); font-size:12px; }
+.branch-thinking { margin:0 0 4px 2px; color:var(--ink-3); font-size:12px; }
+.branch-bubble { padding:11px 14px; border:1px solid var(--rule); border-radius:3px 12px 12px 12px; background:var(--branch-other,var(--sheet)); overflow-wrap:anywhere; line-height:1.68; }
+.branch-bubble p { margin:0 0 8px; }
+.branch-bubble p:last-child { margin-bottom:0; }
+.branch-bubble .claim { font-size:15px; }
+.branch-scope { color:var(--ink-2); font-size:13px; }
+.branch-message.user .branch-bubble { border:0; border-radius:12px 3px 12px 12px; background:var(--branch-own,#d5ebc8); color:var(--branch-own-ink,#203623); }
+.branch-message.flash .branch-bubble { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent); }
+.branch-chat #map { margin:0 0 18px; padding:0; border:0; background:transparent; box-shadow:none; }
+.branch-chat #map>.branch-message { margin:0; }
+.branch-chat #map .branch-message-main { max-width:94%; flex:1; }
+.branch-chat #map .branch-bubble { padding:16px; }
+.branch-chat #map h2 { margin:0 0 12px; font-size:16px; }
+.branch-chat #map .perspective-claim { background:var(--sheet); }
+.branch-follow-form { position:sticky; bottom:0; z-index:5; margin-top:20px; padding:10px 12px; border:1px solid var(--rule); border-radius:12px; background:var(--sheet); box-shadow:var(--shadow-sm); }
+.branch-chat #discussion-mode-label { color:var(--ink-3); font-size:12px; }
+.branch-thinking { padding:5px 9px; width:max-content; border-radius:7px; background:var(--branch-other,var(--sheet)); }
+.branch-round-map .branch-message-main { flex:1; max-width:94%; }
+.branch-round-map h2 { margin:0 0 10px; font-size:16px; }
+.branch-map-follow { padding:2px 0; font-size:12px; }
+.branch-map-voices { margin:0; padding-left:18px; }
+.branch-map-voices li + li { margin-top:7px; }
+.branch-round-retry { color:var(--ink-2); font-size:13px; margin:0 0 18px 45px; }
+.branch-follow-form .status:empty { display:none; }
+.branch-follow-form .branch-send { width:40px; height:40px; padding:0; display:grid; place-items:center; border-radius:10px; }
+.branch-follow-form label { display:block; margin-bottom:8px; color:var(--ink-2); font-size:12px; }
+.branch-follow-form select { max-width:220px; margin-left:6px; padding:5px 8px; border:1px solid var(--rule); border-radius:7px; background:var(--paper); color:var(--ink); font:inherit; }
+.branch-follow-input { display:flex; align-items:flex-end; gap:9px; }
+.branch-follow-input textarea { min-height:40px; max-height:160px; resize:vertical; min-width:0; flex:1; padding:8px 10px; font-size:14px; }
+.branch-follow-input button { flex-shrink:0; }
+.branch-follow-form .status { display:block; margin-top:6px; }
+@media(max-width:600px) { .branch-user-bubble { max-width:82%; } .branch-message-main { max-width:86%; } .branch-avatar { flex-basis:31px; width:31px; height:31px; } .branch-follow-form { margin-inline:-4px; } }
+@media(prefers-color-scheme:dark) { body.saved-discussion.branch-chat { --branch-own:#315746; --branch-own-ink:#f0f6ee; } }
 </style>
 <link rel="stylesheet" href="/_vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/workspace-theme.css">
@@ -178,7 +225,6 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
   <button type="button" class="chat-text-button temporary-toggle" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note">临时对话</button>
   <span class="temporary-badge" id="discussion-temporary" hidden title="退出应用后清除">临时对话</span>
   <button type="button" class="chat-text-button" id="open-quick-sessions" aria-controls="quick" aria-expanded="false" hidden>侧边追问</button>
-  <a href="#map" class="chat-text-button" id="discussion-map-link" hidden>地图</a>
 </header>
 <main class="page" aria-labelledby="discussion-title">
   <section class="origin" id="origin" hidden></section>
@@ -206,8 +252,14 @@ textarea:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 5
     <button type="button" class="chat-text-button" id="resume-discussion" hidden>继续生成</button>
     <span class="temporary-note" id="temporary-note" hidden>这次对话不会出现在历史记录中，退出应用后清除。</span>
   </div>
-  <section id="discussion-sources"></section><div class="grid" id="grid"></div>
+  <div class="grid" id="grid"></div>
   <section class="map" id="map" tabindex="-1" hidden></section>
+  <section id="branch-followups" aria-label="追问消息" hidden></section>
+  <form class="branch-follow-form" id="branch-follow" hidden>
+    <label for="branch-follow-role">回应对象<select id="branch-follow-role" aria-label="选择回应对象"></select></label>
+    <div class="branch-follow-input"><label class="visually-hidden" for="branch-follow-input">继续追问</label><textarea id="branch-follow-input" rows="2" maxlength="2000" placeholder="在这场讨论里继续问…"></textarea><button class="go branch-send" id="branch-follow-send" type="submit" aria-label="发送追问" title="发送追问"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div>
+    <p class="status" id="branch-follow-status" role="status"></p>
+  </form>
 </main>
 <button type="button" class="discussion-selection" id="discussion-selection" hidden>侧边追问</button>
 <aside class="quick side-answer" id="quick" aria-labelledby="quick-h" hidden>
@@ -244,9 +296,9 @@ __SOURCES_SCRIPT__
   let saved = {};
   try { saved = JSON.parse($('discuss-data').textContent); } catch { saved = {}; }
   const MODES = [
-    ['cross', '文理交叉', '意义、机制、落地决定'],
-    ['levels', '高低层次', '原理、机制、具体实现'],
-    ['branches', '学科分支', '制度、经济、社会文化'],
+    ['cross', '文理互补', '文科与理科各自回答，主持人总结'],
+    ['levels', '高低维（理科优化）', '原理、机制、具体实现'],
+    ['branches', '多视角（文科优化）', '按题目检索相关学科'],
   ];
   const names = Object.fromEntries(MODES.map(([id, name]) => [id, name]));
   let mode = saved.mode || new URLSearchParams(location.search).get('mode') || 'cross';
@@ -254,9 +306,7 @@ __SOURCES_SCRIPT__
   let currentId = saved.id || '';
   let epoch=0,discussionRunning=false,taskId=saved.taskId||'';
   let followups = arr(saved.followups);
-  let followArm = '';
-  let followContext = '';
-  let followDraft = '';
+  let groupWatching='',groupSubmitting=false;
   const P = new URLSearchParams(location.search);
   const intParam = (key, min, max) => { const n = Number(P.get(key)); return P.has(key) && Number.isInteger(n) && n >= min && n <= max ? n : null; };
   // 从学习页分叉过来的：地址里带着项目、那一页、选中的那段；若选文来自分步图，也记住图和当前步。
@@ -275,21 +325,27 @@ __SOURCES_SCRIPT__
   function showDiscussionFrame(question) {
     const active = Boolean(currentId);
     document.body.classList.toggle('saved-discussion',active);
+    document.body.classList.toggle('branch-chat',active);
     const title=active ? saved.title || question || '分枝（多角度分析）' : '分枝（多角度分析）';
     $('discussion-title').textContent = title;
     $('discussion-title').title = title;
-    $('discussion-question').textContent = active ? question || '' : '';
+    if(active)$('discussion-question').innerHTML='<span class="branch-user-bubble">'+esc(question||'')+'</span><span class="branch-avatar branch-user-avatar" aria-hidden="true">我</span>';
+    else $('discussion-question').textContent = active ? question || '' : '';
     $('discussion-question').hidden = !active || !question;
     $('discussion-mode-label').textContent = names[mode];
     $('discussion-mode-label').hidden = !active;
     $('discussion-setup').hidden = active;
     $('temporary-toggle').hidden = active;
     $('discussion-temporary').hidden = !active || !isTemporary();
+    $('open-quick-sessions').hidden=true;
+    $('discussion-selection').hidden=true;
+    if(active)$('origin').hidden=true;
     if (active) {
       $('temporary-note').hidden = true;
       document.body.classList.toggle('temporary-chat',isTemporary());
     }
     document.title = title + ' · 一问生枝';
+    renderBranchFollowups();
   }
   showDiscussionFrame(saved.question);
   document.addEventListener('chat-renamed',event=>{
@@ -332,28 +388,27 @@ __SOURCES_SCRIPT__
   }
 
   // ---------- 画发言和地图 ----------
-  function card(s) {
-    if (!s) return '';
-    if (s.absent) return '<article class="card"><h2>' + esc(s.name) + '</h2><p class="wait">这次没有拿到发言。</p></article>';
-    const field=(name,index,value)=>'<span data-evidence id="s-'+esc(s.id)+'-'+name+'-'+index+'">'+StudyMath.inline(value)+'</span>';
-    const list = (title, arrv, name) => arrv && arrv.length ? '<p><b>' + title + '</b> ' + arrv.map((v,i)=>field(name,i,v)).join('；') + '</p>' : '';
-    const mine = followups.filter((f) => f.role === s.id);
-    const fupList = mine.length ? '<div class="fup-list">' + mine.map((f) => '<div class="fup">' + (f.context ? '<p class="fup-q">地图条目：' + esc(f.context) + '</p>' : '') + '<p class="fup-q">追问：' + esc(f.question) + '</p>' + (f.pending ? ThinkingStatus.markup(f.started) : '<div class="md">' + StudyMath.markdown(f.text) + '</div>') + '</div>').join('') + '</div>' : '';
-    const fupForm = followArm === s.id ? '<div class="fup-form">' + (followContext ? '<p class="fup-q">地图条目：' + esc(followContext) + '</p>' : '') + '<textarea class="fup-in" rows="2" placeholder="追问这个视角">' + esc(followDraft) + '</textarea><div class="row"><button type="button" class="btn" data-fsend="' + esc(s.id) + '">问</button><button type="button" class="linkish" data-fcancel>取消</button></div></div>' : '';
-    return '<article class="card" id="s-' + esc(s.id) + '" data-role="' + esc(s.id) + '"><h2>' + esc(s.name) + '<span class="badge">AI 模拟视角</span></h2>' +
-      '<p class="claim">' + field('claim',0,s.claim) + '</p>' + list('前提', s.premises,'premises') + list('依据', s.evidence,'evidence') +
-      (s.scope ? '<p><b>范围</b> ' + field('scope',0,s.scope) + '</p>' : '') + (s.uncertainty ? '<p><b>不确定</b> ' + field('uncertainty',0,s.uncertainty) + '</p>' : '') +
-      '<div class="acts"><button type="button" class="linkish" data-quick="' + esc(s.id) + '">侧边追问</button> · <button type="button" class="linkish" data-follow="' + esc(s.id) + '">追问</button></div>' + fupList + fupForm + '</article>';
+  function branchShell(name,content,id='',role='',pending=false) {
+    const tone=name==='主持人'?0:Array.from(name||'').reduce((sum,char)=>sum+char.codePointAt(0),0)%3;
+    return '<article class="branch-message" data-avatar-tone="'+tone+'"'+(id?' id="'+esc(id)+'"':'')+(role?' data-role="'+esc(role)+'"':'')+'><span class="branch-avatar" aria-hidden="true">'+esc(Array.from(name||'学')[0])+'</span><div class="branch-message-main">'+'<span class="branch-nickname">'+esc(name)+'</span>'+(pending?'<p class="branch-thinking" role="status">正在思考并组织语言</p>':'')+(content?'<div class="branch-bubble">'+content+'</div>':'')+'</div></article>';
+  }
+  function branchUserMessage(text) {
+    return '<article class="branch-message user"><div class="branch-message-main"><div class="branch-bubble"><p>'+esc(text)+'</p></div></div><span class="branch-avatar branch-user-avatar" aria-hidden="true">我</span></article>';
+  }
+  function branchCard(s,prefix='s-') {
+    if(s.absent||mode==='cross'&&s.id==='practice')return '';
+    const field=(name,index,value)=>'<span data-evidence id="'+esc(prefix+s.id)+'-'+name+'-'+index+'">'+StudyMath.inline(value)+'</span>';
+    const claim=SourceUI.dialogueText(s.claim),scope=SourceUI.dialogueText(s.scope);
+    const evidence=arr(s.evidence).map((value,index)=>{
+      const text=SourceUI.dialogueText(value);
+      return text.trim()?'<p>'+field('evidence',index,text)+'</p>':'';
+    }).join('');
+    return branchShell(s.name,'<p class="claim">'+field('claim',0,claim)+'</p>'+evidence+(scope.trim()?'<p class="branch-scope"><strong>适用条件</strong>：'+field('scope',0,scope)+'</p>':''),prefix+s.id,s.id);
   }
   function showStatements(list) {
-    const order={cross:['humanities','science','practice'],levels:['principle','mechanism','making'],branches:['polity','economy','society']}[mode]||[];
-    $('grid').innerHTML = (list || []).slice().sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(card).join('');
-    let note=document.getElementById('discussion-interaction');if(!note){note=document.createElement('p');note.id='discussion-interaction';note.className='discussion-interaction';$('grid').before(note);}
-    note.textContent=(saved.interaction==='dialogue'?'逐轮对话：后一个视角可阅读并回应此前发言。':'独立陈述：各视角不读取其他视角的回答。')+' 所有视角均由同一模型模拟。';
+    $('grid').innerHTML=arr(list).map(statement=>branchCard(statement)).join('');
     locateSource();
-    if(saved.sources)SourceUI.enhance(document,[{...saved,id:currentId}]);
-    if (followArm) { const el = document.querySelector('.fup-in'); if (el) el.focus({ preventScroll: true }); }
-    if (!$('quick').hidden) fixQuick();
+    renderBranchFollowups();
   }
   const nameOf = (id) => (arr(window.__statements).find((s) => s.id === id) || {}).name || id;
   const mapSections = [
@@ -365,39 +420,38 @@ __SOURCES_SCRIPT__
     const paths=roles.map((_,i)=>'<path d="M0 '+y(i)+' C57 '+y(i)+',44 50,88 50" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/>').join('');
     return '<svg class="perspective-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'+paths+'<path d="M83 43 L91 50 L83 57" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/></svg>';
   }
-  function mapRelation(point,title,type) {
+  function mapRelation(point,title,type,prefix='s-') {
     const roles=arr(point.ids);
-    const names=roles.map(role=>'<button type="button" data-jump="'+esc(role)+'">'+esc(nameOf(role))+'</button>').join('');
-    const evidence=arr(point.refs).map(ref=>'<button type="button" class="idchip" data-evidence-ref="'+esc(JSON.stringify(ref))+'">'+esc(nameOf(ref.role))+' · '+(ref.wholeClaim?'核对主张':'核对原句')+'</button>').join('');
-    const follow=roles.map(id=>'<button type="button" class="idchip" data-map-follow="'+esc(id)+'">追问 '+esc(nameOf(id))+'</button>').join('');
-    return '<li class="perspective-relation" data-relation-type="'+type+'" data-ids="'+esc(roles.join(','))+'" data-point="'+esc(point.point)+'">'+
+    const names=roles.map(role=>'<button type="button" data-jump="'+esc(role)+'" data-jump-prefix="'+esc(prefix)+'">'+esc(nameOf(role))+'</button>').join('');
+    return '<li class="perspective-relation" data-relation-type="'+type+'" data-ids="'+esc(roles.join(','))+'" data-point="'+esc(SourceUI.dialogueText(point.point))+'">'+
       (roles.length?'<div class="perspective-roles" aria-label="涉及视角">'+names+'</div>'+mapConnections(roles):'')+
-      '<div class="perspective-claim"><span class="relation-type">'+title+'</span><p>'+esc(point.point)+'</p>'+
-      (evidence||follow?'<div class="ids">'+evidence+follow+'</div>':'')+'</div></li>';
+      '<div class="perspective-claim"><span class="relation-type">'+title+'</span><p>'+esc(SourceUI.dialogueText(point.point))+'</p>'+
+      '<button type="button" class="linkish branch-map-follow" data-map-follow>就这条追问</button></div></li>';
   }
-  function showMap(map,note) {
+  function moderatorMessage(map,prefix,statements){
+    const content=mode==='cross'?'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(map.recap))+'</div>':mapContent(map,prefix,statements);
+    return branchShell('主持人',content);
+  }
+  function showMap(map) {
     const container=$('map');
-    container.hidden=false;
-    if (!map) {
-      container.innerHTML='<h2>讨论关系图</h2><p>'+esc(note||'整理出分歧与共识后，会显示它们与各个视角的关系。')+'</p><div class="bring" id="bring"></div>';
-      renderBring();
-      return;
-    }
-    const relations=mapSections.flatMap(([key,title,type])=>arr(map[key]).map(point=>mapRelation(point,title,type)));
+    container.hidden=!map;
+    container.innerHTML=map?moderatorMessage(map,'s-',arr(window.__statements)):'';
+  }
+  function mapContent(map,prefix='s-',statements=[]) {
+    const relations=mapSections.flatMap(([key,title,type])=>arr(map[key]).map(point=>mapRelation(point,title,type,prefix)));
     const counts=new Map();
     for(const [key,,type] of mapSections)counts.set(type,(counts.get(type)||0)+arr(map[key]).length);
     const filters=[['all','全部',relations.length],['agreement','共识',counts.get('agreement')],['difference','分歧',counts.get('difference')],['unresolved','待解决',counts.get('unresolved')]];
     const toolbar=filters.filter(([,,count])=>count).map(([type,label,count])=>'<button type="button" class="btn sm" data-map-filter="'+type+'" aria-pressed="'+(type==='all')+'">'+label+' '+count+'</button>').join('');
-    container.innerHTML='<h2>讨论关系图</h2>' +
-      (relations.length?'<div class="perspective-filters" role="group" aria-label="筛选讨论关系">'+toolbar+'</div><ul class="perspective-map">'+relations.join('')+'</ul>':
-        '<p>这场讨论暂时没有能定位到原发言的关系。</p>')+'<div class="bring" id="bring"></div>';
-    renderBring();
+    const voices='<ul class="branch-map-voices">'+statements.filter(item=>!item.absent).map(item=>'<li><button type="button" class="linkish" data-jump="'+esc(item.id)+'" data-jump-prefix="'+esc(prefix)+'">'+esc(item.name)+'</button> · '+esc(SourceUI.dialogueText(item.claim))+'</li>').join('')+'</ul>';
+    return '<h2>讨论关系图</h2>'+(relations.length?'<div class="perspective-filters" role="group" aria-label="筛选讨论关系">'+toolbar+'</div><ul class="perspective-map">'+relations.join('')+'</ul>':voices);
+
   }
   function jumpEvidence(ref){
     const target=document.getElementById('s-'+ref.role+'-'+ref.field+'-'+ref.index);if(!target)return false;
-    const statement=arr(window.__statements).find(s=>s.id===ref.role),value=statement?.[ref.field],text=String((Array.isArray(value)?value[ref.index]:value)??target.textContent),at=text.indexOf(ref.quote||'');if(at<0)return false;
+    const statement=arr(window.__statements).find(s=>s.id===ref.role),value=statement?.[ref.field],text=SourceUI.dialogueText((Array.isArray(value)?value[ref.index]:value)??target.textContent),quote=SourceUI.dialogueText(ref.quote).trim(),at=text.indexOf(quote);if(!quote||at<0)return false;
     document.querySelectorAll('[data-evidence] mark').forEach(m=>m.replaceWith(document.createTextNode(m.textContent)));
-    target.innerHTML=esc(text.slice(0,at))+'<mark class="evidence-hit">'+esc(ref.quote)+'</mark>'+esc(text.slice(at+ref.quote.length));target.scrollIntoView({block:'center',behavior:'smooth'});return true;
+    target.innerHTML=esc(text.slice(0,at))+'<mark class="evidence-hit">'+esc(quote)+'</mark>'+esc(text.slice(at+quote.length));target.scrollIntoView({block:'center',behavior:'smooth'});return true;
   }
   function locateSource(){
     if(!pendingLocator)return;const p=new URLSearchParams(location.hash.slice(1)),role=p.get('role')||(/#s-([\w-]+)/.exec(location.hash)||[])[1],quote=p.get('quote');if(!role)return;
@@ -406,40 +460,43 @@ __SOURCES_SCRIPT__
     const el=document.getElementById('s-'+role);if(el){el.scrollIntoView({block:'center'});pendingLocator=false;}
   }
   document.addEventListener('click',e=>{const b=e.target.closest('[data-evidence-ref]');if(b){try{jumpEvidence(JSON.parse(b.dataset.evidenceRef));}catch{}}});
-  function jump(ids) {
-    const first = document.getElementById('s-' + ids[0]);
+  function jump(ids,prefix='s-') {
+    const first = document.getElementById(prefix + ids[0]);
     if (!first) return;
     first.scrollIntoView({ block: 'center', behavior: 'smooth' });
     for (const id of ids) {
-      const el = document.getElementById('s-' + id);
+      const el = document.getElementById(prefix + id);
       if (!el) continue;
       el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
       setTimeout(() => el.classList.remove('flash'), 1600);
     }
   }
-  $('map').addEventListener('click', (e) => {
+  document.querySelector('main.page').addEventListener('click', (e) => {
+    const surface=e.target.closest('#map,.branch-round-map');if(!surface)return;
     const filter=e.target.closest('[data-map-filter]');
     if(filter){
       const type=filter.dataset.mapFilter;
-      for(const button of $('map').querySelectorAll('[data-map-filter]'))button.setAttribute('aria-pressed',String(button===filter));
-      for(const relation of $('map').querySelectorAll('[data-relation-type]'))relation.hidden=type!=='all'&&relation.dataset.relationType!==type;
+      for(const button of surface.querySelectorAll('[data-map-filter]'))button.setAttribute('aria-pressed',String(button===filter));
+      for(const relation of surface.querySelectorAll('[data-relation-type]'))relation.hidden=type!=='all'&&relation.dataset.relationType!==type;
       return;
     }
-    const follow = e.target.closest('[data-map-follow]');
-    if (follow) {
-      if (!currentId||discussionRunning) { $('status').textContent = '等这场探讨写完再追问。'; return; }
-      followArm = follow.dataset.mapFollow;
-      followContext = follow.closest('li')?.dataset.point || '';
-      followDraft = '请结合这条地图条目继续说明。';
-      showStatements(window.__statements);
-      jump([followArm]);
+    const follow=e.target.closest('[data-map-follow]');
+    if(follow){
+      const point=follow.closest('[data-point]')?.dataset.point;
+      if(!point)return;
+      const input=$('branch-follow-input');
+      if(!input.value.trim()){
+        input.value='请围绕「'+point.slice(0,300)+'」继续说明。';
+        input.dispatchEvent(new Event('input'));
+      }
+      input.focus();
       return;
     }
     const chip = e.target.closest('[data-jump]');
-    if (chip) { jump([chip.dataset.jump]); return; }
+    if (chip) { jump([chip.dataset.jump],chip.dataset.jumpPrefix); return; }
     if(e.target.closest('.perspective-claim button'))return;
     const li = e.target.closest('li[data-ids]');
-    if (li && li.dataset.ids) jump(li.dataset.ids.split(',').filter(Boolean));
+    if (li && li.dataset.ids) jump(li.dataset.ids.split(',').filter(Boolean),li.querySelector('[data-jump-prefix]')?.dataset.jumpPrefix);
   });
 
   // ---------- 把一段讲懂：侧栏，不离开这场探讨 ----------
@@ -453,7 +510,7 @@ __SOURCES_SCRIPT__
     });
   }
   const md = (src) => {
-    const text = String(src ?? '');
+    const text = SourceUI.dialogueText(src);
     if (window.marked && window.DOMPurify) {
       try { return StudyMath.markdown(text); } catch { /* 退回纯文本 */ }
     }
@@ -566,7 +623,7 @@ __SOURCES_SCRIPT__
     const transcript=$('quick-b');
     const top=transcript.scrollTop;
     const bottom=transcript.scrollHeight-top-transcript.clientHeight<45;
-    transcript.innerHTML='<blockquote class="side-source">'+esc(ctx.text)+'</blockquote>'+quickHistoryHTML(ctx)+(ctx.busy ? '<p class="side-user">'+esc(ctx.pendingQuestion)+'</p><div id="quick-live" class="md">'+StudyMath.markdown(ctx.live || '')+'</div>' : '');
+    transcript.innerHTML='<blockquote class="side-source">'+esc(ctx.text)+'</blockquote>'+quickHistoryHTML(ctx)+(ctx.busy ? '<p class="side-user">'+esc(ctx.pendingQuestion)+'</p><div id="quick-live" class="md">'+StudyMath.markdown(SourceUI.dialogueText(ctx.live))+'</div>' : '');
     fixQuick();
     transcript.scrollTop=bottom ? transcript.scrollHeight : top;
     $('quick-follow').value=ctx.draft || '';
@@ -640,7 +697,7 @@ __SOURCES_SCRIPT__
         onProgress:p=>{
           ctx.live=p.text;ctx.status=p.status;
           if(quickCtx===ctx)ThinkingStatus.start($('quick-progress'),ctx.started,p.status);
-          if (quickCtx===ctx && $('quick-live')) $('quick-live').innerHTML=StudyMath.markdown(p.text);
+          if (quickCtx===ctx && $('quick-live')) $('quick-live').innerHTML=StudyMath.markdown(SourceUI.dialogueText(p.text));
         }
       });
       ctx.turns.push({question,blocks:arr(result.blocks)});
@@ -649,6 +706,7 @@ __SOURCES_SCRIPT__
     finally {ctx.busy=false;paintQuick(ctx);quickList();}
   }
   function quickFor(role,quoted='') {
+    if(mode==='branches')return;
     if (!currentId || discussionRunning) {$('status').textContent='等这场探讨写完，再从这里分出去学习。';return;}
     const statement=arr(window.__statements).find(s=>s.id===role);
     if (!statement) return;
@@ -678,6 +736,7 @@ __SOURCES_SCRIPT__
   const selectionButton=$('discussion-selection');
   let selectedPassage;
   function checkDiscussionSelection() {
+    if(currentId){selectedPassage=null;selectionButton.hidden=true;return;}
     const selection=getSelection();
     const range=selection?.rangeCount && selection.getRangeAt(0);
     const card=node=>(node?.nodeType===1 ? node : node?.parentElement)?.closest('#grid [data-role]');
@@ -699,133 +758,103 @@ __SOURCES_SCRIPT__
     getSelection()?.removeAllRanges();
     if(passage)quickFor(passage.role,passage.text);
   });
-  // 追问视角时，回答仍附在对应发言下方。
-  async function askFollow(role, question) {
-    if (!currentId||discussionRunning) { $('status').textContent = '等这场探讨写完再追问。'; return; }
-    const context = followContext;
-    const requestId=currentId,requestEpoch=epoch;
-    followArm = '';
-    followContext = '';
-    followDraft = '';
-    const item = { role, question, ...(context ? { context } : {}), text: '', pending: true, started: Date.now() };
-    followups.push(item);
-    showStatements(window.__statements);
-    try {
-      const r = await fetch('/api/followup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: requestId, role, question, ...(context ? { context } : {}) }),
-      });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.message || '没答上来');
-      item.text = j.text;
-    } catch (e) {
-      item.text = '没答上来：' + (e.message || '再试一次');
-    }
-    if(epoch!==requestEpoch||currentId!==requestId)return;
-    delete item.pending;
-    saved.summaryStale=!!saved.summary;if(saved.summary&&$('integration-note'))$('integration-note').textContent='追问已新增内容；接收前请重写并预览讨论摘要。';
-    if (saved.statements) saved.followups = followups;
-    showStatements(window.__statements);
+  function renderBranchFollowups() {
+    const box=$('branch-followups'),form=$('branch-follow');if(!box||!form)return;
+    const active=!!currentId,statements=arr(window.__statements).filter(s=>!s.absent&&(mode!=='cross'||s.id!=='practice'));
+    box.hidden=!active;
+    if(!active){box.innerHTML='';form.hidden=true;return;}
+    const legacy=followups.filter(item=>!item.roundId).reduce((groups,item)=>{
+      const last=groups.at(-1);
+      if(last?.question===item.question&&!last.replies.some(reply=>reply.role===item.role))last.replies.push(item);
+      else groups.push({question:item.question,replies:[item]});
+      return groups;
+    },[]);
+    box.innerHTML=legacy.map(group=>branchUserMessage(group.question)+group.replies.map(item=>
+      branchShell(statements.find(s=>s.id===item.role)?.name||item.role,'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(item.text))+'</div>')).join('')).join('')+
+      arr(saved.rounds).map(round=>{
+        const prefix='r-'+round.id+'-';
+        const busy=round.status==='running';
+        return branchUserMessage(round.question)+arr(round.statements).map(item=>branchCard(item,prefix)).join('')+
+          (round.map?'<section class="branch-round-map">'+moderatorMessage(round.map,prefix,round.statements)+'</section>':'')+
+          (busy?branchShell(round.speaker||'群聊','',prefix+'pending','',true):'')+
+          (['failed','cancelled','interrupted'].includes(round.status)?'<p class="branch-round-retry">'+esc(round.note||'这轮尚未完成。')+' <button type="button" class="chat-text-button" data-group-resume="'+esc(round.id)+'">继续生成</button></p>':'');
+      }).join('');
+    const select=$('branch-follow-role'),previous=select.value;
+    select.replaceChildren(new Option(mode==='branches'?'全体学科':'全体成员','__all__'),...statements.map(statement=>new Option(statement.name,statement.id)));
+    if(statements.some(statement=>statement.id===previous))select.value=previous;
+    form.hidden=!statements.length;
+    $('branch-follow-send').disabled=discussionRunning||groupSubmitting||!!groupWatching||!$('branch-follow-input').value.trim();
   }
-  document.addEventListener('click', (e) => {
-    const f = e.target.closest('[data-follow]');
-    if (f) {
-      if (!currentId||discussionRunning) { $('status').textContent = '等这场探讨写完再追问。'; return; }
-      followArm = f.dataset.follow;
-      followContext = '';
-      followDraft = '';
-      showStatements(window.__statements);
-      return;
-    }
-    if (e.target.closest('[data-fcancel]')) { followArm = ''; followContext = ''; followDraft = ''; showStatements(window.__statements); return; }
-    const s = e.target.closest('[data-fsend]');
-    if (s) {
-      const ta = s.closest('.card') && s.closest('.card').querySelector('.fup-in');
-      const q = ta ? ta.value.trim() : '';
-      if (q) askFollow(s.dataset.fsend, q);
-    }
+  $('branch-follow').addEventListener('submit',async event=>{
+    event.preventDefault();const input=$('branch-follow-input'),question=input.value.trim(),role=$('branch-follow-role').value;
+    if(!question||!role)return;
+    if(discussionRunning||groupSubmitting||groupWatching)return;
+    $('branch-follow-status').textContent='';
+    input.value='';
+    const response=fetch('/api/discuss/follow',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:currentId,question,role:role==='__all__'?'':role})});
+    await watchGroupRound(response,question);
   });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.classList && e.target.classList.contains('fup-in')) {
-      e.preventDefault();
-      const q = e.target.value.trim();
-      if (q) askFollow(e.target.closest('.card').dataset.role, q);
-    }
-  });
-
-  // ---------- 摘要：带回原来的学习页 ----------
-  let integrationTarget=compatibleOrigin()?.slug||'_new',integrationTitle='',integrationRole='',integrationBusy=false,integrationNotice='';
-  function integrationFields(){
-    const target=$('integration-target');if(target)integrationTarget=target.value;
-    if($('integration-title'))integrationTitle=$('integration-title').value;
-    if($('integration-role'))integrationRole=$('integration-role').value;
-  }
-  function renderBring() {
-    const box=$('bring');if(!box)return;
-    if(!currentId){box.innerHTML='';return;}
-    const session=epoch,id=currentId;
-    const links=arr(saved.integrations).slice();if(saved.accepted&&!links.some(l=>l.qa===saved.accepted.qa))links.push({...saved.accepted,kind:'summary'});
-    box.innerHTML='<h3>收进学习项目</h3><p class="hint">把这场讨论保存为摘要，或创建一条可以继续提问的学习分支。来源讨论始终保留。</p>'+
-      links.map(l=>'<p class="done-line">已保存到「'+esc(l.project||l.slug)+'」 · '+(l.kind==='branch'?'学习分支':'摘要卡片')+'：<a href="/'+encodeURIComponent(l.slug)+'/#'+(l.thread?'t='+encodeURIComponent(l.thread)+'&':'')+'q='+encodeURIComponent(l.qa)+'">打开继续学习</a></p>').join('')+
-      '<label for="integration-target">目标学习项目</label><select id="integration-target"><option value="_new">'+(isTemporary()?'新建临时学习对话':'新建学习项目')+'</option></select>'+
-      '<label for="integration-title" id="integration-title-label">新项目名称<input id="integration-title" maxlength="80" placeholder="'+esc($('q').value.trim().slice(0,80))+'" value="'+esc(integrationTitle)+'"></label>'+
-      '<label for="integration-role">学习分支内容</label><select id="integration-role"><option value="">整场讨论</option>'+arr(window.__statements).filter(s=>!s.absent).map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select>'+
-      '<div class="row"><button type="button" class="go" id="save-discussion-branch" '+(integrationBusy||discussionRunning?'disabled':'')+'>创建可继续学习的分支</button></div>'+
-      (saved.summary?(saved.summaryStale?'<p class="hint">追问已有新内容，请重写并预览摘要后再接收。</p>':'')+'<div class="summary-prev">'+esc(saved.summary)+'</div><div class="row"><button type="button" class="go" id="accept" '+(integrationBusy||discussionRunning||saved.summaryStale?'disabled':'')+'>将摘要保存到项目</button><button type="button" class="btn" id="regen">重写摘要</button></div>':'<button type="button" class="go" id="sum" '+(discussionRunning?'disabled':'')+'>生成讨论摘要</button>')+
-      '<p class="status" id="sum-s" role="status"></p><p class="hint" id="integration-note" role="status">'+esc(integrationNotice)+'</p>';
-    const target=$('integration-target');if(integrationTarget!=='_new')target.add(new Option(origin?.project||integrationTarget,integrationTarget));target.value=integrationTarget;
-    const toggle=()=>{$('integration-title-label').hidden=target.value!=='_new';};toggle();
-    target.onchange=()=>{integrationFields();toggle();};$('integration-title').oninput=integrationFields;
-    $('integration-role').value=integrationRole;$('integration-role').onchange=integrationFields;
-    $('save-discussion-branch').onclick=()=>saveIntegration('branch');
-    if($('accept'))$('accept').onclick=acceptSummary;if($('regen'))$('regen').onclick=()=>{integrationFields();generateSummary(true);};if($('sum'))$('sum').onclick=()=>{integrationFields();generateSummary(false);};
-    fetch(projectsURL()).then(r=>r.json()).then(j=>{
-      if(session!==epoch||id!==currentId||target!==$('integration-target'))return;
-      for(const t of arr(j.topics))if(![...target.options].some(o=>o.value===t.slug))target.add(new Option(t.title,t.slug));
-      for(const t of arr(j.topics)){const o=[...target.options].find(o=>o.value===t.slug);if(o)o.textContent=t.title;}
-    }).catch(()=>{});
-  }
-  async function saveIntegration(kind){
-    if(discussionRunning||integrationBusy||!currentId)return;
-    integrationFields();const requestId=currentId,requestEpoch=epoch;
-    const payload={id:requestId,kind,role:kind==='branch'?integrationRole:'',...(integrationTarget==='_new'?{newProject:true,title:integrationTitle||$('q').value.trim()}:{slug:integrationTarget})};
-    integrationBusy=true;integrationNotice='正在保存到学习项目…';renderBring();
+  async function watchGroupRound(response,draft=''){
+    if(groupSubmitting||groupWatching)return;
+    const requestId=currentId;
+    groupSubmitting=true;renderBranchFollowups();
+    let registered=false;
     try{
-      const r=await fetch('/api/discuss/integrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const j=await r.json();if(!r.ok)throw Error(j.message||'没有保存成功');
-      if(requestEpoch!==epoch||requestId!==currentId)return;
-      saved.integrations=arr(saved.integrations).filter(l=>l.key!==j.key).concat(j);
-      integrationTarget=j.slug;integrationNotice=j.updated?'已更新原结论卡片，位置保持在原问答旁。':(j.reused?'这份内容已保存，已定位到原记录。':'已保存，可以打开学习页继续追问。')+(j.warnings?.length?' '+j.warnings.join('；'):'');
-    }catch(e){if(requestEpoch===epoch)integrationNotice=e.message||'没有保存成功';}
-    finally{if(requestEpoch===epoch&&requestId===currentId){integrationBusy=false;renderBring();}}
-  }
-  async function generateSummary(regenerate = false) {
-    if (!currentId||discussionRunning) return;
-    const requestId=currentId,requestEpoch=epoch;
-    const btn = $('sum') || $('regen');
-    if (btn) btn.disabled = true;
-    const st = $('sum-s') || (() => { const s = document.createElement('span'); s.id = 'sum-s'; s.className = 'status'; s.setAttribute('role','status'); $('map').appendChild(s); return s; })();
-    ThinkingStatus.start(st);
-    try {
-      const r = await fetch('/api/discuss/summary', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: requestId, regenerate }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.message || '没有拿到摘要');
-      if(requestEpoch!==epoch||requestId!==currentId)return;
-      saved.summary = j.text;saved.summaryStale=false;
-      renderBring();
-    } catch (e) {
-      if(requestEpoch!==epoch||requestId!==currentId)return;
-      ThinkingStatus.stop(st,e.message || '没有拿到摘要。');
-      if (btn) btn.disabled = false;
+      const r=await response;
+      if(!r.ok||!r.body)throw Error((await r.json().catch(()=>({}))).message||'追问暂时未发送。');
+      const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer='';
+      while(true){
+        const {value,done}=await reader.read();
+        if(done)break;
+        if(requestId!==currentId){await reader.cancel();return;}
+        buffer+=value;
+        let end;
+        while((end=buffer.indexOf('\n'))>=0){
+          const line=buffer.slice(0,end);buffer=buffer.slice(end+1);
+          if(!line.trim())continue;
+          const event=JSON.parse(line);
+          if(event.taskId)groupWatching=event.taskId;
+          if(event.round){
+            const round=event.round;
+            const nearBottom=window.scrollY+innerHeight>=document.documentElement.scrollHeight-100;
+            const rounds=arr(saved.rounds).slice(),index=rounds.findIndex(item=>item.id===round.id);
+            if(index<0)rounds.push(round);else rounds[index]=round;
+            saved.rounds=rounds;registered=true;
+            renderBranchFollowups();
+            if(nearBottom)window.scrollTo(0,document.documentElement.scrollHeight);
+          }
+          if(event.error)throw Error(event.message||'这轮追问暂时未完成。');
+        }
+      }
+    }catch(error){
+      if(requestId!==currentId)return;
+      $('branch-follow-status').textContent=error.message;
+      if(!registered&&draft&&!$('branch-follow-input').value)$('branch-follow-input').value=draft;
+    }finally{
+      groupSubmitting=false;groupWatching='';
+      renderBranchFollowups();
     }
   }
-  async function acceptSummary(){return saveIntegration('summary');}
+  $('branch-followups').addEventListener('click',async event=>{
+    const control=event.target.closest('[data-group-resume]');
+    if(!control||groupSubmitting||groupWatching)return;
+    control.disabled=true;
+    const route='/api/tasks/'+encodeURIComponent(control.dataset.groupResume);
+    const resume=await fetch(route+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>null);
+    if(!resume?.ok){control.disabled=false;$('branch-follow-status').textContent='暂时无法继续，请重试。';return;}
+    await watchGroupRound(fetch(route+'/stream'));
+  });
+  $('branch-follow-input').addEventListener('input',()=>{ $('branch-follow-send').disabled=discussionRunning||groupSubmitting||!!groupWatching||!$('branch-follow-input').value.trim(); });
+  $('branch-follow-input').addEventListener('keydown',event=>{
+    if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();$('branch-follow').requestSubmit();}
+  });
 
   // ---------- 跑一场 ----------
   function renderDiscussionSources() {
     $('discussion-files').innerHTML=SourceUI.attachments(saved);
     document.querySelector('main.page').dataset.sourceRecord=currentId;
-    $('discussion-sources').innerHTML=SourceUI.notes({...saved,id:currentId});
   }
   async function loadDiscussionSources(id) {
     const response=await fetch('/api/discussions/'+encodeURIComponent(id));
@@ -835,15 +864,13 @@ __SOURCES_SCRIPT__
     saved.sources=discussion.sources;
     saved.sourceContext=discussion.sourceContext;
     renderDiscussionSources();
-    SourceUI.enhance(document,[discussion]);
   }
-  if (currentId) loadQuickSessions(currentId).catch(()=>{});
+  if(currentId&&new URLSearchParams(location.hash.slice(1)).has('quick'))loadQuickSessions(currentId).catch(()=>{});
   if (saved.statements) {
-    $('discussion-map-link').hidden = !saved.map;
     window.__statements = saved.statements;
     renderDiscussionSources();
     showStatements(saved.statements);
-    showMap(saved.map, saved.note);
+    showMap(saved.map);
   } else {
     window.__statements = [];
   }
@@ -856,10 +883,10 @@ __SOURCES_SCRIPT__
     const previews={};
     function renderStages(stages){
       showStatements(statements);
-      for(const [id,st] of Object.entries(stages))if(!st.queued&&!statements.some(s=>s.id===id)){
-        const article=document.createElement('article');article.className='card';article.dataset.pendingRole=id;
-        article.innerHTML='<h2>'+esc(st.name||id)+'</h2><div class="md">'+StudyMath.markdown(st.preview||'')+'</div><p class="speaker-status">'+esc(st.status||'正在发言')+'</p>';
-        $('grid').append(article);
+      for(const [id,st] of Object.entries(stages))if((mode!=='cross'||id!=='practice')&&!statements.some(s=>s.id===id)){
+        if(st.queued||st.done||st.failed)continue;
+        const wrapper=document.createElement('div');wrapper.innerHTML=branchShell(st.name||id,'','','',true);
+        const article=wrapper.firstElementChild;article.dataset.pendingRole=id;$('grid').append(article);
       }
     }
     try {
@@ -882,16 +909,16 @@ __SOURCES_SCRIPT__
             }
             window.ChatHistory?.refresh();
           }
-          if(o.status)ThinkingStatus.start($('status'),startedAt,o.status);
+          if(o.status)ThinkingStatus.start($('status'),startedAt,o.phase==='map'?'主持人正在整理讨论':o.status==='正在选择相关学科'?o.status:'正在思考并组织语言');
           if(o.stages){Object.assign(previews,o.stages);renderStages(previews);}
           if(o.statement){const i=statements.findIndex(s=>s.id===o.statement.id);if(i>=0)statements[i]=o.statement;else statements.push(o.statement);window.__statements=statements;saved.statements=statements;renderStages(previews);}
-          if(o.done){ended=true;discussionRunning=false;if(!saved.sources)loadDiscussionSources(currentId).catch(()=>{});showMap(o.map,o.note);$('discussion-map-link').hidden=!o.map;saved.status='completed';ThinkingStatus.stop($('status'),'');}
+          if(o.done){ended=true;discussionRunning=false;if(!saved.sources)loadDiscussionSources(currentId).catch(()=>{});showMap(o.map);saved.status='completed';ThinkingStatus.stop($('status'),'');}
           if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
         }
       }
       if(!ended)throw Error('连接暂时断开，可继续查看生成进度。');
     }catch(e){if(session===epoch)ThinkingStatus.stop($('status'),e.message||'讨论未完成，进度已保存');}
-    finally{if(session===epoch){discussionRunning=false;ThinkingStatus.stop($('status'));$('stop').hidden=true;$('go').disabled=false;$('resume-discussion').hidden=ended||!currentId||!taskId;renderBring();}}
+    finally{if(session===epoch){discussionRunning=false;ThinkingStatus.stop($('status'));$('stop').hidden=true;$('go').disabled=false;$('resume-discussion').hidden=ended||!currentId||!taskId;renderBranchFollowups();}}
   }
   $('discussion-setup').addEventListener('submit',async event=>{
     event.preventDefault();
@@ -902,10 +929,9 @@ __SOURCES_SCRIPT__
     await window.ProjectUIReady;
     await window.FileUI?.ready;
     let selectedFiles;try{selectedFiles=window.FileUI?.selection()||[];}catch(e){$('status').textContent=e.message;return;}
-    epoch++;currentId='';taskId='';discussionRunning=true;saved.question=question;saved.temporary=isTemporary();saved.interaction=mode==='cross'?'independent':'dialogue';followups=[];followArm='';followContext='';followDraft='';
-    for(const key of ['id','statements','followups','summary','accepted','integrations','map','note','taskId','sources','sourceContext','summaryRevision','summaryStale'])delete saved[key];
-    integrationTarget=compatibleOrigin()?.slug||'_new';integrationTitle='';integrationRole='';integrationBusy=false;integrationNotice='';
-    window.__statements=[];$('discussion-sources').innerHTML='';document.querySelector('main.page').dataset.sourceRecord='';$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';
+    epoch++;currentId='';taskId='';discussionRunning=true;saved.question=question;saved.mode=mode;saved.temporary=isTemporary();saved.interaction=mode==='cross'?'independent':'dialogue';followups=[];
+    for(const key of ['id','statements','followups','rounds','summary','accepted','integrations','map','note','taskId','sources','sourceContext','summaryRevision','summaryStale'])delete saved[key];
+    window.__statements=[];document.querySelector('main.page').dataset.sourceRecord='';$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';$('branch-followups').hidden=true;$('branch-follow').hidden=true;
     quickCtx=null;quickSessions=new Map();hideQuick();quickList();
     watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,workspaceId:saved.temporary?'':window.ProjectUI?.workspaceId,temporary:saved.temporary,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch,Date.now(),selectedFiles);
   });
@@ -937,6 +963,8 @@ __SOURCES_SCRIPT__
   }
   $('resume-discussion').addEventListener('click',() => openProgress(true));
   if (saved.status !== 'completed' && taskId) openProgress(false);
+  const pendingRound=arr(saved.rounds).find(round=>round.status==='running');
+  if(pendingRound)watchGroupRound(fetch('/api/tasks/'+encodeURIComponent(pendingRound.id)+'/stream'));
   // A draft is always reviewed before the user explicitly starts the discussion.
 })();
 </script>

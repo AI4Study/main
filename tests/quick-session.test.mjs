@@ -19,7 +19,7 @@ test('fast Kimi requests lower effort only on the supported official endpoint; p
       assert.equal(JSON.parse(options.body).reasoning_effort,want);
       return new Response('data: {"choices":[{"delta":{"reasoning_content":"private-reasoning"}}]}\n\ndata: {"choices":[{"delta":{"content":"正文"}}]}\n\ndata: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
     });
-    assert.equal(result,'正文');assert.deepEqual(deltas,['正文']);assert.match(statuses.join(','),/模型正在推理/);assert.ok(!statuses.join(',').includes('private-reasoning'));
+    assert.equal(result,'正文');assert.deepEqual(deltas,['正文']);assert.match(statuses.join(','),/正在思考并组织语言/);assert.ok(!statuses.join(',').includes('private-reasoning'));
   }
 });
 

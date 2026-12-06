@@ -105,7 +105,7 @@ class StudioAdapter extends LlmAdapter {
       }
       if(!thinking&&!length&&(choice?.delta?.reasoning_content||data.type==='response.reasoning_summary_text.delta'||data.type==='response.reasoning_text.delta')){
         thinking=true;
-        onStatus('模型正在推理，尚未返回正文');
+        onStatus('正在思考并组织语言');
       }
       const delta=streaming
         ? protocol==='responses' ? (data.type==='response.output_text.delta'?data.delta:'') : choice?.delta?.content

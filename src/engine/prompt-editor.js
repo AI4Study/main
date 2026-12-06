@@ -1,6 +1,3 @@
-// Settings share the same editor across the workbench, learning and discussion.
-// Keep document-generation protocols out of teaching settings. Their stored
-// overrides stay compatible with the engine and are never deleted by this UI.
 const teachingRules=new Map([
   ['guided-tutor','循序渐进教学'],
   ['answer-spec','图解讲解与复述'],
@@ -8,46 +5,122 @@ const teachingRules=new Map([
   ['moderator-guidance','主持人规则'],
   ['summary-guidance','摘要与纠错'],
 ]);
+const disciplineGroups=[
+  {label:'文科',categories:[['humanities','人文社科'],['business','商科']]},
+  {label:'理科',category:'science'},
+];
+
+function section(title,className='settings-subsection') {
+  const details=document.createElement('details');
+  const summary=document.createElement('summary');
+  details.className=className;
+  summary.textContent=title;
+  details.append(summary);
+  return details;
+}
+
+async function request(body) {
+  const response=await fetch('/api/desktop/prompts',body===undefined?{cache:'no-store'}:{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+  });
+  const data=await response.json();
+  if(!response.ok||data.ok===false)throw Error(data.message||data.error||'规则操作未完成');
+  return data.data;
+}
+
+function ruleEditor(prompt,title) {
+  const rule=section(title,'settings-subsection settings-rule');
+  rule.dataset.ruleId=prompt.id;
+  if(prompt.id.startsWith('discipline-'))rule.dataset.disciplineId=prompt.id;
+  const summary=rule.firstElementChild;
+  const badge=document.createElement('small');
+  badge.className='settings-rule-badge';
+  badge.textContent='已定制';
+  badge.hidden=!prompt.custom;
+  summary.append(badge);
+
+  rule.addEventListener('toggle',()=>{
+    if(!rule.open||rule.querySelector('textarea'))return;
+    const content=document.createElement('div');
+    content.className='settings-rule-content';
+    content.innerHTML='<p class="settings-rule-description"></p><label>规则内容<textarea rows="9"></textarea></label><div class="prompt-editor-actions"><button type="button" data-save>保存规则</button><button type="button" data-restore>恢复内置规则</button></div><p role="status"></p>';
+    rule.append(content);
+    const input=content.querySelector('textarea'),desc=content.querySelector('.settings-rule-description');
+    const save=content.querySelector('[data-save]'),restore=content.querySelector('[data-restore]'),status=content.querySelector('[role="status"]');
+    input.setAttribute('aria-label',title+'规则内容');
+    input.value=prompt.content||'';
+    desc.textContent=prompt.description||'';
+    desc.hidden=!desc.textContent;
+    input.addEventListener('input',()=>{status.textContent='有未保存的修改。';});
+    async function persist(value) {
+      input.disabled=save.disabled=restore.disabled=true;
+      status.textContent='正在保存…';
+      try{
+        const saved=(await request({id:prompt.id,content:value})).find(item=>item.id===prompt.id);
+        input.value=saved.content;
+        badge.hidden=!saved.custom;
+        status.textContent=value===null?'已恢复内置规则，下一次请求生效。':'已保存规则，下一次请求生效。';
+      }catch(error){status.textContent=error.message;}
+      finally{input.disabled=save.disabled=restore.disabled=false;}
+    }
+    save.addEventListener('click',()=>persist(input.value));
+    restore.addEventListener('click',()=>persist(null));
+  });
+  return rule;
+}
+
 export function mountPromptEditor(host) {
   if(host.querySelector('[data-prompt-editor]'))return;
-  const panel=document.createElement('details');
-  panel.className='prompt-editor-settings';panel.dataset.promptEditor='';
-  panel.innerHTML=`<summary>学习与摘要规则</summary>
-    <p>调整学习、讨论和总结的规则，保存后下一次请求生效。主线和学习分支共用教学规则。</p>
-    <label>选择要修改的规则<select data-prompt-select aria-label="选择教学规则" disabled></select></label>
-    <p data-prompt-description></p>
-    <label>规则内容<textarea data-prompt-content aria-label="规则内容" rows="12" disabled></textarea></label>
-    <div class="prompt-editor-actions"><button type="button" data-prompt-save disabled>保存规则</button><button type="button" data-prompt-restore disabled>恢复内置规则</button></div>
-    <p data-prompt-status role="status"></p>`;
-  host.append(panel);
-  const select=panel.querySelector('[data-prompt-select]'),input=panel.querySelector('[data-prompt-content]');
-  const save=panel.querySelector('[data-prompt-save]'),restore=panel.querySelector('[data-prompt-restore]');
-  const status=panel.querySelector('[data-prompt-status]'),description=panel.querySelector('[data-prompt-description]');
-  let prompts=[],id='guided-tutor',loaded=false,busy=false;
-  const drafts=new Map();
-  const lock=value=>{busy=value;for(const el of [select,input,save,restore])el.disabled=value||!loaded;};
-  async function request(body){
-    const response=await fetch('/api/desktop/prompts',body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const data=await response.json();if(!response.ok||data.ok===false)throw Error(data.message||data.error||'规则未能保存');
-    return [...teachingRules].flatMap(([id,name])=>{const prompt=data.data.find(p=>p.id===id);return prompt?[{...prompt,name}]:[];});
-  }
-  function render(){
-    select.replaceChildren(...prompts.map(p=>{const option=document.createElement('option');option.value=p.id;option.textContent=p.name+(p.custom?' · 已定制':'');return option;}));
-    if(!prompts.some(p=>p.id===id))id=prompts[0]?.id||'';
-    select.value=id;const p=prompts.find(p=>p.id===id);
-    description.textContent=p?.description||'';input.value=drafts.get(id)??p?.content??'';lock(false);
-  }
-  panel.addEventListener('toggle',async()=>{
-    if(!panel.open||loaded||busy)return;lock(true);status.textContent='正在读取规则…';
-    try{prompts=await request();loaded=true;render();status.textContent='修改保存在本机，不影响其他人的配置。';}
-    catch(error){status.textContent=error.message;lock(false);}
+  const panel=section('学习与摘要规则','settings-section prompt-editor-settings');
+  const disciplines=section('内置学科规则','settings-section prompt-editor-settings');
+  panel.dataset.promptEditor='';
+  disciplines.dataset.disciplineEditor='';
+  const entries=[panel,disciplines].map(details=>{
+    const body=document.createElement('div'),status=document.createElement('p');
+    body.className='settings-rule-list';
+    status.setAttribute('role','status');
+    status.hidden=true;
+    details.append(status,body);
+    return {details,status,body};
   });
-  input.addEventListener('input',()=>{drafts.set(id,input.value);status.textContent='有未保存的修改。';});
-  select.addEventListener('change',()=>{id=select.value;render();status.textContent=drafts.has(id)?'有未保存的修改。':'';});
-  async function persist(content){
-    if(busy||!loaded)return;const target=id;lock(true);status.textContent='正在保存…';
-    try{prompts=await request({id:target,content});drafts.delete(target);render();status.textContent=content===null?'已恢复内置规则，下一次请求生效。':'已保存规则，下一次请求生效。';}
-    catch(error){status.textContent=error.message;lock(false);}
+  host.append(panel,disciplines);
+
+  function render(prompts) {
+    const [teaching,discipline]=entries;
+    teaching.body.replaceChildren(...prompts.filter(prompt=>teachingRules.has(prompt.id))
+      .map(prompt=>ruleEditor(prompt,teachingRules.get(prompt.id))));
+    const rules=category=>prompts.filter(prompt=>prompt.id.startsWith('discipline-')&&prompt.category===category)
+      .map(prompt=>ruleEditor(prompt,prompt.name.replace('小学科 · ','')));
+    discipline.body.replaceChildren(...disciplineGroups.map(group=>{
+      const details=section(group.label);
+      const list=document.createElement('div');
+      list.className='settings-rule-list';
+      if(group.categories)list.append(...group.categories.map(([category,label])=>{
+        const child=section(label);
+        const childList=document.createElement('div');
+        childList.className='settings-rule-list';
+        childList.append(...rules(category));
+        child.append(childList);
+        return child;
+      }));
+      else list.append(...rules(group.category));
+      details.append(list);
+      return details;
+    }));
   }
-  save.addEventListener('click',()=>persist(input.value));restore.addEventListener('click',()=>persist(null));
+
+  let loaded=false,loading=false;
+  async function load() {
+    if(loaded||loading)return;
+    loading=true;
+    for(const {status} of entries){status.hidden=false;status.textContent='正在读取规则…';}
+    try{
+      render(await request());
+      loaded=true;
+      for(const {status} of entries)status.hidden=true;
+    }catch(error){
+      for(const {status} of entries)status.textContent=error.message;
+    }finally{loading=false;}
+  }
+  for(const {details} of entries)details.addEventListener('toggle',()=>{if(details.open)load();});
 }

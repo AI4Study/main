@@ -21,7 +21,21 @@ export class WorkspaceStore {
  write(items){writeJsonAtomic(this.file,{schema:1,workspaces:items});}
  get(id,{removed=false}={}){if(!isWorkspaceId(id))throw fail('项目编号无效');const w=this.read().find(w=>w.id===id&&(removed||!w.removedAt));if(!w)throw fail('学习项目已不存在',404);return w;}
  list({q='',view='active'}={}){const query=String(q).trim().toLocaleLowerCase().slice(0,200);return this.read().filter(w=>view==='removed'?!!w.removedAt:!w.removedAt&&(view==='all'||(view==='archived'?!!w.archived:!w.archived))).filter(w=>!query||[w.title,w.description].join(' ').toLocaleLowerCase().includes(query)).sort((a,b)=>(a.order||0)-(b.order||0)||a.id.localeCompare(b.id)).map(w=>{const records=this.records(w);return {...w,count:records.length,records:records.slice(0,5)};});}
- create(input){const title=String(input?.title||'').trim();if(!title||title.length>80)throw fail('项目名称需为 1–80 字');const items=this.read(),at=new Date().toISOString(),w={id:'ws-'+randomUUID(),title,description:String(input.description||'').trim().slice(0,2000),members:[],createdAt:at,updatedAt:at,order:Math.max(Date.now(),...items.map(w=>(w.order||0)+1))};items.push(w);this.write(items);return w;}
+ create(input){
+  const title=String(input?.title||'').trim(),member=input?.member;
+  if(!title||title.length>80)throw fail('项目名称需为 1–80 字');
+  if(member!==undefined&&!this.resolve(member))throw fail('请选择已保存的普通对话，临时对话不能归入项目');
+  const items=this.read(),at=new Date().toISOString();
+  const workspace={
+   id:'ws-'+randomUUID(),title,description:String(input.description||'').trim().slice(0,2000),
+   members:member?[{kind:member.kind,id:member.id}]:[],createdAt:at,updatedAt:at,
+   order:Math.max(Date.now(),...items.map(item=>(item.order||0)+1)),
+  };
+  if(member)for(const item of items)item.members=item.members.filter(ref=>refKey(ref)!==refKey(member));
+  items.push(workspace);
+  this.write(items);
+  return workspace;
+ }
  update(id,input){const items=this.read(),w=items.find(w=>w.id===id&&!w.removedAt);if(!w)throw fail('学习项目已不存在',404);
   if(Object.hasOwn(input,'title')){const title=String(input.title||'').trim();if(!title||title.length>80)throw fail('项目名称需为 1–80 字');w.title=title;}
   if(Object.hasOwn(input,'description'))w.description=String(input.description||'').trim().slice(0,2000);

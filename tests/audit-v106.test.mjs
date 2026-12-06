@@ -84,3 +84,24 @@ test('waiting indicator reports elapsed time and received status without inventi
  assert.match(element.textContent,/65/);assert.doesNotMatch(element.textContent,/检索|核对|复核|形成.*图/);
  context.window.ThinkingStatus.start(element,100000,'服务已响应，等待正文');assert.match(element.textContent,/服务已响应/);
 });
+
+test('learning waits rotate the twenty requested phrases every five seconds without elapsed time',async()=>{
+ const script=await fs.readFile(new URL('../src/engine/thinking.js',import.meta.url),'utf8');
+ let now=1000, tick;
+ const el={dataset:{},textContent:'',hasAttribute(key){return key==='data-thinking'&&!!this.dataset.thinking;}};
+ const window={};
+ vm.runInNewContext(script,{window,Date:{now:()=>now},setInterval:fn=>{tick=fn;},document:{hidden:false,querySelectorAll:()=>[el]}});
+ window.ThinkingStatus.start(el,1000,'模型真实状态','learning');
+ assert.equal(el.textContent,'正在检索相关材料');
+ now=5999;tick();assert.equal(el.textContent,'正在检索相关材料');
+ const labels=[];
+ for(let index=0;index<20;index++){
+   now=1000+index*5000;tick();labels.push(el.textContent);
+ }
+ assert.equal(new Set(labels).size,20);
+ assert.equal(labels.at(-1),'正在准备呈现结果');
+ assert.doesNotMatch(labels.join(' '),/等待|秒|模型真实状态/);
+ assert.match(window.ThinkingStatus.markup(1000,'','learning'),/data-thinking-mode="learning"/);
+ now=101000;tick();assert.equal(el.textContent,labels[0]);
+ window.ThinkingStatus.stop(el);assert.equal(el.dataset.thinkingMode,undefined);
+});

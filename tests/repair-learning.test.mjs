@@ -25,7 +25,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
       else if (prompt.includes('下面是同一题的几份')) value = JSON.stringify({
         agreement:true,consensus:[
           {point:'真实共识',refs:[{role:'science',field:'evidence',index:0,quote:'精准证据'},{role:'humanities',field:'premises',index:0,quote:'准确前提'}]},
-          {point:'错误的单视角共识',refs:[{role:'practice',field:'claim',index:0,quote:'角色主张'}]},
+          {point:'错误的单视角共识',refs:[{role:'humanities',field:'claim',index:0,quote:'角色主张'}]},
         ],
       });
       else if (prompt.includes('你继续扮演')) value = '前一轮答案位置标记';
@@ -64,7 +64,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
     ({slug}=await json('/api/new',{q:'初始目标',guided:true}));
     assert.equal(prompts.length,0);
     await question('initial','初始目标',{guideAction:'start'});
-    assert.match(prompts.at(-1),/只给当前这一步/);
+    assert.match(prompts.at(-1),/先独立解答当前问题[\s\S]*正常提问直接答全用户当轮的问题/);
     await question('hint','提示我',{guideAction:'hint'});
     assert.match(prompts.at(-1),/当前目标：初始目标[\s\S]*保留答案/);
     await question('goal','改变后的目标',{guideAction:'goal'});
@@ -86,7 +86,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
     const result=await complete('/api/discuss',{question:'带背景讨论',mode:'cross',origin:{slug,qa:'source',quote:'点这一段',start:0,end:4,figure:0,step:2},materialIds:['keep']});
     discussionId=result.id;
     const rolePrompts=prompts.slice(start).filter(prompt=>prompt.includes('你只扮演'));
-    assert.equal(rolePrompts.length,3);
+    assert.equal(rolePrompts.length,2);
     for(const prompt of rolePrompts) {
       assert.match(prompt,/全部问题背景[\s\S]*没有选中的完整回答正文/);
       assert.match(prompt,/【资料:M-keep-1｜[^】]+】\nonly-kept-material-marker/);

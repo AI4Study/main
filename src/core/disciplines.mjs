@@ -7,7 +7,7 @@ export const DISCIPLINE_PROMPTS=[
  {id:'discipline-art',name:'小学科 · 艺术学',category:'humanities',roles:['humanities','society'],keywords:['艺术','绘画','音乐','美术','电影','影像','设计','审美','舞蹈','书法'],description:'媒介与形式、艺术史语境、接受和审美评价标准'},
  {id:'discipline-law',name:'小学科 · 法学',category:'humanities',roles:['humanities','polity'],keywords:['法学','法律','法条','立法','司法','执法','合同','侵权','刑法','民法','宪法','诉讼','合法','违法'],description:'法域与法律渊源、构成要件、程序救济和现行法边界'},
  {id:'discipline-politics',name:'小学科 · 政治学',category:'humanities',roles:['humanities','polity'],keywords:['政治学','政治','政府','国家','权力','制度','公共政策','治理','选举','民主','官僚','行政','政党'],description:'行动者、制度、权力、集体行动与比较证据'},
- {id:'discipline-sociology',name:'小学科 · 社会学',category:'humanities',roles:['humanities','society'],keywords:['社会学','社会结构','社会分层','社会组织','社会网络','群体','社区','阶层','城市化','社会流动','越轨'],description:'微观中观宏观、关系网络、社会结构、抽样与因果边界'},
+ {id:'discipline-sociology',name:'小学科 · 社会学',category:'humanities',roles:['humanities','society'],keywords:['社会学','社会文化','社会结构','社会分层','社会组织','社会网络','群体','社区','阶层','城市化','社会流动','越轨'],description:'微观中观宏观、关系网络、社会结构、抽样与因果边界'},
  {id:'discipline-ethnology',name:'小学科 · 民族学',category:'humanities',roles:['humanities','society'],keywords:['民族学','民族','族群','田野调查','亲属制度','部落','人类学','民族文化'],description:'族群边界、田野材料、文化语境、内部差异与反本质主义'},
  {id:'discipline-marxism',name:'小学科 · 马克思主义理论',category:'humanities',roles:['humanities','polity','economy','society'],keywords:['马克思','马克思主义','资本论','剩余价值','阶级斗争','生产方式','意识形态','异化','历史唯物主义','政治经济学'],description:'文本与历史语境、社会关系、矛盾机制及经典引用边界'},
  {id:'discipline-education',name:'小学科 · 教育学',category:'humanities',roles:['humanities','polity','society'],keywords:['教育学','教育','课程','教师','学生','学校','课堂教学','教学设计','教育政策','学习理论','教学法'],description:'学习目标、活动与反馈、评价、公平和教育研究证据'},
@@ -22,6 +22,16 @@ export const DISCIPLINE_PROMPTS=[
  {id:'discipline-chemistry',name:'小学科 · 化学',category:'science',roles:['science','principle','mechanism','making'],keywords:['化学','无机','配位','固体无机','超分子','色谱','质谱','电化学','有机合成','金属有机','不对称催化','手性','催化','热力学','动力学','光化学','结构化学','高分子','聚合物','绿色化学','放射化学'],description:'题目所给化学分支体系原文'},
  {id:'discipline-biology',name:'小学科 · 生物',category:'science',roles:['science','principle','mechanism','making'],keywords:['生物','植物','动物','生理','水生','微生物','病毒','神经','遗传','基因','表观遗传','发育','干细胞','细胞','蛋白质','酶','生物膜','生物信息','计算生物','进化'],description:'题目所给生物分支体系原文'},
 ];
+
+export function branchDisciplines(text=''){
+ const source=String(text).toLowerCase();
+ return DISCIPLINE_PROMPTS.map((discipline,index)=>{
+  if(!discipline.roles)return null;
+  const hits=discipline.keywords.filter(keyword=>source.includes(keyword));
+  if(!hits.length)return null;
+  return {discipline,index,count:hits.length,longest:Math.max(...hits.map(keyword=>keyword.length))};
+ }).filter(Boolean).sort((a,b)=>b.count-a.count||b.longest-a.longest||a.index-b.index).slice(0,3).map(({discipline})=>discipline);
+}
 
 export function disciplinePromptIds(roleId,text=''){
  const scienceRole=['science','principle','mechanism','making'].includes(roleId);

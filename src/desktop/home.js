@@ -45,6 +45,7 @@
     $('workspace-heading-text').textContent = heading;
     $('workspace-heading-emoji').textContent=emoji;
     $('discussion-style').hidden = current !== 'discussion';
+    $('learning-style').hidden = current !== 'learning';
     input.setAttribute('aria-label', label);
     input.placeholder = placeholder;
     choices.forEach(button => {
@@ -64,7 +65,7 @@
   choices.forEach(button => { button.onclick = () => switchMode(button.dataset.workspace,true); });
   const requestedMode=new URLSearchParams(location.search).get('mode');
   switchMode(['learning','discussion'].includes(requestedMode)?requestedMode:window.ChatHistory.lastMode());
-  function updateStyle(){const descriptions={cross:'文理交叉：各视角独立作答，逐个展示。',levels:'偏理科：从原理、机制到实现，逐轮回应。',branches:'偏文科：从制度、资源到文化，逐轮回应。'};$('workspace-style-description').textContent=current==='discussion'?descriptions[$('modes').value]:'';}
+  function updateStyle(){const descriptions={cross:'文理互补：文科和理科各自回答，主持人总结。',levels:'高低维（理科优化）：从原理、机制到实现，逐轮回应。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};$('workspace-style-description').textContent=current==='discussion'?descriptions[$('modes').value]:'';}
   $('modes').addEventListener('change',updateStyle);
   document.addEventListener('chat-new-draft',event=>{if(starting||window.FileUI?.isUploading()){status('请等当前操作完成后再新建对话。');return;}Object.keys(drafts).forEach(key=>delete drafts[key]);input.value='';window.FileUI?.clearSelection(window.FileUI.selection());switchMode(event.detail.mode,true);});
   input.addEventListener('input',updateInput);
@@ -84,7 +85,7 @@
     input.readOnly = true;
     updateInput();
     $('status').hidden = false;
-    window.ThinkingStatus.start($('status'));
+    window.ThinkingStatus.start($('status'),undefined,undefined,current==='learning'?'learning':'');
     let navigating = false;
     try {
       const provider = await UI.request('/api/provider');
@@ -99,7 +100,7 @@
         });
         target = '/discuss/' + encodeURIComponent(discussion.id) + '/';
       } else {
-        const project = await UI.request('/api/new', {q:question,guided:true,files,background:true,temporary:temporary.enabled,workspaceId:temporary.enabled?'':window.ProjectUI?.workspaceId});
+        const project = await UI.request('/api/new', {q:question,guided:true,order:$('learning-order').value,files,background:true,temporary:temporary.enabled,workspaceId:temporary.enabled?'':window.ProjectUI?.workspaceId});
         target = '/' + encodeURIComponent(project.slug) + '/';
       }
       window.FileUI?.clearSelection(files);

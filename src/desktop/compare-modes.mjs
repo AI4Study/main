@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {MODES,rolePrompt,mapPrompt} from '../engine/perspectives.mjs';
+import {MODES,rolesFor,rolePrompt,mapPrompt} from '../engine/perspectives.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
 import {complete} from '../core/provider.mjs';
 import {disciplinePromptIds} from '../core/disciplines.mjs';
@@ -21,8 +21,8 @@ export async function compareModes({config,root,fetcher=fetch,onProgress=()=>{}}
  // Override only visibility, so this is a controlled prompt comparison.
  for(const [n,item] of cases.entries())for(const interaction of n%2?['dialogue','independent']:['independent','dialogue']){
   const statements=[],calls=[],started=Date.now(),record={...item,interaction,statements,calls,status:'running'};runs.push(record);await checkpoint();
-  for(const role of MODES[item.mode].roles){
-   const discipline=disciplinePromptIds(role.id,item.question).map(id=>prompts.read(id)).join('\n\n');
+  for(const role of rolesFor(item.mode,item.question)){
+   const discipline=item.mode==='branches'?prompts.read(role.disciplineId):disciplinePromptIds(role.id,item.question).map(id=>prompts.read(id)).join('\n\n');
    const prompt=prompts.read('role-guidance')+'\n'+rolePrompt(item.mode,role,'【题目】\n'+item.question,statements,interaction,discipline);
    calls.push({role:role.id,prompt});
    const call=calls.at(-1),at=Date.now();
@@ -37,10 +37,10 @@ export async function compareModes({config,root,fetcher=fetch,onProgress=()=>{}}
   const prompt=prompts.read('moderator-guidance')+'\n'+mapPrompt(item.mode,statements,interaction),call={role:'moderator',prompt},at=Date.now();calls.push(call);
   onProgress(item.mode+' / '+interaction+' / 主持人');
   const raw=await complete(config,{system:'你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。你没有读文件和上网的工具，只根据用户消息里的材料回答。',user:prompt,onDelta:()=>{call.firstDeltaMs??=Date.now()-at;}},fetcher);
-  const {asMap,parseObject}=await import('../engine/perspectives.mjs');
+  const {moderatedMap,parseObject}=await import('../engine/perspectives.mjs');
   const parsed=parseObject(raw);if(!parsed)throw Error('测试主持人格式不完整');
   call.raw=raw;call.totalMs=Date.now()-at;
-  Object.assign(record,{map:asMap(parsed,statements.map(s=>s.id),statements),totalMs:Date.now()-started,status:'completed'});await checkpoint();
+  Object.assign(record,{map:moderatedMap(item.mode,parsed,statements),totalMs:Date.now()-started,status:'completed'});await checkpoint();
  }
  return {runs:runs.length,calls:runs.reduce((n,r)=>n+r.calls.length,0)};
 }

@@ -60,6 +60,13 @@ function restore(handle,record) {
   return Session.fromRestore(handle.id,record.events,handle.header,handle.inheritedEventCount,record.eventState);
 }
 
+function unpersistedSession(header,fork,desired) {
+  const session=Session.create(header.id,fork?.events,header,fork?.count);
+  let turn=session.snapshotEvents().findLast(event=>event.type==='turn/start')?.data.turn??0;
+  session.append(desired.flatMap(([q,a])=>turnInputs(++turn,q,a)));
+  return session;
+}
+
 function branchSeed(parent,row) {
   const id=messagesFor(row)[1].id;
   // A checkpoint may shadow the source in the current model surface. Forks
@@ -126,6 +133,7 @@ export async function openDshContext(root) {
     })).filter(row=>row.question&&row.answer);
     const desired=normalized.map(messagesFor);
     const id='yiwen-'+hash([key,fork?.identity]);
+    if(options?.preview)return unpersistedSession({id,version:SESSION_FORMAT_VERSION,createdAt:Date.now(),isSeeded:!!fork},fork,desired);
     const previous=locks.get(id);
     const current=(previous ? previous.catch(()=>{}) : Promise.resolve()).then(async()=>{
       const found=await storage.stat(id);
@@ -165,10 +173,7 @@ export async function openDshContext(root) {
       // Keep a damaged log intact and rebuild the full fork in memory.
       if(!warned.has(id)){warned.add(id);console.warn('会话缓存无法读取或写入，已从原始问答恢复上下文。');}
       const header={id,version:SESSION_FORMAT_VERSION,createdAt:Date.now(),isSeeded:!!fork};
-      const session=Session.create(id,fork?.events,header,fork?.count);
-      let turn=session.snapshotEvents().findLast(event=>event.type==='turn/start')?.data.turn??0;
-      session.append(desired.flatMap(([q,a])=>turnInputs(++turn,q,a)));
-      return session;
+      return unpersistedSession(header,fork,desired);
     });
     locks.set(id,current);
     try{return await current;}

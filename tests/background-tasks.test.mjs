@@ -81,7 +81,7 @@ test('background generations survive disconnect, merge concurrent saves and reco
     });}catch(error){console.error('Sequential fixture state:',JSON.stringify({roles,discussion:await readDiscussion(x.id),task:await get('/api/tasks/'+x.taskId)}));throw error;}
     finally{await x.reader.cancel();g.resolve();}
     await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');
-    assert.equal((await readDiscussion(x.id)).statements.length,3);
+    assert.equal((await readDiscussion(x.id)).statements.length,2);
   });
   await t.test('two out-of-order followups preserve both answers and concurrent summary/accepted changes',async()=>{
     const a=gate(),b=gate();let started=0;
@@ -113,7 +113,7 @@ test('background generations survive disconnect, merge concurrent saves and reco
     assert.equal((await readDiscussion(x.id)).statements.length,1);let calls=0;
     fetcher=async(_u,o)=>{const p=JSON.parse(o.body).messages[1].content;if(p.includes('你只扮演')||p.includes('下面是同一题的几份'))calls++;assert.ok(!p.includes('你只扮演「文科'));return answer(p.includes('你只扮演')?statement:map);};
     assert.equal((await post('/api/tasks/'+x.taskId+'/resume')).status,202);
-    await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');assert.equal(calls,3);assert.equal((await readDiscussion(x.id)).statements.length,3);
+    await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');assert.equal(calls,2);assert.equal((await readDiscussion(x.id)).statements.length,2);
   });
   await t.test('explicit app shutdown preserves partial main content and exposes a retry after restart',async()=>{
     const g=gate();fetcher=async(_u,o)=>delayedText('{"t":"text","md":"退出前的内容"}\n','{"t":"text","md":"后续"}',g.promise,o.signal);

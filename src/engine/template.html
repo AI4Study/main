@@ -286,8 +286,6 @@ tspan.cm.on { fill: var(--accent); }
 .ico:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--rule)); }
 .ico.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--rule)); background: var(--accent-soft); }
 [data-tip]:hover::after, [data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; white-space: nowrap; padding: 3px 8px; border-radius: 6px; background: var(--ink); color: var(--paper); font: 12px/1.5 var(--f-body); pointer-events: none; }
-.rt { position: absolute; top: -12px; right: -12px; z-index: 3; opacity: 0; }
-.qa:hover .rt, .rt:focus-visible, .rt.on { opacity: 1; }
 .keep { position: absolute; top: -2px; right: 0; z-index: 3; opacity: 0; }
 .view-fig.keepable { position: relative; }
 .view-fig.keepable > .vt { padding-right: 36px; }
@@ -682,7 +680,6 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
 .qa-discussions{display:grid;gap:8px;margin:12px 0 0;padding:10px 14px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:7px}.qa-discussions a{display:block;font-size:13px;line-height:1.7;overflow-wrap:anywhere}.qa-discussions small{display:block;color:var(--ink-3)}.discussion-map-node{display:block;text-decoration:none;line-height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:0 8px;box-sizing:border-box}
 .diagram-fallback{padding:14px 16px;border:1px dashed var(--warn);border-radius:10px;color:var(--ink-2);background:var(--sheet)}.diagram-fallback p{margin:0 0 6px}.diagram-fallback small{color:var(--ink-3)}
-.source-notes{margin-top:16px;font-size:13px;color:var(--ink-2)}.source-notes blockquote{white-space:pre-wrap;border-left:3px solid var(--rule);padding-left:12px}.source-notes section{padding:12px;scroll-margin-top:40px}.source-notes section:target{background:var(--accent-soft)}
 </style>
 <link rel="stylesheet" href="/workspace-theme.css">
 
@@ -704,6 +701,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
         <div data-chat-file-list hidden aria-label="本次附件"></div>
         <div class="ask-row">
           <div data-chat-attachments></div>
+          <label class="learning-order" id="learning-order-field" hidden><span class="sr">讲解顺序</span><select id="learning-order"><option value="concrete">由特殊到一般</option><option value="abstract">由一般到特殊</option><option value="overview">总分结合</option></select></label>
           <label class="sr" for="ask-input">你的问题</label>
           <textarea id="ask-input" rows="1" maxlength="4000" placeholder="想到什么就问"></textarea>
           <button type="button" class="send stop" id="btn-stop" title="停止回答" aria-label="停止回答" hidden><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor"/></svg></button>
@@ -774,7 +772,7 @@ __SOURCES_SCRIPT__
     set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* 没有本地存储也能用 */ } },
   };
 
-  const KINDS = { draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
+  const KINDS = { chart:'曲线图', photo:'图片', draw: '图', steps: '一步步的图', tree: '组成', web: '关系', flow: '流程', compare: '对比', cause: '因果', analogy: '类比', layers: '分层', instance: '实物', timeline: '历史', scale: '尺度', formula: '公式' };
   const REL = { contains: '包含', partOf: '属于', isa: '是一种', kind: '它的一种', needs: '依赖', usedBy: '被依赖', causes: '导致', because: '起因', contrast: '对比', extends: '延伸', example: '例子' };
   const ERR = {
     no_cli: '还没有可用的模型接口。点左边「设置」填好地址、模型名和密钥。',
@@ -800,8 +798,8 @@ __SOURCES_SCRIPT__
       else if (/url\(\s*['"]?(?!#)/i.test(v)) data.keepAttr = false;
     });
   }
-  function md(src) {
-    const text = String(src == null ? '' : src);
+  function md(src, dialogue = true) {
+    const text = dialogue ? SourceUI.dialogueText(src) : String(src ?? '');
     if (window.marked && window.DOMPurify) {
       try { return StudyMath.markdown(text); } catch { /* 退回纯文本 */ }
     }
@@ -832,6 +830,8 @@ __SOURCES_SCRIPT__
   const pct = (x) => x.toFixed(2) + '%';
 
   const RENDER = {
+    chart: Diagram.chart,
+    photo: () => '',
     tree(v) {
       const node = (n, d) => {
         if (!n || typeof n !== 'object' || d > 4) return '';
@@ -970,6 +970,10 @@ __SOURCES_SCRIPT__
     },
   };
   function viewHTML(v, live) {
+    if(v.kind==='photo'){
+      return Diagram.hasData(v)?'<figure class="view-fig v-photo" hidden data-lesson-photo="'+esc(v.query)+'" aria-label="'+esc(v.alt||v.title||'配图')+'">'
+        +(v.title?'<figcaption class="vt">'+esc(v.title)+'</figcaption>':'')+'<div data-lesson-photo-content></div></figure>':'';
+    }
     let inner;
     try { inner = RENDER[v.kind] && Diagram.hasData(v) ? RENDER[v.kind](v,live) : Diagram.fallback(v,live); }
     catch { inner = Diagram.fallback(v,live); }
@@ -980,6 +984,7 @@ __SOURCES_SCRIPT__
   let idSeq = 0;
   function fixDrawings(root) {
     Diagram.prepareSteps(root);
+    Diagram.mountPhotos(root);
     root.querySelectorAll('.dw svg').forEach((svg) => {
       if (svg.dataset.fixed) return;
       svg.dataset.fixed = '1';
@@ -1009,7 +1014,7 @@ __SOURCES_SCRIPT__
     }
     // 折叠块：老师原话（raw）、自测题（quiz，标题是题目，点开是答案）
     if (b.t === 'fold') {
-      return '<details class="fold' + (b.kind ? ' fold-' + esc(b.kind) : '') + '"' + (key ? ' data-fold="' + esc(key) + '"' + (S.open.has(key) ? ' open' : '') : '') + '><summary>' + esc(b.title) + '</summary><div class="md">' + md(b.md) + '</div></details>';
+      return '<details class="fold' + (b.kind ? ' fold-' + esc(b.kind) : '') + '"' + (key ? ' data-fold="' + esc(key) + '"' + (S.open.has(key) ? ' open' : '') : '') + '><summary>' + esc(SourceUI.dialogueText(b.title)) + '</summary><div class="md">' + md(b.md) + '</div></details>';
     }
     if (b.t === 'saved') {
       const name = String(b.path).replace(/^\.?\/?files\//, '');
@@ -1133,7 +1138,6 @@ __SOURCES_SCRIPT__
     return ts;
   }
   // 复述过这个回答的页，最近的在前
-  const retellsOf = (qaId) => retellPages().filter((t) => { const r = retellOf(t); return r && r.qa === qaId && pageQAs(t).length; });
   // 一页叫什么：开头那一页是项目名；备注页是选中的那段；复述页是复述的那个问题
   function pageLabel(t) {
     if (!t) return TOPIC.title;
@@ -1206,7 +1210,11 @@ __SOURCES_SCRIPT__
     }
     return [...ts].sort((a, b) => String(last[b] || '').localeCompare(String(last[a] || '')));
   }
-  const ORDERS = { concrete: '具体到抽象', abstract: '抽象到具体', deps: '依赖递进', overview: '总分展开' };
+  const ORDERS = {concrete:'由特殊到一般',abstract:'由一般到特殊',overview:'总分结合',deps:'依赖递进'};
+  const LearningStatus={
+    start:(element,started,phase)=>ThinkingStatus.start(element,started,phase,'learning'),
+    markup:(started,phase)=>ThinkingStatus.markup(started,phase,'learning'),
+  };
   const tagAttr = (t) => (colorOf(t) ? ' data-tag="' + colorOf(t) + '"' : '');
   const cpickHTML = (t, cls) => '<button type="button" class="' + cls + '" data-cpick="' + esc(t) + '"' + tagAttr(t) + ' title="给这一页标颜色" aria-label="给这一页标颜色">' + (cls === 'cpick' ? '颜色' : '') + '</button>';
 
@@ -1257,21 +1265,27 @@ __SOURCES_SCRIPT__
     if (!question || !ready()) return;
     const draft = S.draft && S.draft.t === t ? S.draft : null;
     const p = { id: newId(), at: now(), q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', started: Date.now(), ctl: new AbortController() };
-    if(opt.recover){Object.assign(p,opt.recover.meta.qa,{t:opt.recover.meta.qa.thread||'',taskId:opt.recover.id,started:opt.recover.startedAt||Date.now()});S.qas=S.qas.filter(q=>q.id!==p.id);}
+    p.replacing=!!(opt.regenerate||opt.recover?.meta.regenerate);
+    const original=opt.regenerate||qaById(opt.recover?.meta.qa.id);
+    if(opt.regenerate)Object.assign(p,{id:original.id,at:original.at,near:original.near,sources:original.sources});
+    if(opt.recover){
+      Object.assign(p,opt.recover.meta.qa,{t:opt.recover.meta.qa.thread||'',taskId:opt.recover.id,started:opt.recover.startedAt||Date.now()});
+      if(!p.replacing)S.qas=S.qas.filter(q=>q.id!==p.id);
+    }
     const guideFigure = (S.guideFigure?.thread||'')===t ? S.guideFigure : null;
-    if (guideFigure) S.guideFigure = null;
+    if (guideFigure&&!p.replacing) S.guideFigure = null;
     S.pending = p;
-    if (p.card) { delete S.inputs[t]; S.active = t; }
-    else if (!opt.recover && !opt.fromGuide) { $('ask-input').value = ''; autosize(); }
-    renderStream(!p.card && !p.near);
+    if (p.card) { if(!p.replacing)delete S.inputs[t]; S.active = t; }
+    else if (!opt.recover && !opt.fromGuide && !p.replacing) { $('ask-input').value = ''; autosize(); }
+    renderStream(!p.card && !p.near && !p.replacing);
     // 课程里在某一块旁边问的：回答接在那一块后面，滚过去看它
     if (p.near) { const el = $('pending'); if (el) el.closest('.qa').scrollIntoView({ block: 'start' }); }
     renderComposer();
     try {
       await window.FileUI?.ready;
-      const attachments=opt.recover?[]:window.FileUI?.selection()||[];
+      const attachments=opt.recover||p.replacing?[]:window.FileUI?.selection()||[];
       const r = await S.sample(question, {
-        guideAction:opt.guideAction, guideFigure, card:p.card, courseContext:courseBrief(t,p.near),
+        guideAction:opt.guideAction, guideFigure, order:TOPIC.order, regenerateId:opt.regenerate?.id, card:p.card, courseContext:courseBrief(t,p.near),
         signal: p.ctl.signal, materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id), files:attachments, taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
         onTask:(id,sources)=>{
           p.taskId=id;
@@ -1288,7 +1302,7 @@ __SOURCES_SCRIPT__
         },
         onStatus: (status, reset) => {
           p.status=status;
-          ThinkingStatus.start($('pending-status'),p.started,status);
+          LearningStatus.start($('pending-status')?.querySelector('[data-thinking]'),p.started,status);
           if (reset) { p.text = ''; renderPending(); }
         },
       });
@@ -1298,7 +1312,8 @@ __SOURCES_SCRIPT__
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
       const blocks = toBlocks(parseObjects((e && e.text) || p.text), '');
-      if (blocks.length || p.sources?.some(source=>source.type!=='material'&&source.scope) || opt.recover?.meta?.qa.guideAction === 'start') await settle(p, blocks, true);
+      if(p.replacing){S.pending=null;renderStream();}
+      else if (blocks.length || p.sources?.some(source=>source.type!=='material'&&source.scope) || opt.recover?.meta?.qa.guideAction === 'start') await settle(p, blocks, true);
       else {
         S.pending = null;
         if (guideFigure && !S.guideFigure) S.guideFigure = guideFigure;
@@ -1307,7 +1322,10 @@ __SOURCES_SCRIPT__
         renderStream();
       }
       const detail = e && typeof e.message === 'string' && e.message !== code ? e.message : '';
-      if (code !== 'cancelled') toast(detail || ERR[code] || ERR.upstream_error);
+      if (code !== 'cancelled') {
+        const message = detail || ERR[code] || ERR.upstream_error;
+        toast(p.replacing?'已保留此前的回答。'+message:message);
+      }
     } finally {
       if (S.pending === p) S.pending = null;
       renderComposer();
@@ -1317,19 +1335,24 @@ __SOURCES_SCRIPT__
     S.pending = null;
     S.guideDraft = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
+    if(p.replacing){
+      const original=qaById(p.id);
+      for(const key of ['thread','near','anchor','origin','retell'])if(original?.[key]!==undefined)qa[key]=original[key];
+      delete qa.extra;
+    }
     for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
     rememberDiagramSteps();
-    S.qas = S.qas.filter(q=>q.id!==qa.id).concat(qa);
+    S.qas = p.replacing&&qaById(qa.id)?S.qas.map(q=>q.id===qa.id?qa:q):S.qas.filter(q=>q.id!==qa.id).concat(qa);
     if (S.draft && S.draft.t === p.t) S.draft = null;
     renderStream();
   }
 
   document.addEventListener('click',async e=>{
     const button=e.target.closest('[data-branch-summary]');if(!button)return;
-    const thread=button.dataset.branchSummary;button.disabled=true;$('modal-title').textContent='学习分支摘要';$('modal-body').innerHTML=ThinkingStatus.markup();$('modal').hidden=false;
+    const thread=button.dataset.branchSummary;button.disabled=true;$('modal-title').textContent='学习分支摘要';$('modal-body').innerHTML=LearningStatus.markup();$('modal').hidden=false;
     try{const r=await fetch('/api/branch/summary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,thread})}),j=await r.json();if(!r.ok)throw Error(j.message||'摘要未完成');
       $('modal-body').innerHTML='<p>请核对结论、适用条件与未决问题。接收后会成为主线中的持续学习成果。</p><textarea id="branch-summary-preview" rows="12" aria-label="分支摘要预览">'+esc(j.text)+'</textarea><button type="button" class="btn" id="branch-summary-accept">接收结论到主线</button><p id="branch-summary-status" role="status"></p>';
       $('branch-summary-accept').onclick=async()=>{const btn=$('branch-summary-accept');btn.disabled=true;try{const r=await fetch('/api/branch/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,draftId:j.draftId,text:$('branch-summary-preview').value})}),x=await r.json();if(!r.ok)throw Error(x.message||'接收失败');location.href='/'+encodeURIComponent(TOPIC.slug)+'/#q='+encodeURIComponent(x.qa);location.reload();}catch(e){$('branch-summary-status').textContent=e.message;btn.disabled=false;}};
@@ -1385,60 +1408,64 @@ __SOURCES_SCRIPT__
       '<input id="guide-goal" maxlength="4000" placeholder="写下你的追问" value="'+esc(draft?.value||'')+'"></div></div>' +
       '<div class="guide-actions"><button type="submit" class="btn" id="guide-confirm">发送</button></div></form>';
   }
-  function diagramControls(qa,hasFigure) {
-    const status = qa.guideDiagram?.status;
-    if (status === 'completed') return '';
-    if (status === 'running') {
-      return '<div class="guide-visual">' + ThinkingStatus.markup(qa.guideDiagram.startedAt) + '<button type="button" class="btn sm" data-guide-draw-stop>取消画图</button></div>';
-    }
-    const message = qa.guideDiagram?.message;
-    return '<div class="guide-visual">' + (message ? '<span class="hint" role="status">'+esc(message)+'</span>' : '') +
-      '<button type="button" class="btn sm" data-guide-draw>' + (status ? '重新画图' : hasFigure ? '补一张图' : '画个图') + '</button></div>';
+  function diagramControls(qa) {
+    if(qa.guideDiagram?.status!=='running')return '';
+    return '<div class="guide-visual">'+LearningStatus.markup(qa.guideDiagram.startedAt)+'<button type="button" class="btn sm" data-guide-draw-stop>取消画图</button></div>';
   }
+  const COPY_ICON='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+  const REDO_ICON='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6v5h-5M4 18v-5h5"/><path d="M6 9a7 7 0 0 1 11-3l3 5M4 13l3 5a7 7 0 0 0 11-3"/></svg>';
+  const answerIcon=(attr,label,icon)=>'<button type="button" class="answer-icon" '+attr+' aria-label="'+label+'" title="'+label+'">'+icon+'</button>';
   function qaHTML(qa,activeGuide='') {
     // 旧数据里「换个角度」加上的图，接在原回答后面
     const blocks = arr(qa.blocks).concat(...arr(qa.extra).map((ex) => arr(ex.blocks)));
     const t = pageOf(qa);
-    // 复述页里 AI 画的图，可以收进思维模型（首页上有一栏）；别的页里的回答，白框右上角能开始复述
+    // 旧复述页里的图仍然能收进思维模型。
     const inRetell = !!retellOf(t);
     const guided = TOPIC.guided && !qa.generating && !qa.interrupted && !!qa.guideGoal;
     const inner = blocks.map((b, i) => {
       let h = blockHTML(b, qa.id + ':' + i);
       if (b.t==='view') h=h.replace(/^<figure /,'<figure data-block-index="'+i+'" ');
       if (b.t === 'view' && b.kind === 'steps') h = keySteps(h, qa.id + ':' + i);
-      if (guided && b.t === 'view') return h + '<button type="button" class="linkish guide-figure" data-guide-figure="'+i+'">'+(b.kind === 'steps' ? '追问这一步' : '追问这张图')+'</button>';
+      if(guided&&b.t==='view'&&b.kind!=='photo'&&h.includes('class="diagram-fallback"')){
+        const button=i<arr(qa.blocks).length&&qa.guideDiagram?.status!=='running'?'<button type="button" class="linkish" data-guide-draw="'+i+'">重画这张图</button>':'';
+        return '<div class="learning-figure-unavailable">'+(b.alt?'<span>'+esc(SourceUI.dialogueText(b.alt))+'</span>':'<span>图解暂未显示</span>')+button+'</div>';
+      }
+      if (guided && b.t === 'view' && b.kind!=='photo') return h + '<button type="button" class="linkish guide-figure" data-guide-figure="'+i+'">'+(b.kind === 'steps' ? '追问这一步' : '追问这张图')+'</button>';
       if (!inRetell || i >= arr(qa.blocks).length || b.t !== 'view' || b.kind !== 'draw' || !h) return h;
       const on = !!b.kept;
       return h.replace(/^<figure class="view-fig/, '<figure class="view-fig keepable').replace(/<\/figure>$/, '<button type="button" class="ico keep' + (on ? ' on' : '') + '" data-keep="' + esc(qa.id) + '" data-i="' + i + '" aria-label="' + (on ? '已收进思维模型' : '收进思维模型') + '" data-tip="' + (on ? '已收进思维模型' : '收进思维模型') + '">' + iconKeep(on) + '</button></figure>');
     }).join('');
-    const rt = inRetell ? '' : '<button type="button" class="ico rt' + (retellsOf(qa.id).length ? ' on' : '') + '" data-retell="' + esc(qa.id) + '" aria-label="复述" data-tip="复述">' + ICON_RETELL + '</button>';
     // 从多视角探讨带回来的摘要：一张带来源的卡片，不是一问一答
     if (qa.kind === 'summary' || qa.kind === 'learning-summary') {
       return '<article class="qa summary" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><p class="summary-src">'+(qa.kind==='learning-summary'?'从学习分支带回的结论':'从多视角探讨带回') +
         (qa.origin?.branchThread?' · <a href="#t='+encodeURIComponent(qa.origin.branchThread)+'&q='+encodeURIComponent(qa.origin.branchQa||'')+'">回到学习分支</a>':'') +
         (qa.origin?.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(qa.origin.discussionId) + '/#role='+encodeURIComponent(qa.origin.role||'')+'&quote='+encodeURIComponent(qa.origin.quote||'')+'">回到对应视角原句</a>' : '') + '</p>' +
-        '<div class="a">' + inner + SourceUI.notes(qa) + '</div>'+discussionNodes(qa)+'</article>';
+        '<div class="a">' + inner + '</div>'+discussionNodes(qa)+'</article>';
     }
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
     const cls = isLesson(qa) ? ' lesson' : !qa.thread && qa.near && COURSE() ? ' asked' : '';
     const offline = !isLesson(qa) && !qa.generating && !qa.interrupted && arr(qa.blocks).length
-      ? '<a class="answer-download linkish" href="api/answer-html?id='+encodeURIComponent(qa.id)+'" download>生成离线学习页</a>' : '';
-    const copy=offline?'<button type="button" class="linkish" data-copy-answer>复制回答</button>':'';
+      ? '<button type="button" class="answer-download linkish" data-export-answer'+(exportingAnswers.has(qa.id)?' disabled':'')+'>导出互动网页</button>' : '';
+    const copy=blocks.some(block=>block.t==='text'&&str(block.md))?answerIcon('data-copy-answer','复制回答',COPY_ICON):'';
+    const copyQuestion=!isLesson(qa)?'<div class="question-copy">'+answerIcon('data-copy-question','复制提问',COPY_ICON)+'</div>':'';
+    const redo=offline?answerIcon('data-regenerate-answer','重新回答',REDO_ICON):'';
     const retry=qa.interrupted&&qa.taskId?'<button type="button" class="btn sm" data-retry-answer>重试这条</button>':'';
-    const drawing=guided?diagramControls(qa,blocks.some(block=>block.t==='view')):'';
+    const drawing=guided?diagramControls(qa):'';
     const side = blocks.length && !qa.generating ? '<button type="button" class="linkish" data-side-question>侧边追问</button>' : '';
-    const actions=(offline||copy||retry||drawing||side)?'<div class="answer-actions">'+drawing+side+copy+offline+retry+'</div>':'';
-    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>' +
-      '<div class="a">' + inner + SourceUI.notes(qa) + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + actions + rt + '</div>'+discussionNodes(qa)+(guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '')+'</article>';
+    const actions=(offline||copy||retry||drawing||side)?'<div class="answer-actions">'+copy+redo+retry+drawing+side+offline+'</div>':'';
+    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
+      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + actions + '</div>'+discussionNodes(qa)+(guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '')+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
   function streamHTML(t, qs) {
     const p = S.pending && S.pending.t === t ? S.pending : null;
-    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '">'+SourceUI.attachments(p)+'<div class="q">' + esc(p.q) + '</div><div class="a" id="pending">' + pendingInner() + '</div></article>';
+    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"'+(p.replacing?' id="qa-'+esc(p.id)+'" data-qa="'+esc(p.id)+'"':'')+'>'+SourceUI.attachments(p)+'<div class="q">' + esc(p.q) + '</div><div class="a" id="pending">' + pendingInner() + '</div></article>';
     const lessons = !t && COURSE() ? qs.filter(isLesson) : [];
     const latest = latestGuidedAnswer(t)?.id;
-    if (!lessons.length) return qs.map(qa=>qaHTML(qa,latest)).join('') + (p ? pend() : '');
+    const render=qa=>p?.replacing&&qa.id===p.id?pend():qaHTML(qa,latest);
+    const append=!!p&&(!p.replacing||!qs.some(qa=>qa.id===p.id));
+    if (!lessons.length) return qs.map(render).join('') + (append ? pend() : '');
     const ids = new Set(lessons.map((q) => q.id));
     const after = {};
     const loose = [];
@@ -1448,9 +1475,9 @@ __SOURCES_SCRIPT__
     for (const l of lessons) {
       const k = PARTS[l.lesson.part] ? l.lesson.part : '';
       if (k && k !== part) { part = k; h += '<h2 class="part" id="part-' + k + '">' + PARTS[k][0] + '<small>' + PARTS[k][1] + '</small></h2>'; }
-      h += qaHTML(l) + (after[l.id] || []).map(qaHTML).join('') + (p && p.near === l.id ? pend() : '');
+      h += qaHTML(l) + (after[l.id] || []).map(render).join('') + (append && p.near === l.id ? pend() : '');
     }
-    return h + loose.map(qaHTML).join('') + (p && !ids.has(p.near) ? pend() : '');
+    return h + loose.map(render).join('') + (append && !ids.has(p.near) ? pend() : '');
   }
   function lessonHeadHTML(lessons) {
     const c = COURSE();
@@ -1554,8 +1581,19 @@ __SOURCES_SCRIPT__
     const pend = S.pending && S.pending.t === n.t;
     const count = qs.length + (pend ? 1 : 0);
     // 卡片里的一步步的图也记着翻到哪一页，和整页里同一个回答用同一个记号
-    let body = qs.map((q) => SourceUI.attachments(q)+'<div class="cq">' + esc(q.q) + '</div><div class="ca">' + arr(q.blocks).map((b, i) => keyedBlockHTML(b, q.id + ':' + i)).join('') + '</div>').join('');
-    if (pend) body += SourceUI.attachments(S.pending)+'<div class="cq">' + esc(S.pending.q) + '</div><div class="ca" id="pending">' + pendingInner() + '</div>';
+    const pendingCard=p=>SourceUI.attachments(p)+'<div class="cq">'+esc(p.q)+'</div><div class="ca" id="pending">'+pendingInner()+'</div>';
+    let replaced=false;
+    let body=qs.map(q=>{
+      if(pend&&S.pending.replacing&&S.pending.id===q.id){replaced=true;return pendingCard(S.pending);}
+      const id=' data-answer-qa="'+esc(q.id)+'"';
+      const copyQuestion=answerIcon('data-copy-question'+id,'复制提问',COPY_ICON);
+      const copyAnswer=arr(q.blocks).some(block=>block.t==='text'&&str(block.md))?answerIcon('data-copy-answer'+id,'复制回答',COPY_ICON):'';
+      const redo=q.generating||q.interrupted?'':answerIcon('data-regenerate-answer data-answer-side'+id,'重新回答',REDO_ICON);
+      return SourceUI.attachments(q)+'<div class="cq">'+esc(q.q)+'</div>'+copyQuestion+'<div class="ca">'
+        +arr(q.blocks).map((block,index)=>keyedBlockHTML(block,q.id+':'+index)).join('')
+        +'<div class="answer-actions">'+copyAnswer+redo+'</div></div>';
+    }).join('');
+    if(pend&&!replaced)body+=pendingCard(S.pending);
     const controls = pend ? '<button type="button" class="chat-text-button" data-side-stop>停止</button>' :
       '<button type="submit" class="chat-icon-button side-send" aria-label="发送追问" title="发送追问"'+(S.pending||!S.inputs[n.t]?.trim()?' disabled':'')+'><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>';
     const tools = qs.length && !pend ? '<div class="side-answer-actions">' +
@@ -1569,16 +1607,16 @@ __SOURCES_SCRIPT__
   }
   // 正在回答：写完的块照常画，最后一块边收边画；文字后面跟一个闪烁的光标
   function pendingInner() {
-    return pendingBody() + '<div class="status" id="pending-status">'+ThinkingStatus.markup(S.pending.started,S.pending.status)+'</div>';
+    return pendingBody() + '<div class="status" id="pending-status">'+LearningStatus.markup(S.pending.started,S.pending.status)+'</div>';
   }
   function pendingBody() {
     const { objs, tail } = scan(S.pending.text);
     // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
-    const done = toBlocks(objs, '');
+    const done = toBlocks(objs, '').filter(block=>block.t!=='view'||Diagram.hasData(block));
     let h = done.map((b, i) => (b.t === 'view' && b.kind === 'steps' ? keySteps(blockHTML(b), 'pending:' + i) : blockHTML(b))).join('');
     const o = tail >= 0 ? repair(S.pending.text.slice(tail)) : null;
     if (o && o.t === 'text' && str(o.md)) h += '<div class="md a-text typing">' + md(o.md) + '</div>';
-    else if (o && o.t === 'view' && RENDER[o.kind]) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
+    else if (o && o.t === 'view' && !['chart','photo'].includes(o.kind) && RENDER[o.kind] && Diagram.hasData(o)) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
     return h;
   }
   function renderStream(scroll) {
@@ -1616,7 +1654,6 @@ __SOURCES_SCRIPT__
       fixDrawings($('rail'));
       applySteps($('rail'));
     }
-    SourceUI.enhance($('stream'),S.qas);
     // 目录重画后停在原来滚到的地方；换了页才把这一页滚进视野
     const toc = document.querySelector('#stream .toc');
     if (toc) {
@@ -1925,7 +1962,7 @@ __SOURCES_SCRIPT__
     $('map-organized').setAttribute('aria-pressed',String(mapMode==='organized'));
     $('map-relations').setAttribute('aria-pressed',String(mapMode==='relations'));
     const status=$('map-ai-status');
-    if(mapStatus==='working')ThinkingStatus.start(status);
+    if(mapStatus==='working')LearningStatus.start(status);
     else ThinkingStatus.stop(status,mapStatus==='failed' ? '本次后台整理未完成，还可以查看原有学习路径。'
       : !organization ? '完成问答后，模型会在后台整理学习地图。' : '');
     status.hidden=mapMode!=='organized'||!status.textContent;
@@ -2133,6 +2170,11 @@ __SOURCES_SCRIPT__
     const guided = !!TOPIC.guided && S.page!==RT;
     for (const control of document.querySelectorAll('#guided-tools button,#guided-tools input')) control.disabled = busy || off;
     if($('guided-tools')) updateGuideSend($('guided-tools'));
+    $('learning-order-field').hidden=!guided;
+    const order=$('learning-order');
+    if(TOPIC.order==='deps'&&!order.querySelector('[value="deps"]'))order.add(new Option(ORDERS.deps,'deps'));
+    order.value=Object.hasOwn(ORDERS,TOPIC.order)?TOPIC.order:'concrete';
+    order.disabled=busy||off;
     $('ask-input').placeholder = guided ? '可以回答、插问，或说想换个方向' : '想到什么就问';
     $('guide-context').hidden = !guided || !S.guideFigure || (S.guideFigure.thread||'')!==S.page;
     if (guided && S.guideFigure) {
@@ -2140,7 +2182,7 @@ __SOURCES_SCRIPT__
     }
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     const askStatus=$('ask-status');
-    if (busy && !$('pending-status')) ThinkingStatus.start(askStatus,S.pending.started,S.pending.status);
+    if (busy && !$('pending-status')) LearningStatus.start(askStatus,S.pending.started,S.pending.status);
     else ThinkingStatus.stop(askStatus,S.sample === undefined ? '正在连接本机服务…'
       : off ? '没连上本机服务，只能看，不能问。双击 start.bat 打开页面。' : '');
     askStatus.hidden = !askStatus.textContent;
@@ -2150,12 +2192,20 @@ __SOURCES_SCRIPT__
     el.style.height = Math.min(max, el.scrollHeight + 2) + 'px';
   }
   const autosize = () => fit($('ask-input'), 160);
+  $('learning-order').onchange=async event=>{
+    const previous=TOPIC.order,order=event.target.value;
+    TOPIC.order=order;
+    try{
+      const response=await fetch('/api/topic',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,order})});
+      if(!response.ok)throw Error('讲解顺序未能保存。');
+    }catch(error){if(TOPIC.order===order)TOPIC.order=previous;renderComposer();toast(error.message);}
+  };
   async function openFile(name) {
     if (!S.files) { toast('没连上本机服务，打不开文件。'); return; }
     try {
       const f = await S.files.read(name);
       $('modal-title').textContent = name;
-      $('modal-body').innerHTML = /\.(md|markdown)$/i.test(name) ? '<div class="md">' + md(f.text) + '</div>' : '<pre class="raw">' + esc(f.text) + '</pre>';
+      $('modal-body').innerHTML = /\.(md|markdown)$/i.test(name) ? '<div class="md">' + md(f.text, false) + '</div>' : '<pre class="raw">' + esc(f.text) + '</pre>';
       $('modal').hidden = false;
     } catch { toast('打不开这个文件。'); }
   }
@@ -2184,7 +2234,7 @@ __SOURCES_SCRIPT__
     exportReturnFocus = event.currentTarget;
     const s = encodeURIComponent(TOPIC.slug);
     $('modal-title').textContent = '导出';
-    $('modal-body').innerHTML = '<div class="mat-form"><button class="btn" id="export-select" type="button">选择问答，生成离线学习页</button></div>' +
+    $('modal-body').innerHTML = '<div class="mat-form"><button class="btn" id="export-select" type="button">选择问答，导出互动网页</button></div>' +
       '<p class="hint">下方的整份讲义和项目备份包含保留进学习树的内容。</p>' +
       '<label class="lbl" for="export-structure">讲义结构</label><select id="export-structure">' +
       '<option value="outline">大纲式（保留问题标题）</option><option value="narrative">连贯讲义式（去掉问答脚手架）</option></select><div class="mat-form">' +
@@ -2204,18 +2254,50 @@ __SOURCES_SCRIPT__
     $('export-select').focus();
   }
 
+  async function downloadInteractiveHTML(ids,title=''){
+    const response=await fetch('api/answer-html',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ids,title,interactive:true})});
+    if(!response.ok){
+      const error=await response.json().catch(()=>({}));
+      throw Error(error.message||'互动网页导出失败。');
+    }
+    const url=URL.createObjectURL(await response.blob());
+    const link=document.createElement('a');
+    const filename=/filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition')||'')?.[1];
+    link.href=url;
+    link.download=filename?decodeURIComponent(filename):'互动学习页.html';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+
+  const exportingAnswers=new Set();
+  async function exportAnswer(button){
+    const id=button.closest('[data-qa]')?.dataset.qa;
+    if(!id||exportingAnswers.has(id))return;
+    exportingAnswers.add(id);
+    button.disabled=true;
+    toast('正在整理互动网页…');
+    try{
+      await downloadInteractiveHTML([id],qaById(id)?.q);
+      toast('互动网页已导出。');
+    }catch(error){toast(error.message);}
+    finally{exportingAnswers.delete(id);button.disabled=false;}
+  }
+
   const canExportAnswer = qa=>!!qa && !qa.generating && !qa.interrupted && arr(qa.blocks).length>0;
   let exportReturnFocus;
   function openSelectedExport(initial=[]) {
     const records=S.qas.filter(canExportAnswer);
     const selected=new Set(initial.filter(id=>records.some(qa=>qa.id===id)));
     if (!$('modal').contains(document.activeElement)) exportReturnFocus = document.activeElement;
-    $('modal-title').textContent='选择离线学习内容';
+    $('modal-title').textContent='选择要导出的问答';
     $('modal-body').innerHTML='<form id="selection-export"><label class="lbl" for="selection-query">查找问答</label><input id="selection-query" type="search" placeholder="按问题或分支搜索">' +
       '<div class="selection-actions"><button class="btn sm" id="selection-all" type="button">选择筛选结果</button><button class="btn sm" id="selection-clear" type="button">清空所选</button></div>' +
       '<div id="selection-list" class="selection-list" aria-label="可导出的问答"></div>' +
       '<label class="lbl" for="selection-title">学习页标题</label><input id="selection-title" maxlength="100" value="'+esc(TOPIC.title)+'">' +
-      '<div class="selection-actions"><button class="btn" type="submit" id="selection-download" disabled>下载离线学习页</button><span id="selection-count" aria-live="polite"></span></div>' +
+      '<div class="selection-actions"><button class="btn" type="submit" id="selection-download" disabled>下载互动网页（HTML）</button><span id="selection-count" aria-live="polite"></span></div>' +
       '<p id="selection-status" class="hint" role="status"></p></form>';
     const form=$('selection-export');
     let exporting=false;
@@ -2253,17 +2335,8 @@ __SOURCES_SCRIPT__
       exporting=true;updateCount();
       $('selection-status').textContent='正在整理已选问答…';
       try{
-        const response=await fetch('api/answer-html',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids,title:$('selection-title').value})});
-        if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||'离线学习页生成失败。');}
-        const blob=await response.blob();
-        const url=URL.createObjectURL(blob);
-        const link=document.createElement('a');
-        link.href=url;
-        const filename=/filename\*=UTF-8''([^;]+)/i.exec(response.headers.get('Content-Disposition')||'')?.[1];
-        link.download=filename?decodeURIComponent(filename):'离线学习页.html';
-        document.body.append(link);link.click();link.remove();
-        setTimeout(()=>URL.revokeObjectURL(url),30000);
-        if(form.isConnected)$('selection-status').textContent='已生成 '+ids.length+' 条问答的离线学习页。';
+        await downloadInteractiveHTML(ids,$('selection-title').value);
+        if(form.isConnected)$('selection-status').textContent='已导出 '+ids.length+' 条问答。';
       }catch(error){if(form.isConnected)$('selection-status').textContent=error.message;}
       finally{exporting=false;if(form.isConnected)updateCount();}
     };
@@ -2350,11 +2423,11 @@ __SOURCES_SCRIPT__
     const key = st?.dataset.key || '';
     const figure = key.startsWith(qa.id + ':') && /^\d+$/.test(key.slice(qa.id.length + 1)) ? +key.slice(qa.id.length + 1) : null;
     const step = figure !== null && st ? stepOf(st) + 1 : null;
-    return { qa, figure, step, in: root.classList.contains('q') ? 'q' : 'a', start: textOffset(root, r.startContainer, r.startOffset), end: textOffset(root, r.endContainer, r.endOffset), full: root.textContent, rect: r.getBoundingClientRect() };
+    return { qa, figure, step, selected:sel.toString(), in: root.classList.contains('q') ? 'q' : 'a', start: textOffset(root, r.startContainer, r.startOffset), end: textOffset(root, r.endContainer, r.endOffset), full: root.textContent, rect: r.getBoundingClientRect() };
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = (info.in === 'q' ? '' : '<button type="button" data-sb="note">侧边追问</button><button type="button" data-sb="fork">分叉探讨</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = '<button type="button" data-sb="copy">复制文本</button>'+(info.in === 'q' ? '' : '<button type="button" data-sb="note">侧边追问</button><button type="button" data-sb="fork">分叉探讨</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -2407,10 +2480,11 @@ __SOURCES_SCRIPT__
     hideBar();
     window.getSelection().removeAllRanges();
     if (!info) return;
-    if (act === 'note') startNote(info);
+    if(act==='copy')copyLearningText(SourceUI.dialogueText(info.selected||info.full.slice(info.start,info.end)).trim(),'已复制文本。');
+    else if (act === 'note') startNote(info);
     else if (act === 'fork') {
       const [a, b] = trimRange(info.full, info.start, info.end);
-      const text = info.full.slice(a, b).replace(/［核对原文］/g,'').trim();
+      const text = SourceUI.dialogueText(info.full.slice(a, b)).trim();
       if (!text) return;
       const origin={slug:TOPIC.slug,project:TOPIC.title,qa:info.qa.id,thread:S.page||'',quote:text,figure:info.figure,step:info.step,start:a,end:b};
       fetch('/api/discussion-draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin,question:'围绕「'+text.slice(0,100)+'」，不同视角会怎么看？',materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id),files:window.FileUI?.selection()||[]})}).then(r=>r.json()).then(j=>{if(!j.id)throw Error(j.message||'无法准备讨论');location.href='/discuss/?draft='+encodeURIComponent(j.id);}).catch(e=>toast(e.message));
@@ -2444,16 +2518,6 @@ __SOURCES_SCRIPT__
     checkSelection();
   }, { passive: true });
 
-  // ---------- 复述 ----------
-  function openRetell(qaId) {
-    hideBar();
-    const ts = retellsOf(qaId);
-    if (ts.length) { navigate(ts[0]); return; }
-    // 刚开的那页第一句还在回答：回到那一页，不再开一页
-    if (S.draft && S.draft.retell && S.draft.retell.qa === qaId) { navigate(S.draft.t); return; }
-    navigate(newId(), { retell: qaId });
-    if (!$('ask-input').disabled) $('ask-input').focus({ preventScroll: true });
-  }
   // 收进思维模型：在这张图上记下收进来的时间，首页那一栏就有它了；再点一下取消
   function toggleKeep(qaId, i) {
     const qa = qaById(qaId);
@@ -2638,7 +2702,9 @@ __SOURCES_SCRIPT__
       return;
     }
     if (x.closest('[data-side-stop]')) { $('btn-stop').click(); return; }
-    const answerAction=x.closest('[data-copy-answer],[data-retry-answer]');
+    const exportAction=x.closest('[data-export-answer]');
+    if(exportAction){exportAnswer(exportAction);return;}
+    const answerAction=x.closest('[data-copy-answer],[data-copy-question],[data-regenerate-answer],[data-retry-answer]');
     if(answerAction){runAnswerAction(answerAction);return;}
     const diagram = x.closest('[data-guide-draw], [data-guide-draw-stop], [data-guide-figure]');
     if (diagram) { handleDiagram(diagram); return; }
@@ -2670,9 +2736,6 @@ __SOURCES_SCRIPT__
     const sw = x.closest('#cpop [data-color]');
     if (sw) { setColor(S.cpopT, sw.dataset.color); closeColorPop(); return; }
     if (!$('cpop').hidden) closeColorPop();
-    // 白框右上角的复述图标：复述过就打开那一页，没复述过就开一页新的
-    const rtb = x.closest('[data-retell]');
-    if (rtb) { openRetell(rtb.dataset.retell); return; }
     const kp = x.closest('[data-keep]');
     if (kp) { toggleKeep(kp.dataset.keep, +kp.dataset.i); return; }
     // 复述页上的「看原回答」：回到那个白框，闪一下
@@ -2764,19 +2827,29 @@ __SOURCES_SCRIPT__
   });
   $('guide-context-clear').onclick = () => { S.guideFigure=null; renderComposer(); $('ask-input').focus(); };
 
+  async function copyLearningText(text,message){
+    if(!text.trim())return;
+    try{
+      if(window.desktop?.invoke){
+        const result=await window.desktop.invoke('copyAnswer',{text});
+        if(!result.ok)throw Error(result.error||'复制失败');
+      }else await navigator.clipboard.writeText(text);
+      toast(message);
+    }catch{toast('无法访问剪贴板，可以选中文字手动复制。');}
+  }
+
   async function runAnswerAction(button) {
-    const qa=qaById(button.closest('[data-qa]')?.dataset.qa);
+    const qa=qaById(button.dataset.answerQa||button.closest('[data-qa]')?.dataset.qa);
     if(!qa)return;
-    if(button.hasAttribute('data-copy-answer')){
-      try {
-        const text=answerText(qa).trim();
-        if(!text){toast('这条回答没有可复制的文字。');return;}
-        if(window.desktop){
-          const result=await window.desktop.invoke('copyAnswer',{text});
-          if(!result.ok)throw Error(result.error||'复制失败');
-        }else await navigator.clipboard.writeText(text);
-        toast('已复制回答。');
-      }catch{toast('无法访问剪贴板，可以选中文字手动复制。');}
+    if(button.hasAttribute('data-regenerate-answer')){
+      ask(qa.q,{t:pageOf(qa),regenerate:qa,card:button.hasAttribute('data-answer-side')});
+      return;
+    }
+    if(button.hasAttribute('data-copy-answer')||button.hasAttribute('data-copy-question')){
+      const question=button.hasAttribute('data-copy-question');
+      const blocks=[...arr(qa.blocks),...arr(qa.extra).flatMap(item=>arr(item?.blocks))];
+      const text=(question?qa.q:blocks.filter(block=>block.t==='text').map(block=>SourceUI.dialogueText(block.md)).join('\n\n')).trim();
+      await copyLearningText(text,question?'已复制提问。':'已复制回答。');
       return;
     }
     if(!ready()||!qa.taskId)return;
@@ -2809,7 +2882,7 @@ __SOURCES_SCRIPT__
     const cancel = button.hasAttribute('data-guide-draw-stop');
     try {
       const url = cancel ? '/api/tasks/'+encodeURIComponent(qa.guideDiagram.taskId)+'/cancel' : 'api/guide-diagram';
-      const response = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cancel ? {} : {id:qa.id})});
+      const response = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cancel ? {} : {id:qa.id,...(button.dataset.guideDraw!==undefined?{block:Number(button.dataset.guideDraw)}:{})})});
       const result = await response.json();
       if (!response.ok) throw Error(result.message || '画图任务未开始');
       await refreshDiagramQA(qa.id);
@@ -2896,7 +2969,7 @@ __SOURCES_SCRIPT__
       svc.db.collection('qa').orderBy('at').onSnapshot((s) => {
         const docs = s.docs.map(d => d.data()).filter(q => q?.id);
         if (S.pending && !TOPIC.guided) return;
-        S.qas = docs.filter(q => q.id !== S.pending?.id);
+        S.qas = docs.filter(q => S.pending?.replacing||q.id !== S.pending?.id);
         if (S.pending) { renderStream(); return; }
         if (S.draft && S.draft.retell && pageQAs(S.draft.t).length) S.draft = null;
         ensureBranchDraft();
@@ -2979,7 +3052,7 @@ __SOURCES_SCRIPT__
       let end = null;
       let r;
       try {
-        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { question,qa:opts.qa,files:opts.files,materialIds:opts.materialIds,guideAction:opts.guideAction,guideFigure:opts.guideFigure,card:opts.card,courseContext:opts.courseContext }), { signal: opts.signal }));
+        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { question,qa:opts.qa,files:opts.files,materialIds:opts.materialIds,guideAction:opts.guideAction,guideFigure:opts.guideFigure,order:opts.order,regenerateId:opts.regenerateId,card:opts.card,courseContext:opts.courseContext }), { signal: opts.signal }));
       } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
       if (!r.ok || !r.body) {const error=await r.json().catch(()=>({}));throw fail('upstream_error', {text,message:error.message||'模型请求未开始'});}
       const reader = r.body.getReader();

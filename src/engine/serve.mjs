@@ -15,15 +15,16 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {createHash} from 'node:crypto';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, setPromptReader } from './render.mjs';
-import { MODES, rolePrompt, mapPrompt, summaryPrompt, summarySources, parseObject as parseModelObject, asStatement, asMap } from './perspectives.mjs';
+import { MODES, rolesFor, explicitDisciplineIds, disciplineSelectionPrompt, rolePrompt, mapPrompt, summaryPrompt, summarySources, discussionVoices, moderatedMap, parseObject as parseModelObject, asStatement } from './perspectives.mjs';
 import {disciplinePromptIds} from '../core/disciplines.mjs';
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
-import {answerHTML,selectedAnswersHTML,exportSnapshot,htmlExport,markdownExport,projectFiles,retainedAnswers} from './export.mjs';
+import {repairSVGDefs} from '../core/svg.mjs';
+import {answerHTML,attachLessonImages,selectedAnswersHTML,exportSnapshot,htmlExport,markdownExport,projectFiles,retainedAnswers} from './export.mjs';
 
 import { complete, safeError } from '../core/provider.mjs';
 import {discussionLinks,discussionRevision,integrateDiscussion} from '../core/discussion-links.mjs';
-import {answer,learningOrigin,materialContext,citationRule,projectMemory,branchInput,saveBranchDraft,acceptBranchDraft,discussionHistory,discussionRecords,discussionRevision as contentRevision} from '../core/workflow-state.mjs';
+import {answer,learningOrigin,materialContext,citationRule,branchCitationRule,projectMemory,branchInput,saveBranchDraft,acceptBranchDraft,discussionHistory,discussionRecords,discussionRevision as contentRevision} from '../core/workflow-state.mjs';
 import {FileStore} from '../core/files.mjs';
 import {EXTENSIONS,MAX_UPLOAD} from '../core/file-parser.mjs';
 import {TaskStore} from '../core/tasks.mjs';
@@ -36,6 +37,7 @@ import {learningSession,roleSession,sideSession,learningHistory,sameRoleHistory,
 import {historicalSources} from '../core/source-history.mjs';
 import {WorkspaceStore,isWorkspaceId} from '../core/workspaces.mjs';
 import {createMapOrganizer,mapOrganizationInput,organizationPrompt,normalizeOrganization} from './map-organization.mjs';
+import {createLessonImageLookup,lessonImageQuery} from './lesson-images.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
@@ -62,6 +64,7 @@ const DEFAULT_LEARNER = '没有特别说明。当他从零学起：讲真概念�
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let desktopHooks = {};
 let activeServer;
+let lessonImage;
 let tasks,files,promptStore,mapOrganizer,temporaryRoot,mainContext,tempContext,workspaces;
 const removingChats=new Set();
 const chatKey=(kind,id)=>kind+':'+id;
@@ -84,6 +87,7 @@ const hasTemporaryFiles = refs => arr(refs).some(ref=>isTemporaryScope(ref?.scop
 export async function startLearningEngine(options = {}) {
   if (activeServer) throw new Error('学习服务已经启动');
   desktopHooks = options;
+  lessonImage=createLessonImageLookup(options.lessonImageFetcher);
   ROOT = options.root || ROOT;
   fs.mkdirSync(ROOT, { recursive: true, mode: 0o700 });
   temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(),'yiwen-temporary-'));
@@ -93,8 +97,9 @@ export async function startLearningEngine(options = {}) {
   tasks = new TaskStore(ROOT);
   for(const t of tasks.tasks.values())if(t.status==='interrupted'){
     if(t.kind==='discuss')mergeDiscussion(t.input.id,{status:'interrupted',note:t.error.message});
+    if(t.kind==='group-followup')updateGroupRound(t.input.id,t.id,{status:'interrupted',note:'这一轮可以继续生成。'});
     if(t.kind==='file-parse'){try{files.write(t.input.scope,t.input.id,{...files.get(t.input.scope,t.input.id),status:'failed',error:'应用已退出，可重新解析原文件'});}catch{}}
-    if(t.kind==='ask'){
+    if(t.kind==='ask'&&!t.input.regenerate){
       const file=path.join(ROOT,t.meta.slug,'data','qa',t.input.qa.id+'.json'),q=readJson(file);
       if(q)writeJson(file,{...q,generating:false,interrupted:true});
     }
@@ -223,6 +228,11 @@ async function handle(req, res) {
     return html(res, homePage(id));
   }
   if (parts[0] === 'api') {
+    if(req.method==='POST'&&parts[1]==='lesson-image'&&parts.length===2){
+      const body=await readBody(req,res);
+      if(body===undefined)return;
+      return json(res,200,{image:await lessonImage(body?.q)});
+    }
     if(parts[1]==='workspaces')return workspaceAPI(req,res,url,parts);
     if (parts[1] === 'files') return fileAPI(req,res,url,parts);
     if (parts[1] === 'tasks') return taskAPI(req,res,url,parts);
@@ -251,6 +261,7 @@ async function handle(req, res) {
     }
     if (req.method === 'GET' && parts[1] === 'material') return getMaterial(res, url.searchParams.get('slug'), url.searchParams.get('id'));
     if(req.method==='POST'&&parts[1]==='discuss'&&parts[2]==='integrate')return integrateRequest(req,res);
+    if (req.method === 'POST' && parts[1] === 'discuss' && parts[2] === 'follow') return groupFollowup(req,res);
     if (req.method === 'POST' && parts[1] === 'discuss' && parts[2] === 'summary') return discussSummary(req, res);
     if (req.method === 'POST' && parts[1] === 'discuss') return discuss(req, res);
     if (req.method === 'POST' && parts[1] === 'artifacts' && parts[2] === 'accept') return acceptArtifact(req, res);
@@ -296,7 +307,8 @@ async function handle(req, res) {
       const qa = ID.test(id) ? readJson(path.join(data, 'qa', id+'.json')) : null;
       if (!qa?.id || !arr(qa.blocks).length) return json(res, 404, {message:'找不到可导出的回答。'});
       if (qa.generating || qa.interrupted) return json(res, 409, {message:'答完后就能生成离线学习页。'});
-      const page = answerHTML(qa, storageRoot(slug));
+      const [withImages]=await attachLessonImages([qa],lessonImage);
+      const page = answerHTML(withImages, storageRoot(slug));
       return download(res, page.name, page.html, 'text/html; charset=utf-8');
     }
     case 'POST answer-html': {
@@ -309,7 +321,12 @@ async function handle(req, res) {
       const requested = new Set(ids);
       const answers = qasOf(dir).filter(qa => requested.has(qa.id) && !qa.generating && !qa.interrupted && arr(qa.blocks).length);
       if (answers.length !== requested.size) return json(res,409,{message:'有问答已删除或尚未完成，请刷新后重新选择。'});
-      const page = selectedAnswersHTML(answers,readJson(path.join(dir,'topic.json')),storageRoot(slug),str(body.title));
+      const topic=readJson(path.join(dir,'topic.json'));
+      const [withImages,demo]=await Promise.all([
+        attachLessonImages(answers,lessonImage),
+        body?.interactive===true&&topic?.guided?exportLearningDemo(dir,answers):null,
+      ]);
+      const page = selectedAnswersHTML(withImages,topic,storageRoot(slug),str(body.title),demo);
       return download(res,page.name,page.html,'text/html; charset=utf-8');
     }
     case 'GET discussions':
@@ -322,18 +339,24 @@ async function handle(req, res) {
       return json(res, 200, { topic: readJson(path.join(dir, 'topic.json')) });
     case 'GET doc': {
       const f = docFile(data, p.get('path'));
-      return f ? json(res, 200, { data: readJson(f) }) : json(res, 400, { error: 'path' });
+      return f ? json(res, 200, { data: repairedQAFigures(readJson(f)) }) : json(res, 400, { error: 'path' });
     }
     case 'PUT doc': {
       const f = docFile(data, p.get('path'));
       if (!f) return json(res, 400, { error: 'path' });
       const body = await readBody(req, res);
       if (body === undefined) return;
-      const old=readJson(f)||{};for(const key of ['knowledge','memoryCoverage','sources'])if(body[key]===undefined&&old[key]!==undefined)body[key]=old[key];
+      const old=readJson(f)||{};
+      if(old.id&&old.taskId!==body.taskId&&tasks.tasks.get(old.taskId)?.input.regenerate)return json(res,409,{message:'回答已更新，请刷新后重试。'});
+      for(const key of ['knowledge','memoryCoverage','sources'])if(body[key]===undefined&&old[key]!==undefined)body[key]=old[key];
       if (old.guideDiagram) {
         body.guideDiagram = old.guideDiagram;
-        const diagrams = arr(old.blocks).filter(block => block.guideTask);
-        if (diagrams.length) body.blocks = [...arr(body.blocks).filter(block => !block.guideTask), ...diagrams];
+        const blocks=arr(body.blocks).slice();
+        for(const [index,block] of arr(old.blocks).entries()){
+          if(!block.guideTask||blocks.some(candidate=>candidate?.guideTask===block.guideTask))continue;
+          blocks.splice(index,block.replacesFigure&&blocks[index]?.t==='view'?1:0,block);
+        }
+        body.blocks=blocks;
       }
       writeJson(f, body);
       mapOrganizer.queue(dir);
@@ -502,7 +525,21 @@ function workspaceForNew(id,temporary=false){
  if(workspace.archived)throw Object.assign(Error('请先取消项目归档再开始新对话'),{status:409});
  return workspace;
 }
-function discussionPublic(d){return {...d,summaryStale:!!d.summary&&!!arr(d.followups).length&&d.summaryRevision!==contentRevision(d),map:d.map?asMap(d.map,arr(d.statements).filter(x=>!x.absent).map(x=>x.id),d.statements):null};}
+function discussionPublic(d){
+ const statements=arr(d.statements);
+ const map=d.map||d.mode==='cross'&&d.status==='completed'&&discussionVoices(d.mode,statements).some(statement=>!statement.absent);
+ const visible={...d,summaryStale:!!d.summary&&!!arr(d.followups).length&&d.summaryRevision!==contentRevision(d),
+  map:map?moderatedMap(d.mode,d.map,statements):null};
+ if(d.mode!=='cross')return visible;
+ return {...visible,statements:discussionVoices(d.mode,arr(d.statements)),
+  ...(Array.isArray(d.roles)?{roles:discussionVoices(d.mode,d.roles)}:{}),
+  ...(d.stages?{stages:Object.fromEntries(Object.entries(d.stages).filter(([id])=>id!=='practice'))}:{}),
+  followups:arr(d.followups).filter(item=>item.role!=='practice'),
+  rounds:arr(d.rounds).map(round=>{
+   const voices=discussionVoices(d.mode,arr(round.statements));
+   return {...round,statements:voices,map:round.map?moderatedMap(d.mode,round.map,voices):null};
+  })};
+}
 function listDiscussions(){return discussionHistory(ROOT).discussions;}
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {
@@ -601,10 +638,11 @@ async function discuss(req, res) {
   const originData=learningOrigin(storageRoot(origin?.slug),origin,body.materialIds);
   const manualSource={type:'material',id:'discussion-'+id,name:'本场补充材料',units:material.split(/\n\s*\n/).filter(Boolean).map((text,i)=>({index:i+1,key:'D-'+id+'-'+(i+1),label:'第 '+(i+1)+' 段',text}))};
   const manualText=manualSource.units.map(u=>'【资料:'+u.key+'｜本场补充材料 · '+u.label+'】\n'+u.text).join('\n\n');
-  const frozen='【题目】\n'+question+'\n\n【材料】\n'+(manualText||'没有额外材料。')+'\n'+originData.text+'\n'+attachments.text+'\n'+citationRule;
-  writeJson(file,{id,question,mode,interaction:MODES[mode].interaction,material,origin,...(temporary?{temporary:true}:{}),statements:[],followups:[],map:null,status:'running',createdAt:new Date().toISOString(),label:'AI 模拟视角',sourceContext:originData.snapshot,materialIds:body.materialIds,sources:[...originData.sources,...(material?[manualSource]:[]),...attachments.used]});
+  const frozen='【题目】\n'+question+'\n\n【材料】\n'+(manualText||'没有额外材料。')+'\n'+originData.text+'\n'+attachments.text+'\n'+(mode==='branches'?branchCitationRule:citationRule);
+  const roles=mode==='branches'?rolesFor(mode,question,explicitDisciplineIds(question)):rolesFor(mode,frozen);
+  writeJson(file,{id,question,mode,interaction:MODES[mode].interaction,material,origin,...(temporary?{temporary:true}:{}),...(mode==='branches'?{roles}:{}),statements:[],followups:[],map:null,status:'running',createdAt:new Date().toISOString(),label:'AI 模拟视角',sourceContext:originData.snapshot,materialIds:body.materialIds,sources:[...originData.sources,...(material?[manualSource]:[]),...attachments.used]});
   if(workspace)try{workspaces.move(workspace.id,{kind:'discussion',id});}catch(error){fs.rmSync(file,{force:true});throw error;}
-  const t=createTask('discuss',{id,mode,interaction:MODES[mode].interaction,frozen,images:attachments.images,fileRefs:body.files||[]},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
+  const t=createTask('discuss',{id,mode,interaction:MODES[mode].interaction,frozen,roles,routingMaterials:[material,originData.snapshot?.quote,attachments.text].filter(Boolean).join('\n').slice(0,2200),images:attachments.images,fileRefs:body.files||[]},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
   mergeDiscussion(id,{taskId:t.id});
   launchTask(t);
   if (body.background === true) return json(res,202,{id,taskId:t.id});
@@ -635,6 +673,7 @@ function createTask(kind,input,meta) {
 function launchTask(t) {
   tasks.start(t,async(task,ctx)=>{
     if(task.kind==='discuss')return executeDiscussion(task,ctx);
+    if(task.kind==='group-followup')return executeGroupFollowup(task,ctx);
     if(task.kind==='ask')return executeLearning(task,ctx);
     if(task.kind==='guide-diagram')return executeGuideDiagram(task,ctx);
     if(task.kind==='file-parse'||task.kind==='file-ocr')return executeFileTask(task,ctx);
@@ -669,6 +708,18 @@ async function taskAPI(req,res,url,parts) {
     if (t.kind === 'guide-diagram' && guideQA(projectDir(t.meta.slug), t.input.qaId)?.guideDiagram?.taskId !== t.id) {
       return json(res,409,{message:'这张图已有新的生成任务。'});
     }
+    if(t.kind==='ask'&&t.input.regenerate){
+      const qa=guideQA(projectDir(t.meta.slug),t.input.qa.id);
+      if(!qa||(qa.taskId||'')!==t.input.baseTaskId||[...tasks.live.keys()].some(activeId=>{
+        const active=tasks.tasks.get(activeId);
+        return active.kind==='ask'&&active.meta.slug===t.meta.slug&&(active.meta.qa?.thread||'')===(qa.thread||'');
+      }))return json(res,409,{message:'回答已更新或正在生成。'});
+    }
+    if(t.kind==='group-followup'){
+      const d=getDiscussion(t.input.id);
+      if(!d)return json(res,404,{message:'讨论已不存在。'});
+      if(arr(d.rounds).some(round=>round.id!==t.id&&tasks.live.has(round.id)))return json(res,409,{message:'请等待本轮回答结束。'});
+    }
     t.text='';t.events=[];t.result=null;
     launchTask(t);return json(res,202,tasks.snapshot(t));
   }
@@ -678,9 +729,25 @@ async function executeDiscussion(t,ctx) {
   const {id,mode,frozen}=t.input;
   let d=mergeDiscussion(id,{status:'running',note:'',error:null});
   if(!d)throw new Error('讨论记录已不存在');
-  const roles=MODES[mode].roles,interaction=t.input.interaction||'independent';
+  let roles=arr(t.input.roles).length?t.input.roles:arr(d.roles);
+  const interaction=t.input.interaction||MODES[mode].interaction;
+  if(mode!=='branches')roles=MODES[mode].roles;
+  if(mode==='branches'&&!roles.length){
+    try{
+      ctx.emit({status:'正在选择相关学科'});
+      const result=await ctx.track(runAgent({cwd:ROOT,fast:true,prompt:disciplineSelectionPrompt(d.question,t.input.routingMaterials)})).done;
+      ctx.check();if(result.error)throw failed(result);
+      const selected=parseModelObject(result.text)?.disciplineIds;
+      roles=Array.isArray(selected)?rolesFor(mode,d.question,selected):rolesFor(mode,d.question);
+      if(!roles.length)throw Error('内置学科暂未覆盖这个问题。请补充要分析的角度，或选择文理互补。');
+      d=mergeDiscussion(id,{roles});
+    }catch(error){
+      mergeDiscussion(id,{status:t.status==='running'?'failed':t.status,note:safeError(error)});
+      throw error;
+    }
+  }
   const stages=Object.fromEntries(roles.map((role,index)=>[role.id,{name:role.name,position:index+1,queued:true,status:'等待前一视角发言'}])),runs=new Set();let fatal=null;
-  const stage=(role,patch)=>{stages[role]={...stages[role],...patch};const status=(stages[role].name||'视角')+'（'+stages[role].position+'/3）：'+(patch.status||'正在发言');mergeDiscussion(id,{stages});ctx.emit({stages,phase:'role',role,status},{progress:status,stages});};
+  const stage=(role,patch)=>{stages[role]={...stages[role],...patch};const status=(stages[role].name||'视角')+'（'+stages[role].position+'/'+roles.length+'）：'+(patch.status||'正在发言');mergeDiscussion(id,{stages});ctx.emit({stages,phase:'role',role,status},{progress:status,stages});};
   const ask=async(prompt,role)=>{
     ctx.check();if(fatal)throw fatal;
     let raw='',lastPreview=0;
@@ -704,7 +771,7 @@ async function executeDiscussion(t,ctx) {
         let statement;
         for(let attempt=0;attempt<2&&!statement;attempt++){
           const latest=getDiscussion(id),prior=roles.slice(0,index).flatMap(previous=>arr(latest?.statements).filter(s=>s.id===previous.id&&!s.absent));
-          const discipline=disciplinePromptIds(role.id,frozen).map(id=>readPrompt(id)).join('\n\n');
+          const discipline=mode==='branches'&&role.disciplineId?readPrompt(role.disciplineId):disciplinePromptIds(role.id,frozen).map(id=>readPrompt(id)).join('\n\n');
           const r=await ask(readPrompt('role-guidance')+'\n'+rolePrompt(mode,role,frozen,prior,interaction,discipline),role.id);
           statement=asStatement(role,parseModelObject(r.text));
         }
@@ -716,14 +783,14 @@ async function executeDiscussion(t,ctx) {
     }
     ctx.check();if(fatal)throw fatal;
     d=readJson(discussionFile(id));
-    const present=arr(d.statements).filter(s=>!s.absent);
-    if(present.length<2)throw new Error('有效发言不足两份，讨论尚未完成。');
-    let map=d.map;
+    const present=discussionVoices(mode,arr(d.statements)).filter(s=>!s.absent);
+    if(present.length<(mode==='branches'?1:2))throw new Error(mode==='branches'?'没有有效发言，讨论尚未完成。':'有效发言不足两份，讨论尚未完成。');
+    let map=d.map?moderatedMap(mode,d.map,present):null;
     if(!map){
       ctx.emit({phase:'map',status:'主持人正在整理共识与分歧'},{progress:'主持人正在整理共识与分歧'});
       for(let attempt=0;attempt<2&&!map;attempt++){
-        const r=await ask(readPrompt('moderator-guidance')+'\n'+mapPrompt(mode,present,interaction));
-        const raw=parseModelObject(r.text);if(raw)map=asMap(raw,present.map(s=>s.id),present);
+        const r=await ask(readPrompt('moderator-guidance')+'\n【题目】\n'+d.question+'\n'+mapPrompt(mode,present,interaction));
+        const raw=parseModelObject(r.text);if(raw)map=moderatedMap(mode,raw,present);
       }
       if(!map)throw new Error('发言已经保存，主持人整理尚未完成；可以继续。');
     }
@@ -908,6 +975,21 @@ function scanObjects(text) {
 }
 const BLOCK_KINDS = new Set(['draw', 'steps']);
 const LEGACY_VIEW_KINDS = new Set(['tree','web','flow','compare','cause','analogy','layers','instance','timeline','scale','formula']);
+function chatVisual(object){
+  const visual={t:'view',kind:object.kind,title:short(object.title,100),alt:short(object.alt,240)};
+  if(object.kind==='photo'){
+    const query=lessonImageQuery(object.query);
+    return query.length>=2?{...visual,query}:null;
+  }
+  const normalize=points=>arr(points).slice(0,36).filter(point=>Array.isArray(point)&&point.length===2
+    &&point.every(value=>Number.isFinite(value)&&Math.abs(value)<=1e12));
+  const scenarios=arr(object.scenarios).slice(0,6).map(item=>({label:short(item?.label,55),points:normalize(item?.points)}))
+    .filter(item=>new Set(item.points.map(point=>point[0])).size>1);
+  const points=normalize(object.points);
+  if(!scenarios.length&&new Set(points.map(point=>point[0])).size<2)return null;
+  return {...visual,xLabel:short(object.xLabel,65),yLabel:short(object.yLabel,65),note:short(object.note,220),
+    ...(scenarios.length?{scenarios,parameter:short(object.parameter,60)}:{points})};
+}
 function toBlocks(text,{learning=false,allowPlain=true,guided=false,objects=scanObjects(text)}={}) {
   const out = [];
   let hasVisual = false;
@@ -917,8 +999,13 @@ function toBlocks(text,{learning=false,allowPlain=true,guided=false,objects=scan
       if (diagram) { out.push(diagram); hasVisual = true; }
       continue;
     }
+    if (guided && !hasVisual && o.t==='view' && ['photo','chart'].includes(o.kind)) {
+      const visual=chatVisual(o);
+      if(visual){out.push(visual);hasVisual=true;}
+      continue;
+    }
     if (learning && o.t==='view' && (BLOCK_KINDS.has(o.kind) || LEGACY_VIEW_KINDS.has(o.kind))) {
-      if (!guided || !hasVisual) out.push(o);
+      if (!guided || !hasVisual) out.push(repairedQAFigures({blocks:[o]}).blocks[0]);
       hasVisual = true;
       continue;
     }
@@ -1035,6 +1122,81 @@ async function quickLearn(req, res) {
   await tasks.live.get(t.id)?.done;
   return t.status==='completed'?json(res,200,t.result):json(res,502,t.error);
 }
+function updateGroupRound(id,roundId,patch) {
+  mergeDiscussion(id,current=>({...current,rounds:arr(current.rounds).map(round=>round.id===roundId?{...round,...patch}:round)}));
+}
+
+async function groupFollowup(req,res){
+  const body=await readBody(req,res);
+  if(body===undefined)return;
+  const id=str(body?.id),d=getDiscussion(id),question=str(body?.question);
+  if(!d||!MODES[d.mode])return json(res,404,{message:'找不到这场讨论。'});
+  if(!question||question.length>2000)return json(res,400,{message:'请输入不超过 2000 字的追问。'});
+  const available=discussionVoices(d.mode,arr(d.statements)).filter(statement=>!statement.absent);
+  if(d.status==='running'||arr(d.rounds).some(round=>tasks.live.has(round.id)))return json(res,409,{message:'请等待当前发言结束。'});
+  const ids=available.filter(statement=>!body.role||statement.id===body.role).map(statement=>statement.id);
+  if(!ids.length)return json(res,400,{message:'这一轮还没有可回应的学科。'});
+  const url='/discuss/'+id+'/';
+  const t=createTask('group-followup',{id,question,ids},{discussionId:id,title:question,url});
+  const round={id:t.id,question,statements:[],status:'running'};
+  mergeDiscussion(id,current=>({...current,rounds:[...arr(current.rounds),round]}));
+  launchTask(t);
+  return tasks.stream(t,res);
+}
+
+async function executeGroupFollowup(t,ctx){
+  const {id,question,ids}=t.input;
+  const d=getDiscussion(id),round=arr(d?.rounds).find(item=>item.id===t.id);
+  if(!round)throw Error('这轮讨论已不存在。');
+  const publish=patch=>{
+    Object.assign(round,patch);
+    updateGroupRound(id,t.id,patch);
+    ctx.emit({round});
+  };
+  const request=async prompt=>{
+    ctx.check();
+    const result=await ctx.track(runAgent({cwd:ROOT,prompt})).done;
+    ctx.check();
+    if(result.error)throw failed(result);
+    return parseModelObject(result.text);
+  };
+  const known=discussionVoices(d.mode,arr(d.statements)).filter(item=>!item.absent);
+  const names=new Map(known.map(item=>[item.id,item.name]));
+  const initial=known.map(item=>item.name+'：'+item.claim).join('\n');
+  const older=arr(d.followups).filter(item=>item.roundId!==round.id&&(d.mode!=='cross'||item.role!=='practice')).slice(-16)
+    .map(item=>'学习者：'+item.question+'\n'+(names.get(item.role)||item.role)+'：'+item.text).join('\n').slice(-10000);
+  const sources=arr(d.sources).flatMap(source=>arr(source.units).map(unit=>'【资料:'+unit.key+'】'+unit.text)).join('\n').slice(0,8000);
+  const frozen=['【本场的问题】\n'+d.question,'【最初的学科观点】\n'+initial,older?'【此前追问与回答】\n'+older:'',
+    sources?'【已提供材料】\n'+sources:'','【本轮追问】\n'+question,branchCitationRule].filter(Boolean).join('\n\n');
+  try{
+    publish({status:'running',note:''});
+    for(const roleId of ids){
+      if(!names.has(roleId))continue;
+      if(round.statements.some(item=>item.id===roleId))continue;
+      const role=arr(d.roles).find(item=>item.id===roleId)||MODES[d.mode].roles.find(item=>item.id===roleId)||{id:roleId,name:names.get(roleId),care:'只回应当前追问',method:'承接对话并给出实质分析',ignore:'避免重复已有观点'};
+      publish({speaker:role.name});
+      const guide=role.disciplineId?readPrompt(role.disciplineId):'';
+      const statement=asStatement(role,await request(readPrompt('role-guidance')+'\n'+rolePrompt(d.mode==='cross'?'cross':'branches',role,frozen,round.statements,d.mode==='cross'?'independent':'dialogue',guide)));
+      if(!statement)throw Error(role.name+'暂时没有给出完整回答。');
+      const statements=[...round.statements,statement];
+      mergeDiscussion(id,current=>({...current,
+        followups:[...arr(current.followups),{id:t.id+'-'+roleId,roundId:t.id,role:roleId,question,text:[statement.claim,...statement.evidence,statement.scope].filter(Boolean).join('\n\n'),at:new Date().toISOString()}],
+        rounds:arr(current.rounds).map(item=>item.id===t.id?{...round,statements}:item)}));
+      publish({statements});
+    }
+    publish({speaker:'主持人'});
+    const mode=d.mode==='cross'?'cross':'branches';
+    const raw=await request(readPrompt('moderator-guidance')+'\n【本轮追问】\n'+question+'\n'+mapPrompt(mode,discussionVoices(mode,round.statements),mode==='cross'?'independent':'dialogue'));
+    if(!raw)throw Error('主持人还没整理完，可以继续这一轮。');
+    const map=moderatedMap(mode,raw,round.statements);
+    publish({map,status:'completed',speaker:''});
+    return {round};
+  }catch(error){
+    publish({status:t.status==='running'?'failed':t.status,speaker:'',note:safeError(error)});
+    throw error;
+  }
+}
+
 // 追问某一个视角：还由这个角色答，带着它在这场探讨里说过的话
 async function followup(req, res) {
   const body = await readBody(req, res);
@@ -1045,12 +1207,13 @@ async function followup(req, res) {
   if (!d) return json(res, 404, { error: 'not_found' });
   if(d.status==='running')return json(res,409,{error:'running',message:'等这场讨论完成后再追问。'});
   const roleId = String(body?.role ?? '');
-  const s = arr(d.statements).find((x) => x.id === roleId);
+  const s = discussionVoices(d.mode,arr(d.statements)).find((x) => x.id === roleId);
   if (!s) return json(res, 404, { error: 'role' });
   const question = String(body?.question ?? '').trim();
   if (!question || question.length > 2000) return json(res, 400, { error: 'question' });
   const context = String(body?.context ?? '').trim().slice(0, 2000);
-  const rd = MODES[d.mode]?.roles.find((r) => r.id === roleId);
+  const branch=d.mode==='branches';
+  const rd = arr(d.roles).find((r) => r.id === roleId)||MODES[d.mode]?.roles.find((r) => r.id === roleId);
   const dir = projectDir(d.origin?.slug);
   const topic = dir ? readJson(path.join(dir, 'topic.json')) : null;
   const frozenTask=tasks.tasks.get(d.taskId);
@@ -1070,8 +1233,9 @@ async function followup(req, res) {
     if(fileRefs.length)try{const attached=await attachmentContext(fileRefs,question);fileContext.images=attached.images;if(!fileContext.text)fileContext.text=attached.text;}catch{fileContext.text+='\n原文件已不可用，仍可依据已保存的问答和引用快照继续讨论。';}
   }
   const prompt = [
-    '你继续扮演「' + s.name + '」。这是 AI 模拟视角，不是该领域的独立专家。',
+    branch?'你继续扮演「'+s.name+'」，在多视角群聊中只从该学科回应。':'你继续扮演「' + s.name + '」。这是 AI 模拟视角，不是该领域的独立专家。',
     rd ? '你关心：' + rd.care + '\n你的方法：' + rd.method + '\n你容易忽略：' + rd.ignore : '',
+    branch&&rd?.disciplineId?'【本学科规则】\n'+readPrompt(rd.disciplineId):'',
     '【题目】\n' + d.question,
     d.material ? '【材料】\n' + String(d.material).slice(0, 4000) : '',
     fileContext.text,
@@ -1080,10 +1244,10 @@ async function followup(req, res) {
     '【同一视角的已完成追问】\n'+sameRoleHistory((await roleSession(contextFor(id),d,roleId)).session),
     context ? '【学习者指向的地图条目】\n' + context : '',
     '【学习者现在追问】\n' + question,
-    '用这个角色的立场回答，200 字以内，大白话。只说你这一视角会说的话，不替别的视角下结论；引用资料用【资料:编号】，自己的知识标【模型知识·未独立核验】。不要 JSON，不要标题。',
+    branch?'用该学科的立场直接回答，200 字以内，大白话。只说与本题有关的内容，不替别的学科下结论；引用资料用【资料:编号】，不要写“未独立核验”、模型身份或思考过程。不要 JSON，不要标题。':'用这个角色的立场回答，200 字以内，大白话。只说你这一视角会说的话，不替别的视角下结论；引用资料用【资料:编号】，自己的知识标【模型知识·未独立核验】。不要 JSON，不要标题。',
   ].filter(Boolean).join('\n\n');
   if(d.status==='running')return json(res,409,{error:'running',message:'等这场讨论完成后再追问。'});
-  const t=createTask('followup',{id,prompt:prompt+'\n'+citationRule,images:fileContext.images,role:roleId,question,context},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
+  const t=createTask('followup',{id,prompt:[prompt,answerEmphasis,branch?branchCitationRule:citationRule].join('\n'),images:fileContext.images,role:roleId,question,context},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
   launchTask(t);await tasks.live.get(t.id)?.done;
   return t.status==='completed'?json(res,200,t.result):json(res,502,t.error);
 
@@ -1180,8 +1344,13 @@ async function acceptArtifact(req,res){return integrateRequest(req,res,true);}
 
 // ---------- 导出：讲义（Markdown 资源包 / 单文件 HTML）和整个项目 ----------
 function keptPages(dir) { return exportSnapshot(dir,storageRoot(path.basename(dir)),treeOf(dir),qasOf(dir)); }
-function singleHTML(dir,structure='outline') {
-  const snapshot=keptPages(dir),base=(snapshot.topic.title||'学习讲义').replace(/[\\/:*?"<>|]/g,'');
+async function exportMediaSnapshot(snapshot){
+  const items=await attachLessonImages(snapshot.groups.flatMap(group=>group.items),lessonImage);
+  const byId=new Map(items.map(item=>[item.id,item]));
+  return {...snapshot,groups:snapshot.groups.map(group=>({...group,items:group.items.map(item=>byId.get(item.id))}))};
+}
+async function singleHTML(dir,structure='outline') {
+  const snapshot=await exportMediaSnapshot(keptPages(dir)),base=(snapshot.topic.title||'学习讲义').replace(/[\\/:*?"<>|]/g,'');
   return {html:htmlExport(snapshot,structure),name:base+(structure==='narrative'?'-连贯讲义':'')+'.html'};
 }
 function zipMarkdown(dir,structure='outline') {
@@ -1196,12 +1365,12 @@ function download(res, name, buf, type) {
   });
   res.end(Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf ?? ''), 'utf8'));
 }
-function exportProject(res, slug, format, structure = 'outline') {
+async function exportProject(res, slug, format, structure = 'outline') {
   const dir = projectDir(slug);
   if (!dir) return json(res, 404, { error: 'not_found' });
   if (!['outline', 'narrative'].includes(structure)) return json(res, 400, { error: 'structure' });
   if (format === 'html') {
-    const { html, name } = singleHTML(dir, structure);
+    const { html, name } = await singleHTML(dir, structure);
     return download(res, name, html, 'text/html; charset=utf-8');
   }
   if (format === 'md') {
@@ -1210,9 +1379,9 @@ function exportProject(res, slug, format, structure = 'outline') {
   }
   return json(res, 400, { error: 'format' });
 }
-function zipProject(res, slug) {
+async function zipProject(res, slug) {
   const dir=projectDir(slug);if(!dir)return json(res,404,{error:'not_found'});
-  const base=path.basename(dir),snapshot=keptPages(dir);
+  const base=path.basename(dir),snapshot=await exportMediaSnapshot(keptPages(dir));
   return download(res,base+'.zip',zipFiles(projectFiles(dir,snapshot).map(f=>({...f,name:base+'/'+f.name}))),'application/zip');
 }
 
@@ -1321,6 +1490,18 @@ function resolvedQAOrigin(qa, byId) {
   if (!sourceQa && byId) sourceQa = [...byId.values()].find(q => q.id !== qa.id && (q.thread || '') === sourceThread)?.id || '';
   return { ...qa, origin:{ ...o, sourceQa, sourceThread, figure:o.figure ?? d?.origin?.figure ?? null, step:o.step ?? d?.origin?.step ?? null } };
 }
+function repairedQAFigures(qa){
+  if(!qa)return qa;
+  const repair=blocks=>Array.isArray(blocks)?blocks.map(block=>{
+    if(block?.t!=='view'||!['draw','steps'].includes(block.kind))return block;
+    const svg=repairSVGDefs(block.svg);
+    const steps=Array.isArray(block.steps)?block.steps.map(step=>step?.svg?{...step,svg:repairSVGDefs(step.svg)}:step):block.steps;
+    return {...block,...(svg!==undefined?{svg}:{}),...(steps?{steps}:{})};
+  }):blocks;
+  return {...qa,blocks:repair(qa.blocks),...(Array.isArray(qa.extra)?{
+    extra:qa.extra.map(item=>item?{...item,blocks:repair(item.blocks)}:item),
+  }:{})};
+}
 function listCol(data, col, orderBy) {
   let names = [];
   try { names = fs.readdirSync(path.join(data, col)); } catch { /* 还没有 */ }
@@ -1330,7 +1511,7 @@ function listCol(data, col, orderBy) {
     .filter((d) => d.data && typeof d.data === 'object');
   const byId = new Map(docs.map(d => [d.data.id || d.id,d.data]));
   for (const d of docs) {
-    d.data = resolvedQAOrigin(d.data,byId);
+    d.data = repairedQAFigures(resolvedQAOrigin(d.data,byId));
     const diagram = d.data.guideDiagram;
     if (diagram?.status === 'running' && !tasks.live.has(diagram.taskId)) {
       const task = tasks.tasks.get(diagram.taskId);
@@ -1435,11 +1616,12 @@ async function ask(req,res,dir) {
   }
   return tasks.stream(task,res);
 }
+const answerEmphasis='正文用 Markdown 的 **粗体** 标出少数最重要的短语，如核心结论、首次出现的术语和会改变结论的条件。优先标短语，不把整段加粗。内容较长时用简短小标题分段。';
 const explanations={
- concrete:'具体到抽象。先给一个可观察的例子，再提炼规律并让学习者用在相近情境里。',
- abstract:'抽象到具体。先给整体框架与正式术语，再用一个例子落地。',
+ concrete:'由特殊到一般。先给一个可观察的例子，再提炼规律并让学习者用在相近情境里。',
+ abstract:'由一般到特殊。先给整体框架与正式术语，再用一个例子落地。',
  deps:'依赖递进。先列出必要前置概念，再按依赖关系解释。',
- overview:'总分展开。先给全貌和各部分关系，再展开当前环节。',
+ overview:'总分结合。先给全貌，再拆解关键环节，最后说明各部分怎样连回总体结论。',
 };
 function learningPrompt(topic,qa,records,body){
  const first=records.find(item=>(item.thread||'')===(qa.thread||'') && (item.anchor||item.retell||item.origin)) || qa;
@@ -1451,7 +1633,8 @@ function learningPrompt(topic,qa,records,body){
   topic?.scope ? '学习目标：'+topic.scope : '',
   topic?.learner ? '学习者：'+topic.learner : '',
   topic?.brief ? '【项目背景】\n'+topic.brief : '',
-  '【讲解顺序】'+(explanations[topic?.order]||explanations.concrete),
+  '【讲解顺序】'+(explanations[ORDERS.includes(body.order)?body.order:topic?.order]||explanations.concrete),
+  answerEmphasis,
   topic?.guided ? '' : '【回答格式】\n'+readPrompt('answer-spec'),
   topic?.course ? str(body.courseContext).slice(0,10000) : '',
   quote ? '【分支引用】\n'+String(quote).slice(0,1800) : '',
@@ -1460,28 +1643,44 @@ function learningPrompt(topic,qa,records,body){
  ].filter(Boolean).join('\n');
 }
 async function startLearningAsk(dir,body,persistEmpty=false) {
+  const regenerate=body?.regenerateId!==undefined;
+  const original=regenerate?guideQA(dir,body.regenerateId):null;
+  if(regenerate&&(!original?.id||original.generating||original.interrupted||original.lesson||['summary','learning-summary'].includes(original.kind)||!arr(original.blocks).length)){
+    throw Object.assign(Error('找不到可以重新回答的问答。'),{status:404,code:'regen_missing'});
+  }
   const turns=arr(body?.turns).filter(t=>t&&typeof t.content==='string');
-  const question=str(body?.question);
+  const question=original?.q||str(body?.question);
   if(!question&&!turns.length)throw Object.assign(Error('缺少提问内容'),{status:400,code:'turns'});
-  const q=body.qa&&typeof body.qa==='object'?body.qa:{};
-  const structured=Boolean(question || body.qa);
-  const qa={id:ID.test(q.id||'')?q.id:newId(),at:new Date().toISOString(),q:(question||str(q.q)||'学习提问').slice(0,4000)};
+  const q=original||(body.qa&&typeof body.qa==='object'?body.qa:{});
+  const structured=Boolean(question||body.qa);
+  const qa={id:ID.test(q.id||'')?q.id:newId(),at:original?.at||new Date().toISOString(),q:(question||str(q.q)||'学习提问').slice(0,4000)};
   for(const key of ['thread','near','anchor','origin','retell','retention'])if(q[key]!==undefined)qa[key]=q[key];
   let attachments;
   try {
-    if (!isTemporaryChat(path.basename(dir)) && hasTemporaryFiles(body.files)) throw Error('临时附件只能用于临时对话。');
-    const refs=(body.files||[]).map(ref=>isWorkspaceId(ref?.scope)?files.copy(ref,path.basename(dir),{autoSelect:false}):ref);
-    attachments = await attachmentContext(refs,qa.q);
+    if(original){
+      const frozen=historicalSources([original],[],files);
+      attachments={...frozen,used:arr(original.sources)};
+    }else{
+      if (!isTemporaryChat(path.basename(dir)) && hasTemporaryFiles(body.files)) throw Error('临时附件只能用于临时对话。');
+      const refs=(body.files||[]).map(ref=>isWorkspaceId(ref?.scope)?files.copy(ref,path.basename(dir),{autoSelect:false}):ref);
+      attachments = await attachmentContext(refs,qa.q);
+    }
   }
   catch (error) { throw Object.assign(error,{status:400,code:'files'}); }
-  const selected=materialContext(dir,Array.isArray(body.materialIds)?body.materialIds:[]),memory=structured?projectMemory(dir,qa.thread||''):{text:'',entries:[]};
+  const topic=readJson(path.join(dir,'topic.json'));
+  const records=structured?qasOf(dir):[];
+  if(original){
+    const index=records.findIndex(record=>record.id===original.id);
+    if(index<0)throw Object.assign(Error('原回答已移除。'),{status:404,code:'regen_missing'});
+    records.splice(index);
+  }
+  const selected=original?{sources:[],text:''}:materialContext(dir,Array.isArray(body.materialIds)?body.materialIds:[]);
+  const memory=structured?projectMemory(dir,qa.thread||'',original?records:undefined):{text:'',entries:[]};
   qa.sources=[...selected.sources,...attachments.used];qa.knowledge='model-unverified';qa.memoryCoverage=memory.entries;
-  const topic = readJson(path.join(dir,'topic.json'));
-  const records=structured ? qasOf(dir) : [];
   const slug=path.basename(dir);
   let config;
   try { config=await providerConfig(); } catch { /* Start keeps the standard credential error. */ }
-  const options=config ? {config,fetcher:desktopHooks.fetcher} : null;
+  const options=regenerate?{preview:true}:config?{config,fetcher:desktopHooks.fetcher}:null;
   const conversation=structured ? await learningSession(contextFor(slug),slug,records,qa,options) : null;
   const previousSources=historicalSources(conversation?learningSourceRecords(conversation,records):[],qa.sources,files,6-attachments.images.length);
   qa.sources.push(...previousSources.sources);
@@ -1489,16 +1688,19 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
   const compatibilityHistory=conversation&&!question ? learningHistory(conversation) : '';
   let guidance = '';
   if (topic?.guided && structured) {
-    const {action,goal,context}=guidedThreadState(qa,records,topic,body.guideAction);
-    qa.guideGoal = goal;
+    const {action,goal,context}=guidedThreadState(qa,records,topic,original?.guideAction||body.guideAction);
+    qa.guideGoal = original?.guideGoal||goal;
     qa.guideAction = action;
-    const figure = guideFigureContext(dir, body.guideFigure);
+    const figure = guideFigureContext(dir, original?.guideFigure||body.guideFigure);
     if (figure) qa.guideFigure = figure.anchor;
     guidance = guidedInstruction(action,qa.guideGoal,[context,figure?.text].filter(Boolean).join('\n\n'),readPrompt('guided-tutor'));
   }
   const instructions=structured ? [learningPrompt(topic,qa,records,body),compatibilityHistory ? '【会话历史】\n'+compatibilityHistory : '', '【他现在问】\n'+qa.q] : [flatten(turns)];
   const prompt = [guidance,...instructions,attachments.text,selected.text,previousSources.text,memory.text,structured ? correctionRule+'\n'+citationRule : ''].filter(Boolean).join('\n');
-  const t=createTask('ask',{prompt,history,images:[...attachments.images,...previousSources.images],qa,guided:!!guidance,outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug:path.basename(dir),qa,title:qa.q,url:'/'+path.basename(dir)+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const busy=[...tasks.live.keys()].some(id=>{const task=tasks.tasks.get(id);return task.kind==='ask'&&task.meta.slug===slug&&(task.meta.qa?.thread||'')===(qa.thread||'');});
+  if(busy&&regenerate)throw Object.assign(Error('请等当前回答结束。'),{status:409,code:'running'});
+  if(original&&(guideQA(dir,qa.id)?.taskId||'')!==(original.taskId||''))throw Object.assign(Error('回答已更新，请重新选择。'),{status:409,code:'stale'});
+  const t=createTask('ask',{prompt,history,images:[...attachments.images,...previousSources.images],qa,guided:!!guidance,regenerate,baseTaskId:original?.taskId||'',outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug,qa,regenerate,title:qa.q,url:'/'+slug+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return t;
 }
 async function executeLearning(t,ctx) {
@@ -1506,17 +1708,21 @@ async function executeLearning(t,ctx) {
   let raw='',lastSave=0;
   const persist=(final=false,interrupted=false)=>{
     if(!projectDir(t.meta.slug))return;
-    const {qa,guided} = t.input;
+    const {qa,guided,regenerate} = t.input;
+    if(regenerate&&(!final||interrupted))return;
     const objects = scanObjects(raw);
     const blocks = toBlocks(raw,{learning:true,guided,objects,allowPlain:final});
     if (!blocks.length && !(interrupted && t.input.persistEmpty)) return;
     const file = guideQAFile(dir,qa.id);
     const old = readJson(file) || {};
+    if(regenerate&&(!old.id||(old.taskId||'')!==t.input.baseTaskId))throw Error('原回答已更新或移除，重新回答未保存。');
+    if(regenerate&&!blocks.some(block=>block.t==='text'&&str(block.md)))throw Error('没有收到新的正文，已保留原回答。');
     const meta = guided && final && !interrupted ? guideOptions(objects) : null;
     const saved = {
       ...old, ...qa, ...(old.retention!==undefined?{retention:old.retention}:{}), blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
       ...(meta ? {guideGoal:meta.goal || qa.guideGoal, guideOptions:meta.options} : {}),
     };
+    if(regenerate){delete saved.guideDiagram;delete saved.extra;}
     writeJson(file,saved);
     const drawing = meta && !blocks.some(block => block.t === 'view')
       && objects.find(object => object.t === 'visual' && object.kind === 'custom' && str(object.brief));
@@ -1569,10 +1775,10 @@ function guideFigureContext(dir,anchor) {
   };
 }
 
-function startGuideDiagram(dir,qa,brief='') {
+function startGuideDiagram(dir,qa,brief='',block) {
   const previous = tasks.tasks.get(qa.guideDiagram?.taskId);
-  if (previous && ['queued','running','completed'].includes(previous.status)) return previous;
-  const input = {qaId:qa.id,prompt:drawingInstruction(qa,brief)};
+  if (previous && (['queued','running'].includes(previous.status)||(previous.status==='completed'&&block===undefined))) return previous;
+  const input = {qaId:qa.id,block,prompt:drawingInstruction(qa,brief)};
   const task = createTask('guide-diagram',input,{slug:path.basename(dir),title:'图解 · '+short(qa.q,65),url:'/'+path.basename(dir)+'/#q='+qa.id});
   qa.guideDiagram = {taskId:task.id,status:'running'};
   writeJson(guideQAFile(dir,qa.id),qa);
@@ -1587,8 +1793,43 @@ async function requestGuideDiagram(req,res,dir) {
   if (!readJson(path.join(dir,'topic.json'))?.guided || !qa?.id || !qa.guideGoal || qa.generating || qa.interrupted) {
     return json(res,404,{message:'找不到可补图的学习回答。'});
   }
-  const task = startGuideDiagram(dir,qa,body?.brief);
+  const block=body?.block;
+  if(block!==undefined&&(!Number.isInteger(block)||qa.blocks?.[block]?.t!=='view'))return json(res,400,{message:'找不到这张图。'});
+  const figure=block===undefined?null:qa.blocks[block];
+  const brief=figure?[figure.title,figure.alt].filter(Boolean).join('。'):body?.brief;
+  const task = startGuideDiagram(dir,qa,brief,block);
   return json(res,202,{taskId:task.id,status:task.status});
+}
+
+async function exportLearningDemo(dir,answers){
+  if(answers.some(qa=>[...arr(qa.blocks),...arr(qa.extra).flatMap(item=>arr(item?.blocks))]
+    .some(block=>block?.kind==='steps'||(block?.kind==='chart'&&arr(block.scenarios).length>1))))return null;
+  const excerpt=answers.slice(0,8).map(qa=>'问：'+short(qa.q,240)+'\n答：'+short(answer(qa),700)).join('\n\n');
+  const prompt='【VibeLearning 导出互动网页】只从这些已经完成的问答中，选择一个适合分步演示的知识点。'
+    +'每一步展示一个可见的变化，正好够理解因果、几何、对照或过程。没有值得演示的内容时输出 {}。'
+    +'只返回一行 JSON：{"t":"view","kind":"steps","title":"简短标题","alt":"图意","steps":[{"md":"当步说明"}],"svg":"共享 SVG，带 viewBox"}。'
+    +'每一步有一句简洁说明，用 data-step="2" 或 data-step="2-3" 控制图形元素出现的范围，可用 data-visual-step="2" 将图中部位连到第二步。'
+    +'图中画轮廓、轨迹、相互位置或有意义的量，禁止把每一步换成一个文字方框。steps 有 2–6 项。保持讲义中的数字与条件。\n\n'+excerpt;
+  const run=runAgent({cwd:dir,prompt,fast:true});
+  let timer;
+  try{
+    const result=await Promise.race([run.done,new Promise(resolve=>{timer=setTimeout(()=>{run.kill();resolve(null);},14_000);})]);
+    return result&&!result.error?generatedGuideDiagram(result.text,true):null;
+  }finally{clearTimeout(timer);}
+}
+
+function generatedGuideDiagram(text,stepsOnly=false){
+  const objects=scanObjects(text);
+  const diagram=objects.map(structuredVisual).find(block=>block&&(!stepsOnly||block.kind==='steps'));
+  if(diagram)return diagram;
+  const candidate=objects.find(object=>object.t==='view'&&BLOCK_KINDS.has(object.kind)&&(!stepsOnly||object.kind==='steps'));
+  const svg=stripUnsafeSVG(candidate?.svg);
+  if(!/<(?:path|rect|circle|ellipse|line|polygon|polyline|text|use)\b/.test(svg))return null;
+  const steps=arr(candidate.steps).slice(0,6).filter(step=>str(step?.md)||str(step?.say))
+    .map(step=>({md:short(step.md,500),say:short(step.say,500)}));
+  if(candidate.kind==='steps'&&steps.length<2)return null;
+  return {t:'view',kind:candidate.kind,title:short(candidate.title,100),alt:short(candidate.alt,320),svg,
+    ...(candidate.kind==='steps'?{steps}:{})};
 }
 
 async function executeGuideDiagram(task,ctx) {
@@ -1599,7 +1840,8 @@ async function executeGuideDiagram(task,ctx) {
     const qa = current();
     if (!qa || qa.guideDiagram?.taskId !== task.id) return false;
     if (diagram && !arr(qa.blocks).some(block => block.guideTask === task.id)) {
-      qa.blocks = [...arr(qa.blocks),{...diagram,guideTask:task.id}];
+      const next={...diagram,guideTask:task.id,...(task.input.block===undefined?{}:{replacesFigure:true})};
+      qa.blocks=task.input.block===undefined?[...arr(qa.blocks),next]:arr(qa.blocks).map((item,index)=>index===task.input.block?next:item);
     }
     qa.guideDiagram = {taskId:task.id,status,...(status === 'running' ? {startedAt:task.startedAt} : {}),...(message ? {message} : {})};
     writeJson(guideQAFile(dir,id),qa);
@@ -1611,18 +1853,7 @@ async function executeGuideDiagram(task,ctx) {
     const result = await run.done;
     ctx.check();
     if (result.error) throw failed(result);
-    const objects = scanObjects(result.text);
-    let diagram = objects.map(structuredVisual).find(Boolean);
-    if (!diagram) {
-      const candidate = objects.find(object => object.t === 'view' && BLOCK_KINDS.has(object.kind));
-      const svg = stripUnsafeSVG(candidate?.svg);
-      const steps = arr(candidate?.steps).slice(0,6).filter(step => str(step?.md) || str(step?.say))
-        .map(step => ({md:short(step.md,500),say:short(step.say,500)}));
-      const drawable = /<(?:path|rect|circle|ellipse|line|polygon|polyline|text|use)\b/.test(svg);
-      if (drawable && (candidate.kind === 'draw' || steps.length >= 2)) {
-        diagram = {t:'view',kind:candidate.kind,title:short(candidate.title,100),alt:short(candidate.alt,320),svg,...(candidate.kind === 'steps' ? {steps} : {})};
-      }
-    }
+    const diagram=generatedGuideDiagram(result.text);
     if (!diagram) throw Error('这次没有生成可显示的图，可以重试。');
     if (!update('completed','',diagram)) throw Error('这条学习回答已不存在。');
     task.timings.firstDiagramMs = Date.now()-task.startedAt;
