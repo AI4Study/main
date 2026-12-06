@@ -2,11 +2,12 @@ name: Release Windows installers
 on:
   push:
     tags: ['v*']
+    branches: ['release/**']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: release-windows-${{ github.ref }}
+  group: release-windows
   cancel-in-progress: false
 jobs:
   windows:

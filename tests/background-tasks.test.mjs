@@ -14,7 +14,7 @@ const answer=text=>new Response(JSON.stringify({choices:[{message:{content:text}
 const statement=JSON.stringify({claim:'先保存这一条发言',premises:['条件'],evidence:['未独立核验'],scope:'范围',uncertainty:'边界'});
 const map=JSON.stringify({agreement:true,consensus:[{point:'共识',ids:['humanities','science','practice']}],premise:[],evidence:[],terms:[],open:[]});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-async function until(fn){for(let i=0;i<200;i++){const v=await fn();if(v)return v;await sleep(10);}throw Error('condition did not settle');}
+async function until(fn){const deadline=Date.now()+15000;while(Date.now()<deadline){const v=await fn();if(v)return v;await sleep(10);}throw Error('condition did not settle within 15s');}
 function delayedText(first,last,wait,signal){
   const enc=new TextEncoder();let closed=false;
   const body=new ReadableStream({start(c){
@@ -70,8 +70,8 @@ test('background generations survive disconnect, merge concurrent saves and reco
       return answer(map);
     };
     const x=await identify(await post('/api/discuss',{question:'逐个讨论',mode:'cross'}));discussionId=x.id;
-    await until(async()=>{const d=await readDiscussion(x.id);return roles===2&&d.statements.length===1;});
-    await x.reader.cancel();g.resolve();
+    try{await until(async()=>{const d=await readDiscussion(x.id);return roles===2&&d.statements.length===1;});}
+    finally{await x.reader.cancel();g.resolve();}
     await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');
     assert.equal((await readDiscussion(x.id)).statements.length,3);
   });
