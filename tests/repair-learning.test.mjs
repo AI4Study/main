@@ -16,6 +16,8 @@ test('repair flows preserve actionable state through the real local engine',asyn
   const engine = await startLearningEngine({
     root,port:0,provider:{config:()=>config},fetcher:async (_url,options) => {
       const prompt = JSON.parse(options.body).messages[1].content;
+      // Background map calls are covered separately; these assertions target tutor turns.
+      if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});
       prompts.push(prompt);
       if (prompt.includes('Quick error marker') && failQuick) return new Response('',{status:401});
       let value;

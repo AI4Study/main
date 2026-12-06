@@ -2,16 +2,16 @@
 
 App 名称：**一问生枝**。一个基于 Electron 的 AI 学习工作台：先看清不同观点，再把不懂的概念一步步讲懂。
 
-当前版本：**v1.1.0**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
+当前版本：**v1.1.1**。`main` 以仓库根目录的 Electron 程序为主框架；原网页版保留在 [`web/`](web/)。
 
 ## 直接下载安装
 
-在 [v1.1.0 发布页](https://github.com/AI4Study/main/releases/tag/v1.1.0) 下载安装包：
+在 [v1.1.1 发布页](https://github.com/AI4Study/main/releases/tag/v1.1.1) 下载安装包：
 
-- **Apple 芯片 Mac**：下载 `Yiwen-Shengzhi-1.1.0-mac-arm64.dmg`，打开后将应用拖进 Applications。
-- **Windows x64**：下载 `Yiwen-Shengzhi-Setup-1.1.0-x64.exe`，双击一键安装；免安装使用 `Yiwen-Shengzhi-Portable-1.1.0-x64.exe`。
+- **Apple 芯片 Mac**：下载 `Yiwen-Shengzhi-1.1.1-mac-arm64.dmg`，打开后将应用拖进 Applications。
+- **Windows x64**：下载 `Yiwen-Shengzhi-Setup-1.1.1-x64.exe`，双击一键安装；免安装使用 `Yiwen-Shengzhi-Portable-1.1.1-x64.exe`。
 
-升级保留本机学习记录和模型设置；macOS若无法解密原密钥，需要重新填写API Key。当前安装包尚未配置开发者签名与公证，首次下载运行可能出现系统来源提示。完整说明见 [发布说明](docs/releases/v1.1.0.md)。
+升级保留本机学习记录和模型设置；macOS若无法解密原密钥，需要重新填写API Key。当前安装包尚未配置开发者签名与公证，首次下载运行可能出现系统来源提示。完整说明见 [发布说明](docs/releases/v1.1.1.md)。
 
 | 工作区 | 用途 |
 | --- | --- |
@@ -20,7 +20,7 @@ App 名称：**一问生枝**。一个基于 Electron 的 AI 学习工作台：�
 
 两个模式共用聊天输入区，切换时分别保留草稿，共享材料、来源记录和模型连接。学习页的回答完成后，点击回答下方的「生成离线学习页」，即可下载这条回答的互动 HTML。
 
-## 1.1.0：项目目录与逐轮讨论
+## 1.1.1：项目目录与逐轮讨论
 
 - Windows 合并标题栏与应用主题，移除原生菜单白色横条；点击顶部「⋯」或按 F10 打开菜单，保留系统窗口控制按钮。工作台提问标题分别使用 🌿 分枝和 🌱 延伸。
 

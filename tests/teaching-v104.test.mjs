@@ -29,7 +29,9 @@ test('editable tutor, independent guided branches and evidence-preserving summar
  };
  await write('discussions/debate.json',discussion);
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},readPrompt:id=>prompts.read(id),homePage:desktopHome,onRequest:desktopHTTP(prompts,root),fetcher:async(_url,options)=>{
-  const prompt=JSON.parse(options.body).messages.at(-1).content;requests.push(prompt);
+  const prompt=JSON.parse(options.body).messages.at(-1).content;
+  if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});
+  requests.push(prompt);
   let content;
   if(prompt.startsWith('为已经回答的学习问题补一张小图'))content=JSON.stringify({t:'view',kind:'draw',title:'分支补图',alt:'分母的范围',svg:'<svg viewBox="0 0 80 80"><rect width="20" height="20"/></svg>'});
   else if(prompt.startsWith('你是整理者')||prompt.startsWith('整理这条学习分支'))content=correction+'【资料:M-selected-1】 摘要第 '+requests.length+' 轮。';
