@@ -161,6 +161,7 @@ body.chat-app .chat-sidebar :is(.mode,.navitem,.set):hover, body.chat-app .chat-
 .chat-selection-toolbar button:hover:not(:disabled) { border-color:var(--accent); color:var(--ink); }
 .chat-selection-toolbar .chat-selection-delete { color:var(--r-contrast); }
 .chat-selection-toolbar .chat-selection-count { color:var(--ink-3); font-size:12px; }
+.chat-selection-toggle { margin-left:auto; }
 .chat-record-row:hover,.chat-record-row:focus-within { background:var(--accent-soft); }
 .chat-record-title { display:flex; align-items:center; gap:5px; flex:1; min-width:0; }
 .chat-record-title-text { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -188,6 +189,8 @@ body.chat-app .chat-sidebar :is(.mode,.navitem,.set):hover, body.chat-app .chat-
 .chat-record-dialog .chat-record-description { overflow-wrap:anywhere; color:var(--ink-2); }
 .chat-record-error:empty { display:none; }
 .chat-record-dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+.chat-record-project-label { display:grid; gap:8px; margin-top:16px; font-size:14px; }
+.chat-record-project-label select { box-sizing:border-box; width:100%; }
 .chat-action-button,#history-trash {
   min-height:35px; padding:5px 12px; border:1px solid var(--rule); border-radius:7px;
   color:var(--ink); background:var(--sheet); font:inherit; cursor:pointer;

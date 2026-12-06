@@ -67,8 +67,11 @@
     }
     for(const toolbar of selectionToolbars){
       const disabled=toolbar.dataset.deleted==='true';toolbar.hidden=disabled;
-      const toggle=toolbar.querySelector('[data-selection-toggle]'),all=toolbar.querySelector('[data-selection-all]'),remove=toolbar.querySelector('[data-selection-delete]'),cancel=toolbar.querySelector('[data-selection-cancel]'),count=toolbar.querySelector('[data-selection-count]');
-      toggle.hidden=selectionEnabled;all.hidden=remove.hidden=cancel.hidden=count.hidden=!selectionEnabled;remove.disabled=selectedRecords.size===0;
+      const toggle=toolbar.querySelector('[data-selection-toggle]'),all=toolbar.querySelector('[data-selection-all]'),pin=toolbar.querySelector('[data-selection-pin]'),project=toolbar.querySelector('[data-selection-project]'),remove=toolbar.querySelector('[data-selection-delete]'),cancel=toolbar.querySelector('[data-selection-cancel]'),count=toolbar.querySelector('[data-selection-count]');
+      toggle.hidden=selectionEnabled;all.hidden=pin.hidden=project.hidden=remove.hidden=cancel.hidden=count.hidden=!selectionEnabled;
+      const selected=[...selectedRecords.values()];
+      all.disabled=selectedRecords.size===0;pin.disabled=project.disabled=remove.disabled=selectedRecords.size===0;
+      pin.textContent=selected.length&&selected.every(item=>item.pinnedAt)?'取消置顶所选':'置顶所选';
       const root=toolbar.dataset.scope==='history'?page:aside?.querySelector('[data-chat-items]');
       const records=[...(root?.querySelectorAll('.chat-record-row[data-can-delete="true"]')||[])].map(row=>recordItems.get(row.dataset.recordKey)).filter(Boolean);
       all.textContent=records.length&&records.every(item=>selectedRecords.has(recordKey(item)))?'取消本页':'全选本页';count.textContent='已选 '+selectedRecords.size+' 条';
@@ -80,10 +83,12 @@
     const toolbar=node('div','chat-selection-toolbar');toolbar.dataset.scope=scope;
     const toggle=button('多选','chat-selection-toggle');toggle.dataset.selectionToggle='';
     const all=button('全选本页','chat-selection-all');all.dataset.selectionAll='';all.hidden=true;
+    const pin=button('置顶所选','chat-selection-pin');pin.dataset.selectionPin='';pin.hidden=true;pin.disabled=true;
+    const project=button('加入项目','chat-selection-project');project.dataset.selectionProject='';project.hidden=true;project.disabled=true;
     const remove=button('删除所选','chat-selection-delete');remove.dataset.selectionDelete='';remove.hidden=true;remove.disabled=true;
     const cancel=button('取消','chat-selection-cancel');cancel.dataset.selectionCancel='';cancel.hidden=true;
     const count=node('span','chat-selection-count','已选 0 条');count.dataset.selectionCount='';count.hidden=true;
-    toolbar.append(toggle,all,remove,cancel,count);selectionToolbars.push(toolbar);
+    toolbar.append(toggle,all,pin,project,remove,cancel,count);selectionToolbars.push(toolbar);
     toggle.addEventListener('click',()=>setSelectionMode(true));cancel.addEventListener('click',()=>setSelectionMode(false));
     all.addEventListener('click',()=>{
       const root=scope==='history'?page:aside?.querySelector('[data-chat-items]');
@@ -91,6 +96,8 @@
       const complete=items.length&&items.every(item=>selectedRecords.has(recordKey(item)));
       for(const item of items){const key=recordKey(item);if(complete)selectedRecords.delete(key);else selectedRecords.set(key,item);}updateSelectionUI();
     });
+    pin.addEventListener('click',()=>bulkPin([...selectedRecords.values()],pin));
+    project.addEventListener('click',()=>askBulkProject([...selectedRecords.values()],project));
     remove.addEventListener('click',()=>askBulkDelete([...selectedRecords.values()],remove));return toolbar;
   }
   function announce(message) {
@@ -197,6 +204,56 @@
       if(current)location.replace(current.kind==='learning'?newURL('learning'):'/');
       else if(page)await refreshHistoryPage();
     });
+  }
+
+  async function bulkPin(items,control){
+    if(!items.length||control.disabled)return;
+    const pinned=items.every(item=>item.pinnedAt);
+    control.disabled=true;
+    const results=await Promise.allSettled(items.map(async item=>{
+      const params=new URLSearchParams({kind:item.kind,id:item.id}),response=await fetch('/api/chat-history?'+params,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({pinned:!pinned})}),result=await response.json();
+      if(!response.ok)throw Error(result.message||'置顶操作失败');
+      return item;
+    }));
+    const changed=results.filter(result=>result.status==='fulfilled').map(result=>result.value),failed=results.length-changed.length,at=pinned?'':new Date().toISOString();
+    for(const item of changed){const updated={...item,pinnedAt:at};selectedRecords.set(recordKey(item),updated);recordItems.set(recordKey(item),updated);}
+    updateSelectionUI();document.dispatchEvent(new Event('chat-history-changed'));
+    announce((pinned?'已取消置顶 ':'已置顶 ')+changed.length+' 条'+(failed?'，'+failed+' 条操作失败':'')+'。');
+    if(page)await refreshHistoryPage();
+  }
+
+  async function askBulkProject(items,trigger){
+    if(!items.length||trigger.disabled)return;
+    trigger.disabled=true;
+    try{
+      const response=await fetch('/api/workspaces?view=active',{cache:'no-store'}),data=await response.json();
+      if(!response.ok)throw Error(data.message||'读取项目失败');
+      if(!data.workspaces?.length)throw Error('还没有可加入的项目，请先创建项目。');
+      const form=node('form'),label=node('label','chat-record-project-label','加入项目'),select=node('select','chat-record-project-select');
+      select.setAttribute('aria-label','选择要加入的项目');label.append(select);
+      for(const workspace of data.workspaces){const option=node('option',null,workspace.title);option.value=workspace.id;select.append(option);}
+      const status=node('p','chat-record-error');status.setAttribute('role','status');
+      const footer=node('div','chat-record-dialog-actions'),cancel=button('取消','chat-action-button'),confirm=button('加入项目','chat-action-button is-primary');confirm.type='submit';footer.append(cancel,confirm);form.append(label,status,footer);
+      if(!recordDialog){recordDialog=node('dialog','chat-settings chat-record-dialog');recordDialog.setAttribute('aria-labelledby','chat-record-dialog-title');document.body.append(recordDialog);}
+      const heading=node('h2',null,'批量加入项目');heading.id='chat-record-dialog-title';recordDialog.replaceChildren(heading,form);
+      cancel.addEventListener('click',()=>recordDialog.close());recordDialog.onclose=()=>{if(trigger.isConnected)trigger.focus();};recordDialog.oncancel=event=>{if(confirm.disabled)event.preventDefault();};
+      recordDialog.showModal();select.focus();
+      form.addEventListener('submit',async event=>{
+        event.preventDefault();if(confirm.disabled)return;confirm.disabled=cancel.disabled=select.disabled=true;status.textContent='正在加入项目…';
+        let joined=0,failed=0;
+        for(const [index,item] of items.entries()){
+          status.textContent='正在加入项目 '+(index+1)+' / '+items.length+'…';
+          try{
+            const result=await fetch('/api/workspaces/'+encodeURIComponent(select.value)+'/members',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:item.kind,id:item.id})}),body=await result.json();
+            if(!result.ok)throw Error(body.message||'加入项目失败');joined++;
+          }catch{failed++;}
+        }
+        recordDialog.close();document.dispatchEvent(new Event('chat-history-changed'));
+        announce('已将 '+joined+' 条对话加入项目'+(failed?'，'+failed+' 条操作失败':'')+'。');
+        if(page)await refreshHistoryPage();
+      });
+    }catch(error){announce(error.message);}
+    finally{trigger.disabled=false;}
   }
 
   function showRecordMenu(item,trigger) {
