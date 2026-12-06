@@ -6,11 +6,31 @@ import {unzipSync} from 'fflate';
 import {extractPdf} from './pdf-document.mjs';
 const require=createRequire(import.meta.url);
 export const EXTENSIONS=['pdf','pptx','ppt','docx','doc','xlsx','odt','odp','ods','txt','md','csv','tsv','json','jsonl','yaml','yml','xml','html','htm','log','tex','bib','ini','toml','py','js','mjs','ts','java','c','cpp','h','cs','r','sql','ps1','sh','svg','png','jpg','jpeg','webp','gif','bmp'];
-export const MAX_UPLOAD=25*1024*1024;
-const MAX_IMAGES=8;
+export const MAX_UPLOAD=100*1024*1024;
+const MAX_IMAGES=48;
 const elements=(node,local)=>Array.from(node.getElementsByTagName('*')).filter(n=>n.localName===local);
 function xml(data){const s=Buffer.from(data||'').toString('utf8');if(/<!DOCTYPE|<!ENTITY/i.test(s))throw Error('文件包含不支持的 XML 外部实体');return new DOMParser({onError:()=>{throw Error('Office 文件 XML 损坏');}}).parseFromString(s,'application/xml');}
 const paragraphs=doc=>elements(doc,'p').map(p=>elements(p,'t').map(n=>n.textContent).join('')).filter(Boolean).join('\n');
+function contentParts(node){
+ const parts=[];
+ const walk=n=>{
+  if(n.localName==='tbl'){
+   const rows=Array.from(n.childNodes).filter(c=>c.localName==='tr');
+   parts.push({node:n,table:true,text:rows.map(row=>Array.from(row.childNodes).filter(c=>c.localName==='tc').map(cell=>paragraphs(cell).replace(/\n/g,' / ')).join(' | ')).join('\n')});
+  }else if(n.localName==='p')parts.push({node:n,text:elements(n,'t').map(t=>t.textContent).join('')});
+  else for(const child of Array.from(n.childNodes||[]))walk(child);
+ };
+ walk(node);return parts;
+}
+function chartText(doc){
+ return elements(doc,'ser').map((series,index)=>{
+  const direct=name=>Array.from(series.childNodes).find(n=>n.localName===name);
+  const title=(direct('tx')?elements(direct('tx'),'v')[0]?.textContent:'')||'系列 '+(index+1);
+  const points=node=>new Map(elements(node||{getElementsByTagName:()=>[]},'pt').slice(0,600).map(p=>[p.getAttribute('idx'),elements(p,'v')[0]?.textContent||'']));
+  const categories=points(direct('cat')||direct('xVal')),values=points(direct('val')||direct('yVal'));
+  return values.size?'系列：'+title+'\n'+[...values].map(([key,value])=>(categories.get(key)||'点 '+(Number(key)+1))+' | '+value).join('\n'):'';
+ }).filter(Boolean).join('\n');
+}
 function officeZip(buffer){
  let end=-1;for(let i=buffer.length-22;i>=Math.max(0,buffer.length-65557);i--)if(buffer.readUInt32LE(i)===0x06054b50){end=i;break;}
  if(end<0)throw Error('Office 文件不是有效的压缩文档');
@@ -18,7 +38,7 @@ function officeZip(buffer){
  if(count>10000)throw Error('Office 文件内的条目过多');
  for(let i=0;i<count;i++){
   if(at+46>buffer.length||buffer.readUInt32LE(at)!==0x02014b50)throw Error('Office 压缩目录损坏');
-  const size=buffer.readUInt32LE(at+24);total+=size;if(size>40e6||total>100e6)throw Error('文件解压后过大，请拆成较小文件');
+  const size=buffer.readUInt32LE(at+24);total+=size;if(size>MAX_UPLOAD||total>200*1024*1024)throw Error('文件解压后过大，请拆成较小文件（单条目 100MB，总计 200MB）');
   at+=46+buffer.readUInt16LE(at+28)+buffer.readUInt16LE(at+30)+buffer.readUInt16LE(at+32);
  }
  return unzipSync(buffer,{filter:f=>/\.(xml|rels|png|jpe?g|webp|gif|bmp)$/i.test(f.name)});
@@ -45,10 +65,10 @@ function raster(buffer){return buffer.subarray(0,8).equals(Buffer.from([137,80,7
 export async function parseFile(file,name,out,{renderPages=[]}={}){
  const buffer=fs.readFileSync(file),ext=path.extname(name).slice(1).toLowerCase();
  if(!EXTENSIONS.includes(ext))throw Error('暂不支持这个格式，请转换成 PDF、PPTX、DOCX 或常见图片');
- if(!buffer.length||buffer.length>MAX_UPLOAD)throw Error('文件为空或超过 25MB');
+ if(!buffer.length||buffer.length>MAX_UPLOAD)throw Error('文件为空或超过 100MB');
  fs.mkdirSync(out,{recursive:true});const units=[],images=[],warnings=[];let characters=0,truncated=false;
  const add=(label,value)=>{const text=String(value||'').replace(/\u0000/g,'').trim();characters+=text.length;units.push({index:units.length+1,label,text});};
- const addImage=async(bytes,label)=>{if(images.length>=MAX_IMAGES){truncated=true;return;}if(!raster(bytes))return;const data=await image(bytes),name='image-'+(images.length+1)+'.jpg';fs.writeFileSync(path.join(out,name),data);images.push({name,label,mime:'image/jpeg',bytes:data.length});};
+ const addImage=async(bytes,label,unit)=>{if(images.length>=MAX_IMAGES){truncated=true;return;}if(!raster(bytes))return;const data=await image(bytes),name='image-'+(images.length+1)+'.jpg';fs.writeFileSync(path.join(out,name),data);images.push({name,label,mime:'image/jpeg',bytes:data.length,...(unit?{unit}:{})});};
  if(['png','jpg','jpeg','webp','gif','bmp'].includes(ext)){
   if(!raster(buffer))throw Error('文件内容与图片格式不符');await addImage(buffer,'图片 1');add('图片 1','');warnings.push('图片尚未转写；可发送原图给视觉模型，或点击「模型识图 / OCR」保存文字。');
  }else if(ext==='pdf'){
@@ -60,19 +80,33 @@ export async function parseFile(file,name,out,{renderPages=[]}={}){
    const links=rels(z,'ppt/_rels/presentation.xml.rels'),ids=elements(xml(z['ppt/presentation.xml']),'sldId');
    for(const [i,id] of ids.entries()){
     const t=links.get(id.getAttribute('r:id'));if(!t)continue;const slide=target('ppt',t);if(!z[slide])continue;
-    let text=paragraphs(xml(z[slide]));const sr=rels(z,path.posix.join(path.posix.dirname(slide),'_rels',path.posix.basename(slide)+'.rels'));
+    const doc=xml(z[slide]);
+    let text=contentParts(doc).map(part=>part.text).filter(Boolean).join('\n');const sr=rels(z,path.posix.join(path.posix.dirname(slide),'_rels',path.posix.basename(slide)+'.rels'));
     for(const t of sr.values()){
      const f=target(path.posix.dirname(slide),t);
      if(/notesSlide\d+\.xml$/.test(f)&&z[f])text+='\n讲者备注：\n'+paragraphs(xml(z[f]));
-     if(/\/media\//.test(f)&&z[f])await addImage(Buffer.from(z[f]),'幻灯片 '+(i+1)+' 内图片');
+     if(/\/media\//.test(f)&&z[f])await addImage(Buffer.from(z[f]),'幻灯片 '+(i+1)+' 内图片',units.length+1);
+     if(/\/charts\/chart\d+\.xml$/.test(f)&&z[f]){
+      const data=chartText(xml(z[f]));
+      if(data)text+='\n图表保存数据（未重新计算，最多每系列 600 点）：\n'+data;
+     }
     }
     add('幻灯片 '+(i+1),text);
+    if(!text.trim())units.at(-1).needsVision=true;
    }
-   warnings.push('已提取幻灯片文字、表格文字、讲者备注和可识别图片；SmartArt、图表及动画可能需要另存 PDF 后核对。');
+   warnings.push('已提取幻灯片文字、表格行列、讲者备注、图表缓存数据和可识别图片；缓存可能过期，SmartArt、图表布局及动画请另存 PDF 核对。');
   }else if(ext==='docx'){
    if(!z['word/document.xml'])throw Error('文件不是有效的 DOCX，或已加密');
-   elements(xml(z['word/document.xml']),'p').forEach((p,i)=>add('段落 '+(i+1),elements(p,'t').map(n=>n.textContent).join('')));
-   for(const [name,data] of Object.entries(z))if(/^word\/media\//.test(name))await addImage(Buffer.from(data),'文档内图片');
+   const links=rels(z,'word/_rels/document.xml.rels');let paragraph=0,table=0;
+   for(const part of contentParts(xml(z['word/document.xml']))){
+    const label=part.table?'表格 '+(++table):'段落 '+(++paragraph);
+    add(label,part.text);
+    for(const blip of elements(part.node,'blip')){
+     const t=links.get(blip.getAttribute('r:embed'));if(!t)continue;
+     const f=target('word',t);if(z[f])await addImage(Buffer.from(z[f]),label+' 内图片',units.length);
+    }
+   }
+   warnings.push('已按正文顺序保留段落与表格行列；合并单元格、复杂公式和浮动排版请核对原文件或另存 PDF。');
   }else if(ext==='xlsx'){
    if(!z['xl/workbook.xml'])throw Error('文件不是有效的 XLSX，或已加密');
    const strings=z['xl/sharedStrings.xml']?elements(xml(z['xl/sharedStrings.xml']),'si').map(n=>elements(n,'t').map(t=>t.textContent).join('')):[];
@@ -110,6 +144,6 @@ export async function parseFile(file,name,out,{renderPages=[]}={}){
   const lines=text.split(/\r?\n/);for(let i=0;i<lines.length;i+=80)add('行 '+(i+1)+'–'+Math.min(i+80,lines.length),lines.slice(i,i+80).join('\n'));
  }
  if(!units.some(u=>u.text)&&!images.length)throw Error('没有提取到可用文字或图片，请转换为 PDF 或常见图片格式');
- if(truncated)warnings.push('只保留前 8 张内嵌图片，已解析的文字仍可全文检索。');
- return {format:ext,tool:ext==='ppt'?'CFB / MS-PPT':ext==='doc'?'word-extractor':images.length&&units.every(u=>!u.text)?'内置图片解码器':'内置 Office / 文本解析器',units,images,warnings,characters};
+ if(truncated)warnings.push('只保留前 '+MAX_IMAGES+' 张内嵌图片，已解析的文字仍可全文检索；较后图片请将相应页面另存 PDF 或图片。');
+ return {format:ext,parserVersion:2,tool:ext==='ppt'?'CFB / MS-PPT':ext==='doc'?'word-extractor':images.length&&units.every(u=>!u.text)?'内置图片解码器':'内置 Office / 文本解析器',units,images,warnings,characters};
 }

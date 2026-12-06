@@ -3,12 +3,27 @@
   const blockPattern = /^(?: {0,3}\$\$([^\S\r\n]*[\s\S]+?)\$\$(?=[\t ]*(?:\n|$))| {0,3}\\\[([\s\S]+?)\\\](?=[\t ]*(?:\n|$))| {0,3}(\\begin\{(align\*?|equation\*?|gather\*?|alignat\*?)\}[\s\S]+?\\end\{\4\}))[ \t]*(?:\n|$)/;
   const inlinePattern = /^(?:\\\(((?:[^\\\n]|\\(?!\))[^\n])+?)\\\)|\$(?!\$|\s)((?:\\[^\n]|[^\\$\n\x60])+?)(?<!\s)\$(?![$\d]))/;
   const doubled = /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])/;
+  // Some models omit delimiters around mixed Unicode/TeX equations. Only infer
+  // compact, balanced runs with an explicit TeX command or braced exponent.
+  const bareRuns = /[A-Za-z0-9\u0370-\u03ff\\][A-Za-z0-9\u0370-\u03ff\u2200-\u22ff\\^_{}()[\]+*=<>/|.,!−–-]+/gu;
+  function bareMath(source) {
+    const raw = source.match(new RegExp('^(?:' + bareRuns.source + ')','u'))?.[0]?.replace(/[.,!]+$/,'');
+    if (!raw || raw.length > 2000 || !/(?:[\^_]\{|\\(?:d?frac|sqrt|sum|prod|int|lim|Gamma)\b)/.test(raw)) return;
+    if (/\.(?:pdf|docx?|pptx?|xlsx?|tex|js|py)\b/i.test(raw)) return;
+    const stack = [];
+    for (const char of raw) {
+      if ('{(['.includes(char)) stack.push(char);
+      if ('})]'.includes(char) && stack.pop() !== {'}':'{',')':'(',']':'['}[char]) return;
+    }
+    if (stack.length) return;
+    return { type:'studyBareMath', raw, tex:raw, display:false };
+  }
 
   function formula(tex, display, raw) {
     try {
       return katex.renderToString(tex, { displayMode: display, throwOnError: true, trust: false, strict: 'ignore', maxSize: 20, maxExpand: 500 });
     } catch {
-      return '<code class="math-source">' + escape(raw.trim()) + '</code>';
+      return '<span class="math-fallback" title="公式格式暂无法识别，已保留原文"><span class="math-warning">公式未渲染 · </span><code class="math-source">' + escape(String(raw || tex).trim()) + '</code></span>';
     }
   }
   function token(source, name, display, pattern) {
@@ -44,6 +59,15 @@
           return token(source, 'studyInlineMath', true, doubled) || token(source, 'studyInlineMath', false, inlinePattern);
         },
         renderer: render,
+      },
+      {
+        name:'studyBareMath', level:'inline',
+        start(source) {
+          for (const match of source.matchAll(bareRuns)) if (bareMath(match[0])) return match.index;
+          return -1;
+        },
+        tokenizer:bareMath,
+        renderer:render,
       },
     ]});
   }

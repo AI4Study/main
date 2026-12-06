@@ -39,6 +39,12 @@ test('chat math keeps currency and code literal and works with embedded offline 
   assert.match(body,/<code class="language-tex">\$保留\$/);
   assert.match(browser.StudyMath.inline('$\\invalidcontrol$'),/math-source/);
   assert.doesNotMatch(browser.StudyMath.formula('\\href{https://example.test}{x}',false,''),/<a\b/);
+  const mixed = browser.StudyMath.markdown('Weierstrass 乘积1/Γ(z)=ze^{γz}∏(1+z/n)e^{-z/n}刻画了整函数。');
+  assert.equal((mixed.match(/class="katex"/g)||[]).length,1);
+  assert.match(mixed,/application\/x-tex">1\/Γ\(z\)=ze\^\{γz\}∏/);
+  assert.match(mixed,/刻画了整函数/);
+  assert.doesNotMatch(browser.StudyMath.markdown('普通文件 report_2026.pdf 和代码 `e^{x}`。\n```tex\ne^{x}\n```'),/class="katex"/);
+  assert.match(browser.StudyMath.inline('$\\invalidcontrol$'),/公式未渲染/);
 
   const offline = standaloneHTML({title:'公式',groups:[{items:[{q:'例子',blocks:[{t:'text',md:markdown}]}]}]});
   assert.match(offline,/font-src data:/);

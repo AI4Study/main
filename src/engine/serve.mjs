@@ -191,7 +191,8 @@ async function handle(req, res) {
   if (!ALLOWED_HOSTS.includes(req.headers.host)) return json(res, 403, { error: 'host' });
   if (req.method !== 'GET') {
     if (!ALLOWED_HOSTS.some((h) => req.headers.origin === 'http://' + h)) return json(res, 403, { error: 'origin' });
-    if (req.method !== 'DELETE' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) return json(res, 415, { error: 'type' });
+    const binaryUpload=req.method==='POST'&&/^\/api\/files(?:\?|$)/.test(req.url)&&String(req.headers['content-type']??'').split(';')[0].trim()==='application/octet-stream';
+    if (req.method !== 'DELETE' && !binaryUpload && !String(req.headers['content-type'] ?? '').startsWith('application/json')) return json(res, 415, { error: 'type' });
   }
   const url = new URL(req.url, BASE);
   if (await desktopHooks.onRequest?.(req, res, url)) return;
@@ -1912,8 +1913,14 @@ async function fileAPI(req,res,url,parts){
  try{
   if(req.method==='GET'&&!id)return json(res,200,{files:files.summaries(scope),formats:EXTENSIONS,maxBytes:MAX_UPLOAD});
   if(req.method==='POST'&&!id){
-   const b=await readBody(req,res,36*1024*1024);if(b===undefined)return;
-   const record=files.upload(scope,b.name,b.base64,b.relativePath);
+   let record;
+   if(req.headers['content-type']?.split(';')[0].trim()==='application/octet-stream'){
+    const bytes=await readBytes(req,res,MAX_UPLOAD);if(bytes===undefined)return;
+    record=files.uploadBytes(scope,decodeURIComponent(req.headers['x-file-name']||''),bytes,decodeURIComponent(req.headers['x-file-path']||''));
+   }else{
+    const b=await readBody(req,res,Math.ceil(MAX_UPLOAD/3)*4+8192);if(b===undefined)return;
+    record=files.upload(scope,b.name,b.base64,b.relativePath);
+   }
    if(record.opaque)return json(res,201,{id:record.id,opaque:true});
    const t=createTask('file-parse',{scope,id:record.id,options:{}},{fileScope:scope,fileId:record.id,title:'解析：'+record.name,url:scope==='library'?'/?files=1':'/'+scope+'/?files=1'});
    files.write(scope,record.id,{...record,taskId:t.id});launchTask(t);return json(res,202,{id:record.id,taskId:t.id});
@@ -2064,26 +2071,41 @@ function flatten(turns) {
 }
 
 // ---------- 小工具 ----------
-function readBody(req, res, limit=MAX_BODY) {
+function readBytes(req, res, limit) {
   return new Promise((resolve) => {
     let size = 0;
     const chunks = [];
+    let finished = false;
+    const fail = (code,error,message) => {
+      if(finished)return;
+      finished=true;
+      chunks.length=0;
+      if(!res.destroyed)json(res,code,{error,message});
+      resolve(undefined);
+      req.resume();
+    };
+    if(Number(req.headers['content-length'])>limit){fail(413,'too_large','上传内容超过允许大小');return;}
+    req.on('aborted',()=>fail(400,'aborted','上传已中断'));
+    req.on('error',()=>fail(400,'upload','文件读取失败'));
     req.on('data', (c) => {
+      if(finished)return;
       size += c.length;
       if (size > limit) {
-        json(res, 413, { error: 'too_large' });
-        req.destroy();
-        resolve(undefined);
+        fail(413,'too_large','上传内容超过允许大小');
       } else chunks.push(c);
     });
     req.on('end', () => {
-      if (size > limit) return;
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch {
-        json(res, 400, { error: 'json' });
-        resolve(undefined);
-      }
+      if(finished)return;
+      finished=true;
+      resolve(Buffer.concat(chunks));
     });
   });
+}
+async function readBody(req, res, limit=MAX_BODY) {
+  const bytes=await readBytes(req,res,limit);
+  if(bytes===undefined)return;
+  try{return JSON.parse(bytes.toString('utf8'));}
+  catch{json(res,400,{error:'json'});}
 }
 
 function json(res, code, v) {

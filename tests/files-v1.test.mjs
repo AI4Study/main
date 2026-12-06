@@ -131,3 +131,91 @@ test('long PDFs recover old truncated indexes and fetch the exact question page 
  assert.equal(preview.pageCount,356);
  assert.deepEqual(preview.images.map(image=>image.page),[355]);
 });
+
+
+test('100 MB uploads support binary transport, exact boundaries and legacy JSON without model calls',async t=>{
+ const {MAX_UPLOAD}=await import('../src/core/file-parser.mjs');
+ const {request}=await import('node:http');
+ const root=await temp(t),store=new FileStore(root);
+ assert.equal(MAX_UPLOAD,100*1024*1024);
+ const bytes=Buffer.alloc(MAX_UPLOAD+1,1);
+ const exact=store.uploadBytes('library','boundary.bin',bytes.subarray(0,MAX_UPLOAD));
+ assert.equal(exact.bytes,MAX_UPLOAD);
+ assert.equal((await fs.stat(store.asset('library',exact.id,'original').file)).size,MAX_UPLOAD);
+ assert.throws(()=>store.uploadBytes('library','too-big.bin',bytes),/100MB/);
+ assert.throws(()=>store.upload('library','bad.bin','not base64!'),/编码/);
+ const engine=await startLearningEngine({root,port:0});t.after(()=>engine.close());
+ const response=await fetch(engine.origin+'/api/files?scope=library',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent('大文件.bin'),'X-File-Path':encodeURIComponent('课程/大文件.bin')},body:bytes.subarray(0,26*1024*1024)});
+ assert.equal(response.status,201);
+ const denied=await fetch(engine.origin+'/api/files',{method:'POST',headers:{Origin:'https://untrusted.invalid','Content-Type':'application/octet-stream'},body:Buffer.from('x')});
+ assert.equal(denied.status,403);
+ const wrongRoute=await fetch(engine.origin+'/api/new',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/octet-stream'},body:Buffer.from('x')});
+ assert.equal(wrongRoute.status,415);
+ const uploaded=await response.json();
+ assert.equal(store.get('library',uploaded.id).bytes,26*1024*1024);
+ assert.equal(store.get('library',uploaded.id).relativePath,'课程/大文件.bin');
+ assert.equal((await (await fetch(engine.origin+'/api/files')).json()).maxBytes,MAX_UPLOAD);
+ const oversized=await new Promise((resolve,reject)=>{
+  const req=request(engine.origin+'/api/files',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/octet-stream','Content-Length':MAX_UPLOAD+1}},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});
+  req.on('error',reject);req.end();
+ });
+ assert.equal(oversized,413);
+ const legacy=await fetch(engine.origin+'/api/files',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({name:'old.bin',base64:'eA=='})});
+ assert.equal(legacy.status,201);
+});
+
+test('Office context retains table rows and chart data and retrieves images from the requested late slide',async t=>{
+ const root=await temp(t),store=new FileStore(root);
+ const entries={'ppt/presentation.xml':'<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst>'+Array.from({length:12},(_,i)=>'<p:sldId r:id="r'+i+'"/>').join('')+'</p:sldIdLst></p:presentation>',
+  'ppt/_rels/presentation.xml.rels':'<Relationships>'+Array.from({length:12},(_,i)=>'<Relationship Id="r'+i+'" Target="slides/slide'+i+'.xml"/>').join('')+'</Relationships>',
+  'ppt/charts/chart1.xml':'<c:chartSpace xmlns:c="c"><c:ser><c:tx><c:v>电压</c:v></c:tx><c:cat><c:strCache><c:pt idx="0"><c:v>输入</c:v></c:pt><c:pt idx="1"><c:v>输出</c:v></c:pt></c:strCache></c:cat><c:val><c:numCache><c:pt idx="0"><c:v>12</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt></c:numCache></c:val></c:ser></c:chartSpace>'};
+ for(let i=0;i<12;i++){
+  entries['ppt/slides/slide'+i+'.xml']='<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>'+(i===11?'稀有主题：反馈电阻':'背景介绍')+'</a:t></a:r></a:p>'+(i===0?'<a:tbl><a:tr><a:tc><a:p><a:r><a:t>列 A</a:t></a:r></a:p></a:tc><a:tc><a:p><a:r><a:t>列 B</a:t></a:r></a:p></a:tc></a:tr></a:tbl>':'')+'</p:sld>';
+  entries['ppt/slides/_rels/slide'+i+'.xml.rels']='<Relationships><Relationship Id="img" Target="../media/img'+i+'.png"/>'+(i===11?'<Relationship Id="chart" Target="../charts/chart1.xml"/>':'')+'</Relationships>';
+  entries['ppt/media/img'+i+'.png']=png();
+ }
+ const file=store.uploadBytes('library','电路.pptx',zipped(entries));
+ const parsed=await store.parse('library',file.id,{}).done;
+ assert.equal(parsed.images.length,12);
+ assert.match(parsed.units[0].text,/列 A \| 列 B/);
+ assert.equal(parsed.images[11].unit,12);
+ assert.match(parsed.units[11].text,/输入 \| 12/);
+ assert.match(parsed.units[11].text,/输出 \| 5/);
+ const context=await store.prepareContext([{id:file.id,vision:true}],'解释第12张幻灯片的图');
+ assert.deepEqual(context.used[0].units.map(u=>u.index),[12]);
+ assert.deepEqual(context.used[0].images,['幻灯片 12 内图片']);
+ assert.equal(context.images.length,1);
+ const related=await store.prepareContext([{id:file.id,vision:true}],'反馈电阻');
+ assert.equal(related.used[0].previews[0].name,parsed.images[11].name);
+ const excluded=await store.prepareContext([{id:file.id,vision:true,units:[1]}],'slide 12');
+ assert.equal(excluded.images.length,0);
+ assert.deepEqual(excluded.used[0].units,[]);
+ const automatic=await store.prepareContext([{id:file.id}],'第12张图表',{autoVision:true});
+ assert.equal(automatic.images.length,1);
+ const partial=await store.prepareContext([{id:file.id}],'第12-13张幻灯片');
+ assert.deepEqual(partial.used[0].missingPages,[13]);
+ assert.match(partial.text,/请勿以这些页/);
+ const summary=await store.prepareContext([{id:file.id}],'总结核心内容');
+ assert.deepEqual(summary.used[0].units.slice(0,2).map(u=>u.index),[1,12]);
+ const doc=store.uploadBytes('library','table.docx',zipped({'word/document.xml':'<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>正文</w:t></w:r></w:p><w:tbl>'+[['项目','电压'],['A','12V'],['B','5V']].map(row=>'<w:tr>'+row.map(value=>'<w:tc><w:p><w:r><w:t>'+value+'</w:t></w:r></w:p></w:tc>').join('')+'</w:tr>').join('')+'</w:tbl><w:p><w:r><w:t>末段</w:t></w:r></w:p></w:body></w:document>'}));
+ const d=await store.parse('library',doc.id,{}).done;
+ assert.deepEqual(d.units.map(u=>u.text),['正文','项目 | 电压\nA | 12V\nB | 5V','末段']);
+ assert.equal(d.units[1].label,'表格 1');
+});
+
+
+test('local folder import accepts a file above 25 MB and preserves original bytes',async t=>{
+ const {WorkspaceFolders}=await import('../src/core/workspace-folders.mjs');
+ const root=await temp(t),store=new FileStore(path.join(root,'data'));
+ const source=path.join(root,'source');await fs.mkdir(source);
+ const bytes=Buffer.alloc(26*1024*1024,65);await fs.writeFile(path.join(source,'large.md'),bytes);
+ t.mock.method(store,'parse',()=>({done:Promise.resolve(),kill(){}}));
+ const folders=new WorkspaceFolders(path.join(root,'data'),store);t.after(()=>folders.close());
+ const {workspace}=await folders.connect(null,source);
+ const list=await folders.list(workspace.id);assert.equal(list.entries[0].reason,undefined);
+ const {results}=await folders.import(workspace.id,['large.md']);
+ assert.equal(results[0].error,undefined);
+ const record=store.get(workspace.id,results[0].id);assert.equal(record.bytes,bytes.length);
+ assert.deepEqual(await fs.readFile(store.asset(workspace.id,record.id,'original').file),bytes);
+ assert.deepEqual(await fs.readFile(path.join(source,'large.md')),bytes);
+});

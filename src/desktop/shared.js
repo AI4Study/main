@@ -21,7 +21,7 @@ window.VibeUI = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
-  async settings() {
+  async settings({firstUse = false} = {}) {
     let overlay = document.getElementById('settings-panel');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -34,8 +34,9 @@ window.VibeUI = {
     overlay.className = 'settings-overlay';
     overlay.hidden = false;
     overlay.innerHTML = `<section class="settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
-      <div class="row spread"><h2 style="margin:0">设置</h2><button class="small ghost" id="close-settings" type="button">关闭</button></div>
-      <details class="settings-section provider-settings"><summary>模型 API 配置</summary>
+      <div class="row spread"><h2 style="margin:0">${firstUse ? '欢迎使用一问生枝' : '设置'}</h2><button class="small ghost" id="close-settings" type="button">${firstUse ? '稍后设置' : '关闭'}</button></div>
+      ${firstUse ? '<p>开始学习前，请先配置模型 API：填写服务商提供的接口地址 URL、模型名和 API Key，再点击「连接模型」。你也可以稍后从侧栏「设置」进入。</p>' : ''}
+      <details class="settings-section provider-settings" ${!cfg.keySet || firstUse ? 'open' : ''}><summary>模型 API 配置</summary>
       <form id="provider-form">
         <div class="field"><label for="base">接口地址 URL</label><input id="base" type="url" required value="${esc(cfg.baseUrl)}" placeholder="https://api.example.com/v1"><p>填写服务商提供的 Base URL（含所需版本，如 /v1），或完整接口地址。</p></div>
         <div class="field"><label for="model">模型名</label><input id="model" required value="${esc(cfg.model)}" placeholder="例如 kimi-k3"></div>

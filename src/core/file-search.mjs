@@ -21,12 +21,12 @@ export function pdfPagesFromQuestion(question){
 }
 
 export function createFileIndex(units){
-  const index=new MiniSearch({fields:['text'],tokenize});
+  const index=new MiniSearch({fields:['text','label'],tokenize});
   const passages=[];
   for(const unit of units){
     if(!unit.text)continue;
     for(let offset=0;offset<unit.text.length;offset+=2400){
-      passages.push({id:passages.length,unit:unit.index,text:unit.text.slice(offset,offset+2700)});
+      passages.push({id:passages.length,unit:unit.index,label:unit.label||'',text:unit.text.slice(offset,offset+2700)});
       if(offset+2700>=unit.text.length)break;
     }
   }
@@ -37,12 +37,12 @@ export function createFileIndex(units){
 export function rankFileUnits(units,fullIndex,query,requested){
   if(requested.size)return units.filter(unit=>requested.has(unit.index));
   if(!query || !fullIndex)return units;
-  if(/全文|整[份本篇]|逐章|whole document|entire (?:file|document)/i.test(query)){
+  if(/全文|整[份本篇]|逐章|总结|概括|核心内容|主要内容|whole document|entire (?:file|document)|\b(?:overview|summary|summarize)\b/i.test(query)){
     // Sample evenly under the request budget when a full document will not fit.
     // The original page index remains available for targeted follow-ups.
     return coverageOrder(units);
   }
-  const found=fullIndex.index.search(query,{combineWith:'OR'});
+  const found=fullIndex.index.search(query,{combineWith:'OR',boost:{label:2}});
   if(!found.length)return units;
   const available=new Map(units.map(unit=>[unit.index,unit]));
   const selected=[];
@@ -54,6 +54,19 @@ export function rankFileUnits(units,fullIndex,query,requested){
     selected.push(unit.text.length>4000 ? {...unit,text:passage.text,excerpt:true} : unit);
   }
   return [...selected,...available.values()];
+}
+
+export function fileUnitsFromQuestion(question,format){
+  if(format==='pdf')return pdfPagesFromQuestion(question);
+  const units=new Set();
+  if(!['pptx','odp'].includes(format))return units;
+  const text=String(question||'').normalize('NFKC');
+  const pattern=/(?:第\s*(\d{1,7})(?:\s*[-–—~～至到]\s*(\d{1,7}))?\s*(?:张|页)(?:幻灯片)?|(?:幻灯片|slides?)\s*(\d{1,7})(?:\s*[-–—~～至到]\s*(\d{1,7}))?)/giu;
+  for(const match of text.matchAll(pattern)){
+    const start=Number(match[1]||match[3]),end=Number(match[2]||match[4]||start);
+    for(let n=start;n>0&&n<=end&&units.size<120;n++)units.add(n);
+  }
+  return units;
 }
 
 function coverageOrder(units){
