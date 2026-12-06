@@ -3,24 +3,26 @@
   color-scheme: light dark;
   --f-body: "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
   --f-display: var(--f-body);
-  --paper: #ffffff;
-  --sheet: #fff;
-  --rail-surface: #f7f7f5;
-  --ink: #37352f;
-  --ink-2: #62615d;
-  --ink-3: #787774;
-  --rule: #e9e9e7;
+  --paper: #f1f6ec;
+  --sheet: #fbfcf9;
+  --rail-surface: #dce8d7;
+  --composer-surface: #e2eddc;
+  --question-surface: #e2eddc;
+  --ink: #293b2d;
+  --ink-2: #52634d;
+  --ink-3: #58694f;
+  --rule: #bdccb7;
   --bg: var(--paper);
   --muted: var(--ink-2);
   --line: var(--rule);
-  --accent: #2f6f5e;
-  --answer-emphasis: #18513c;
+  --accent: #28573d;
+  --answer-emphasis: #153f28;
   --accent-ink: #fff;
-  --accent-soft: #eeefed;
+  --accent-soft: #cfdfc8;
   --soft: var(--accent-soft);
   --teal: var(--accent);
-  --sel: #e6eee9;
-  --code-bg: #f4f4f2;
+  --sel: #d2e4c9;
+  --code-bg: #e8efe3;
   --ok: #32614c;
   --ok-soft: #e9f1e9;
   --r-contains: #315c4b;
@@ -33,6 +35,8 @@
     --paper: #191919;
     --sheet: #202020;
     --rail-surface: #242424;
+    --composer-surface: #282e29;
+    --question-surface: #2c352d;
     --ink: #e3e3e1;
     --ink-2: #b8b8b3;
     --ink-3: #a3a39e;
@@ -51,7 +55,7 @@
     --shadow-sm: 0 1px 3px #0003;
   }
 }
-body { font-family:var(--f-body); background:var(--paper); color:var(--ink); }
+body,body.desktop-home { font-family:var(--f-body); background:var(--paper); color:var(--ink); }
 button,input,textarea,select { font-family:inherit; }
 :where(button, a, input, textarea, select, summary):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 :where(.btn, .drawer button, .navitem) { border-radius:7px; }
@@ -62,7 +66,7 @@ button,input,textarea,select { font-family:inherit; }
 .desktop-home .navitem:hover:not(:disabled), .desktop-home .treeitem:hover { background:var(--accent-soft); }
 .desktop-home .topbar,.topbar { background:var(--sheet); border-color:var(--rule); backdrop-filter:none; box-shadow:none; }
 .desktop-home .workspace-start h1 { font-weight:600; letter-spacing:0; font-size:clamp(24px,3vw,31px); }
-.desktop-home .chat-composer,.view .ask-row { background:var(--sheet); border:1px solid var(--rule); border-radius:12px; box-shadow:none; }
+.desktop-home .chat-composer,.view .ask-row { background:var(--composer-surface); border:1px solid var(--rule); border-radius:12px; box-shadow:none; }
 .desktop-home .chat-composer:focus-within,.view .ask-row:focus-within { border-color:var(--accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 16%,transparent); }
 .desktop-home .chat-mode-field select,.desktop-home .topbar button { background-color:var(--sheet); color:var(--ink); }
 .desktop-home .chat-controls .chat-send { background:var(--accent); color:var(--accent-ink); border-radius:8px; }
@@ -71,7 +75,7 @@ button,input,textarea,select { font-family:inherit; }
 .desktop-home .connect-state { color:var(--ink-2); border:0; background:transparent; padding-inline:4px; }
 .desktop-home .connect-state[data-state="connected"] { color:var(--ok); background:transparent; }
 #main .qa { margin-block:15px 32px; }
-#main .qa:not(.summary,.lesson) > .q { width:max-content; max-width:88%; margin:0 0 12px auto; padding:9px 13px; background:var(--rail-surface); border-radius:11px; font:500 15px/1.65 var(--f-body); }
+#main .qa:not(.summary,.lesson) > .q { width:max-content; max-width:88%; margin:0 0 12px auto; padding:9px 13px; background:var(--question-surface); border-radius:11px; font:500 15px/1.65 var(--f-body); }
 #main .qa > .a { border:0; border-radius:0; box-shadow:none; background:transparent; padding:8px 4px 0; gap:11px; }
 #main .qa > .a .a-text { font-size:15.5px; line-height:1.75; }
 #main .qa.summary { border-left:2px solid var(--rule); padding-left:13px; }
@@ -359,8 +363,8 @@ body.history-page { margin:0; color:var(--ink); background:var(--paper); }
 .chat-app .discussion-header h1 { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-app main.page { max-width:812px; padding:26px 24px 68px; }
 .chat-app main.page .grid { display:grid; grid-template-columns:minmax(0,1fr); gap:0; }
-.chat-app .discussion-question { width:fit-content; max-width:88%; margin:0 0 14px auto; padding:9px 14px; border-radius:13px; background:var(--rail-surface); overflow-wrap:anywhere; white-space:pre-wrap; }
-.chat-app main.page .discussion-setup { padding:10px 13px 8px; border-radius:16px; }
+.chat-app .discussion-question { width:fit-content; max-width:88%; margin:0 0 14px auto; padding:9px 14px; border-radius:13px; background:var(--question-surface); overflow-wrap:anywhere; white-space:pre-wrap; }
+.chat-app main.page .discussion-setup { padding:10px 13px 8px; border-radius:16px; background:var(--composer-surface); }
 .chat-app .discussion-setup:focus-within { border-color:var(--accent); }
 .chat-app .discussion-setup > textarea { display:block; min-height:78px; padding:8px 0; border:0; outline:none; background:transparent; resize:vertical; }
 .chat-app .discussion-setup > .row { margin:9px 0 0; }
@@ -448,14 +452,14 @@ html[data-win-titlebar] dialog::backdrop { top:var(--win-titlebar-bottom); }
 #learning-side-answer .card-body { flex:1 1 auto; min-height:0; overflow:auto; padding:0 2px 8px; }
 .side-answer .side-user,#learning-side-answer .cq {
   width:fit-content; max-width:90%; margin:10px 0 10px auto; padding:6px 10px;
-  background:var(--rail-surface); border-radius:11px; overflow-wrap:anywhere;
+  background:var(--question-surface); border-radius:11px; overflow-wrap:anywhere;
   font:500 14px/1.6 var(--f-body);
 }
 #learning-side-answer .ca,.side-answer .qb section > .md { font-size:14px; }
 #learning-side-answer .card-foot { flex:none; }
 .side-answer .side-answer-input {
   display:flex; align-items:flex-end; gap:7px; padding:5px 6px 5px 10px;
-  border:1px solid var(--rule); border-radius:12px; background:var(--sheet);
+  border:1px solid var(--rule); border-radius:12px; background:var(--composer-surface);
 }
 .side-answer .side-answer-input:focus-within { border-color:var(--accent); }
 .chat-app .side-answer .side-answer-input textarea {
@@ -672,6 +676,8 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
 .workspace-mode-picker > button { min-width:78px; min-height:36px; padding:6px 16px; border:0; border-radius:6px; background:transparent; color:var(--ink-3); font-size:14px; cursor:pointer; }
 .workspace-mode-picker > button[aria-pressed="true"] { background:var(--sheet); color:var(--ink); font-weight:600; }
 .workspace-mode-description { margin:12px 0 20px; text-align:center; font-size:13px; color:var(--ink-2); line-height:1.7; }
+.workspace-copy { min-height:26px; margin:-8px 0 22px; color:var(--ink-2); font:14px/1.8 var(--f-body); text-align:center; text-wrap:balance; }
+@media (max-width:560px) { .workspace-copy { min-height:50px; margin-bottom:18px; } }
 .workspace-style-description { min-height:20px; margin:10px 4px; color:var(--ink-3); font-size:12px; line-height:1.6; }
 .temporary-choice { display:flex; align-items:center; gap:8px; border:0; border-radius:6px; background:transparent; padding:8px 4px; min-height:36px; font-size:12px; color:var(--ink-3); cursor:pointer; }
 .temporary-check { display:grid; place-items:center; box-sizing:border-box; width:14px; height:14px; border:1px solid var(--ink-3); border-radius:3px; }
