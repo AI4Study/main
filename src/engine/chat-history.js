@@ -61,7 +61,7 @@
     for(const row of document.querySelectorAll('.chat-record-row[data-record-key]')){
       const item=recordItems.get(row.dataset.recordKey),canSelect=selectionEnabled&&item?.canDelete&&row.dataset.deleted!=='true';
       let checkbox=row.querySelector('.chat-record-select');
-      if(canSelect&&!checkbox){checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='chat-record-select';checkbox.addEventListener('click',event=>{event.preventDefault();toggleSelected(recordItems.get(row.dataset.recordKey));});row.prepend(checkbox);}
+      if(canSelect&&!checkbox){checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.className='chat-record-select';checkbox.addEventListener('click',event=>event.stopPropagation());checkbox.addEventListener('change',event=>{const item=recordItems.get(row.dataset.recordKey);if(!item?.canDelete)return;const key=recordKey(item);if(event.currentTarget.checked)selectedRecords.set(key,item);else selectedRecords.delete(key);updateSelectionUI();});row.prepend(checkbox);}
       if(!canSelect){checkbox?.remove();row.classList.remove('is-selecting');continue;}
       row.classList.add('is-selecting');checkbox.checked=selectedRecords.has(row.dataset.recordKey);checkbox.setAttribute('aria-label','选择「'+item.title+'」');
     }
