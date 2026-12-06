@@ -70,10 +70,11 @@
       const toggle=toolbar.querySelector('[data-selection-toggle]'),all=toolbar.querySelector('[data-selection-all]'),pin=toolbar.querySelector('[data-selection-pin]'),project=toolbar.querySelector('[data-selection-project]'),remove=toolbar.querySelector('[data-selection-delete]'),cancel=toolbar.querySelector('[data-selection-cancel]'),count=toolbar.querySelector('[data-selection-count]');
       toggle.hidden=selectionEnabled;all.hidden=pin.hidden=project.hidden=remove.hidden=cancel.hidden=count.hidden=!selectionEnabled;
       const selected=[...selectedRecords.values()];
-      all.disabled=selectedRecords.size===0;pin.disabled=project.disabled=remove.disabled=selectedRecords.size===0;
+      pin.disabled=project.disabled=remove.disabled=selectedRecords.size===0;
       pin.textContent=selected.length&&selected.every(item=>item.pinnedAt)?'取消置顶所选':'置顶所选';
       const root=toolbar.dataset.scope==='history'?page:aside?.querySelector('[data-chat-items]');
       const records=[...(root?.querySelectorAll('.chat-record-row[data-can-delete="true"]')||[])].map(row=>recordItems.get(row.dataset.recordKey)).filter(Boolean);
+      all.disabled=records.length===0;
       all.textContent=records.length&&records.every(item=>selectedRecords.has(recordKey(item)))?'取消本页':'全选本页';count.textContent='已选 '+selectedRecords.size+' 条';
     }
   }
@@ -226,32 +227,8 @@
     if(!items.length||trigger.disabled)return;
     trigger.disabled=true;
     try{
-      const response=await fetch('/api/workspaces?view=active',{cache:'no-store'}),data=await response.json();
-      if(!response.ok)throw Error(data.message||'读取项目失败');
-      if(!data.workspaces?.length)throw Error('还没有可加入的项目，请先创建项目。');
-      const form=node('form'),label=node('label','chat-record-project-label','加入项目'),select=node('select','chat-record-project-select');
-      select.setAttribute('aria-label','选择要加入的项目');label.append(select);
-      for(const workspace of data.workspaces){const option=node('option',null,workspace.title);option.value=workspace.id;select.append(option);}
-      const status=node('p','chat-record-error');status.setAttribute('role','status');
-      const footer=node('div','chat-record-dialog-actions'),cancel=button('取消','chat-action-button'),confirm=button('加入项目','chat-action-button is-primary');confirm.type='submit';footer.append(cancel,confirm);form.append(label,status,footer);
-      if(!recordDialog){recordDialog=node('dialog','chat-settings chat-record-dialog');recordDialog.setAttribute('aria-labelledby','chat-record-dialog-title');document.body.append(recordDialog);}
-      const heading=node('h2',null,'批量加入项目');heading.id='chat-record-dialog-title';recordDialog.replaceChildren(heading,form);
-      cancel.addEventListener('click',()=>recordDialog.close());recordDialog.onclose=()=>{if(trigger.isConnected)trigger.focus();};recordDialog.oncancel=event=>{if(confirm.disabled)event.preventDefault();};
-      recordDialog.showModal();select.focus();
-      form.addEventListener('submit',async event=>{
-        event.preventDefault();if(confirm.disabled)return;confirm.disabled=cancel.disabled=select.disabled=true;status.textContent='正在加入项目…';
-        let joined=0,failed=0;
-        for(const [index,item] of items.entries()){
-          status.textContent='正在加入项目 '+(index+1)+' / '+items.length+'…';
-          try{
-            const result=await fetch('/api/workspaces/'+encodeURIComponent(select.value)+'/members',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:item.kind,id:item.id})}),body=await result.json();
-            if(!result.ok)throw Error(body.message||'加入项目失败');joined++;
-          }catch{failed++;}
-        }
-        recordDialog.close();document.dispatchEvent(new Event('chat-history-changed'));
-        announce('已将 '+joined+' 条对话加入项目'+(failed?'，'+failed+' 条操作失败':'')+'。');
-        if(page)await refreshHistoryPage();
-      });
+      await window.ProjectUIReady;
+      await window.ProjectUI.chooseForMany(items,trigger);
     }catch(error){announce(error.message);}
     finally{trigger.disabled=false;}
   }
@@ -281,7 +258,7 @@
       control.addEventListener('click',()=>{
         recordMenu.hidePopover();
         if(action==='workspace'){
-          window.ProjectUI?.chooseFor(item).catch(problem=>announce(problem.message));
+          window.ProjectUI?.chooseFor(item,trigger).catch(problem=>announce(problem.message));
         }else if(action==='pin'){
           trigger.focus();
           changeRecord(item,action).catch(problem=>announce(problem.message));

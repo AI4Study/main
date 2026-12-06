@@ -40,76 +40,194 @@
   form.onsubmit=async event=>{event.preventDefault();save.disabled=true;status.textContent='正在保存…';try{const j=await request('/api/workspaces'+(workspace?'/'+workspace.id:''),{title:title.input.value,description:description.input.value},workspace?'PATCH':'POST');d.close();if(!workspace)location.assign('/projects/?id='+encodeURIComponent(j.workspace.id));else await refresh();}catch(error){status.textContent=error.message;save.disabled=false;}};
  }
  async function refresh(){all=(await request('/api/workspaces?view=all')).workspaces;if(current)current=all.find(w=>w.id===current.id)||null;renderTree();renderContext();if(isProjectPage)await renderPage();document.dispatchEvent(new Event('chat-history-changed'));}
- async function chooseFor(item){
-  if(item)item={kind:item.kind,id:item.id};
-  const owner=item?(await request('/api/workspaces/context?'+new URLSearchParams(item))).workspace:current;
-  const available=all.filter(workspace=>!workspace.archived);
-  if(owner?.archived)available.unshift(owner);
-  const form=el('form'),label=el('label','project-field','所属项目'),select=el('select');
-  for(const workspace of [{id:'',title:'未分组'},...available]){
-   const option=el('option','',workspace.title+(workspace.archived?'（已归档）':''));
-   option.value=workspace.id;
-   option.disabled=!!workspace.archived;
-   select.append(option);
-  }
-  select.value=owner?.id||'';
-  label.append(select);
-  const title=field('分组名称'),status=el('p','project-form-status'),actions=el('div','project-group-actions');
-  const save=el('button','project-primary',item?'保存归组':'选择分组');
-  const create=button('新建分组',()=>setCreating(!creating),'project-text-button');
-  const returnFocus=document.activeElement?.classList.contains('project-context-title');
-  let creating=false,busy=false;
-  save.type='submit';
+ function workspacePicker({owner=null, bulk=false, inline=false, onSave, onDone}){
+  const view=el('div','project-workspace-picker');
+  const control=el('div','project-workspace-control'),input=el('input');
+  const toggle=button('',toggleChoices,'project-workspace-toggle');
+  const menu=el('div','project-workspace-menu'),options=el('div','project-workspace-options');
+  const footer=el('div','project-workspace-footer'),status=el('p','project-form-status');
+  const save=button(bulk?'加入项目':'保存归组',saveSelection,'project-primary project-workspace-save');
+  const kindName=bulk?'项目':'分组';
+  let selected=owner,editing=false,busy=false;
+
+  input.type='text';input.maxLength=80;input.autocomplete='off';
+  input.setAttribute('aria-label','选择或输入'+kindName+'名称');
   status.setAttribute('role','status');
-  actions.append(save,create);
-  form.append(label,title.label,status,actions);
-  const d=modal(item?'移到项目':'新对话所属项目',form);
-  d.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-  if(returnFocus)d.addEventListener('close',()=>document.querySelector('.project-context-title')?.focus());
-  function setCreating(enabled){
-   creating=enabled;
-   label.hidden=select.disabled=enabled;
-   title.label.hidden=title.input.disabled=!enabled;
-   create.textContent=enabled?'选择已有分组':'新建分组';
-   save.textContent=enabled?(item?'创建并归组':'创建并选择'):(item?'保存归组':'选择分组');
-   status.textContent='';
-   if(enabled)title.input.focus();
+  options.setAttribute('role','group');options.setAttribute('aria-label',kindName+'选项');
+  control.append(input,toggle);menu.append(options);footer.append(status,save);
+  view.append(control,menu);
+  (inline?menu:view).append(footer);
+  resetInput();setOpen(false);
+
+  function selectionName(){return selected?.title||(bulk?'':'未分组');}
+  function updateSave(){
+   const unchanged=(selected?.id||'')===(owner?.id||'');
+   save.disabled=busy||editing||(bulk?!selected:unchanged);
   }
-  setCreating(false);
-  form.onsubmit=async event=>{
-   event.preventDefault();
+  function resetInput(){
+   editing=false;
+   input.value=selectionName();
+   input.placeholder=bulk?'选择或输入项目名称':'选择或输入分组名称';
+   status.textContent='';
+   updateSave();
+  }
+  function setOpen(open){
+   menu.hidden=!open;
+   toggle.setAttribute('aria-expanded',String(open));
+   toggle.setAttribute('aria-label',(open?'收起':'展开')+kindName+'选项');
+   if(open)renderChoices();
+   else if(editing)resetInput();
+  }
+  function openChoices(){
+   if(!menu.hidden||busy)return;
+   setOpen(true);input.focus();input.select();
+  }
+  function toggleChoices(){
    if(busy)return;
-   if(!item&&window.FileUI?.isUploading()){status.textContent='请等文件上传完成';return;}
-   const id=select.value;
-   busy=save.disabled=create.disabled=select.disabled=title.input.disabled=true;
-   const close=d.querySelector('header button');
-   close.disabled=true;
-   status.textContent='正在保存…';
-   try{
-    let selected=available.find(workspace=>workspace.id===id)||null;
-    if(creating)selected=(await request('/api/workspaces',{title:title.input.value,...(item?{member:item}:{})})).workspace;
-    else if(item&&id&&id!==owner?.id)selected=(await request('/api/workspaces/'+id+'/members',item)).workspace;
-    else if(item&&!id&&owner)await request('/api/workspaces/'+owner.id+'/members?'+new URLSearchParams(item),{},'DELETE');
-    const ref=conversationRef();
-    if(item&&ref?.kind===item.kind&&ref.id===item.id)current=selected;
-    if(!item&&!ref){
-     current=selected;
-     const url=new URL(location.href);
-     if(selected)url.searchParams.set('workspace',selected.id);
-     else url.searchParams.delete('workspace');
-     history.replaceState(history.state,'',url);
-     if(!url.searchParams.has('temporary')&&!window.FileUI?.hasSelection())window.FileUI?.useDraftScope(selected?.id);
-    }
-    renderContext();
-    d.close();
-    await refresh().catch(error=>notify(error.message));
-   }catch(error){
-    status.textContent=error.message;
-    busy=save.disabled=create.disabled=close.disabled=false;
-    select.disabled=creating;
-    title.input.disabled=!creating;
+   if(menu.hidden)openChoices();else{setOpen(false);input.focus();}
+  }
+  function choicesFor(text){
+   const choices=all.filter(workspace=>!workspace.archived);
+   if(owner?.archived)choices.unshift(owner);
+   if(!bulk)choices.unshift({id:'',title:'未分组'});
+   return choices.filter(workspace=>workspace.title.toLocaleLowerCase().includes(text));
+  }
+  function choose(workspace){
+   if(busy)return;
+   selected=workspace?.id?workspace:null;
+   resetInput();input.focus();input.select();
+   if(inline)renderChoices();else setOpen(false);
+  }
+  function renderChoices(){
+   const name=editing?input.value.trim():'',query=name.toLocaleLowerCase();
+   const choices=choicesFor(query);
+   options.replaceChildren();
+   for(const workspace of choices){
+    const option=button(workspace.title+(workspace.archived?'（已归档）':''),()=>choose(workspace),'project-workspace-option');
+    option.disabled=busy||!!workspace.archived;
+    option.setAttribute('aria-pressed',String(!editing&&(selected?.id||'')===workspace.id));
+    options.append(option);
    }
-  };
+   if(name&&choices.some(workspace=>workspace.title.toLocaleLowerCase()===query))return;
+   const create=button(name?'创建「'+name+'」':'新建'+kindName,name?()=>createWorkspace(name):()=>{
+    if(busy)return;
+    input.value='';input.placeholder='输入新'+kindName+'名称';
+    editing=true;status.textContent='';updateSave();input.focus();renderChoices();
+   },'project-workspace-option project-workspace-new');
+   create.disabled=busy;
+   options.append(create);
+  }
+  async function createWorkspace(title){
+   if(busy)return;
+   try{
+    setBusy(true);status.textContent='正在创建…';
+    const {workspace}=await request('/api/workspaces',{title});
+    all.push(workspace);renderTree();
+    selected=workspace;resetInput();input.focus();input.select();
+   }catch(error){status.textContent=error.message;input.focus();}
+   finally{setBusy(false);}
+  }
+  async function saveSelection(){
+   if(save.disabled)return;
+   try{
+    setBusy(true);status.textContent='正在保存…';
+    await onSave(selected);
+    owner=selected;
+    resetInput();setOpen(false);input.focus();
+    onDone?.();
+    await refresh().catch(error=>notify(error.message));
+   }catch(error){status.textContent=error.message;}
+   finally{setBusy(false);}
+  }
+  function setBusy(value){
+   busy=value;input.readOnly=value;toggle.disabled=value;updateSave();
+   if(!menu.hidden)renderChoices();
+  }
+  input.addEventListener('focus',()=>{if(!editing)input.select();});
+  input.addEventListener('click',openChoices);
+  input.addEventListener('input',()=>{
+   editing=true;status.textContent='';updateSave();setOpen(true);
+  });
+  view.addEventListener('keydown',event=>{
+   if(busy||event.isComposing)return;
+   if(event.key==='Escape'&&!menu.hidden){
+    event.preventDefault();event.stopPropagation();setOpen(false);input.focus();return;
+   }
+   if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    if(event.target!==input&&!options.contains(event.target))return;
+    event.preventDefault();
+    if(menu.hidden)setOpen(true);
+    const rows=[...options.querySelectorAll('button:not(:disabled)')];
+    const index=rows.indexOf(event.target),next=event.key==='ArrowDown'?index+1:index<0?rows.length-1:index-1;
+    (rows[next]||input).focus();
+   }else if(event.target===input&&event.key==='Enter'){
+    event.preventDefault();
+    const name=editing?input.value.trim():'';
+    if(name){
+     const query=name.toLocaleLowerCase();
+     const match=choicesFor(query).find(workspace=>workspace.title.toLocaleLowerCase()===query);
+     if(!match)createWorkspace(name);else if(!match.archived)choose(match);
+    }else if(menu.hidden)openChoices();else options.querySelector('button:not(:disabled)')?.focus();
+   }
+  });
+  if(inline)view.addEventListener('focusout',event=>{
+   if(view.contains(event.relatedTarget))return;
+   setTimeout(()=>{if(!busy&&!view.contains(document.activeElement)){selected=owner;resetInput();setOpen(false);}},0);
+  });
+  return {view,input,isBusy:()=>busy};
+ }
+ function chooseWorkspace(title,settings,trigger){
+  const body=el('div','project-field','所属项目');
+  const picker=workspacePicker({...settings,onDone:()=>dialog.close()});
+  body.append(picker.view);
+  const dialog=modal(title,body),close=dialog.querySelector('header button');
+  picker.input.focus();
+  close.onclick=()=>{if(!picker.isBusy())dialog.close();};
+  dialog.addEventListener('cancel',event=>{if(picker.isBusy())event.preventDefault();});
+  if(trigger)dialog.addEventListener('close',()=>{if(trigger.isConnected)trigger.focus();});
+ }
+ async function saveWorkspace(item,owner,selected){
+  const id=selected?.id,ref=conversationRef();
+  if(!item&&window.FileUI?.isUploading())throw Error('请等文件上传完成');
+  if(item&&id&&id!==owner?.id){
+   selected=(await request('/api/workspaces/'+encodeURIComponent(id)+'/members',item)).workspace;
+  }else if(item&&!id&&owner){
+   await request('/api/workspaces/'+encodeURIComponent(owner.id)+'/members?'+new URLSearchParams(item),{},'DELETE');
+  }
+  if(item&&ref?.kind===item.kind&&ref.id===item.id)current=selected;
+  if(!item&&!ref){
+   current=selected;
+   const url=new URL(location.href);
+   if(selected)url.searchParams.set('workspace',selected.id);
+   else url.searchParams.delete('workspace');
+   history.replaceState(history.state,'',url);
+   if(!url.searchParams.has('temporary')&&!window.FileUI?.hasSelection())window.FileUI?.useDraftScope(selected?.id);
+  }
+  window.ChatHistory?.updateNewLinks();
+ }
+ async function chooseFor(item,trigger){
+  await ready;
+  const member={kind:item.kind,id:item.id};
+  const owner=(await request('/api/workspaces/context?'+new URLSearchParams(member))).workspace;
+  chooseWorkspace('移到项目',{owner,onSave:selected=>saveWorkspace(member,owner,selected)},trigger);
+ }
+ async function chooseForMany(items,trigger){
+  await ready;
+  chooseWorkspace('批量加入项目',{bulk:true,onSave:async workspace=>{
+   const path='/api/workspaces/'+encodeURIComponent(workspace.id)+'/members';
+   let joined=0;
+   for(const {kind,id} of items){
+    try{
+     const result=await request(path,{kind,id});
+     const ref=conversationRef();
+     if(ref?.kind===kind&&ref.id===id)current=result.workspace;
+     joined++;
+    }catch(error){if(items.length===1)throw error;}
+   }
+   const failed=items.length-joined;
+   if(!joined)throw Error('加入项目失败，请重试。');
+   notify('已将 '+joined+' 条对话加入项目'+(failed?'，'+failed+' 条操作失败':'')+'。');
+  }},trigger);
  }
  async function addExisting(workspace){
   const body=el('div'),search=el('input','project-search'),list=el('div','project-picker-list'),pager=el('div','project-pager'),status=el('p','project-form-status');search.placeholder='搜索已有对话';search.setAttribute('aria-label','搜索已有对话');body.append(search,list,pager,status);const d=modal('加入已有对话',body);let version=0,page=1,timer;
@@ -136,9 +254,12 @@
   if(window.FileUI.scope===current.id)dialog.querySelector('header p').textContent='项目资料 · '+current.title+' · 勾选后随本轮发送';
  }
  function renderContext(){
-  window.ChatHistory?.updateNewLinks();if(isProjectPage)return;let context=document.getElementById('project-context');if(!context){const host=document.querySelector('.topbar,#app > .top,.discussion-header,.discussion-hero,.legacy-head');if(!host)return;context=el('div','project-context');context.id='project-context';host.prepend(context);}context.replaceChildren();
-  const choose=button(current?.title||'未分组',()=>chooseFor(conversationRef()),'project-context-title');choose.setAttribute('aria-label','选择所属项目');context.append(choose);
+  window.ChatHistory?.updateNewLinks();if(isProjectPage)return;let context=document.getElementById('project-context');if(!context){const host=document.querySelector('.topbar,#app > .top,.discussion-header,.discussion-hero,.legacy-head');if(!host)return;context=el('div','project-context');context.id='project-context';host.prepend(context);}
+  const restoreFocus=context.contains(document.activeElement),item=conversationRef(),owner=current;
+  const picker=workspacePicker({owner,inline:true,onSave:selected=>saveWorkspace(item,owner,selected)});
+  context.replaceChildren(picker.view);
   if(current)context.append(button('项目资料',chooseSources,'project-context-files'));
+  if(restoreFocus)picker.input.focus();
   window.ChatHistory?.updateNewLinks();
  }
 
@@ -218,7 +339,7 @@
   }catch(error){if(v===viewVersion)host.replaceChildren(el('p','project-error',error.message),button('重试',renderPage),link('返回项目列表','/projects/'));}
  }
  const ready=(async()=>{mountSide();all=(await request('/api/workspaces?view=all')).workspaces;const ref=conversationRef(),id=params.get(isProjectPage?'id':'workspace');if(id)current=all.find(w=>w.id===id)||null;else if(ref)current=(await request('/api/workspaces/context?'+new URLSearchParams(ref))).workspace;renderTree();renderContext();if(isProjectPage)await renderPage();if(!ref&&!params.has('temporary')&&current){await window.FileUI?.ready;window.FileUI?.useDraftScope(current.id);await window.FileUI?.ready;}scopeChooser();})();
- window.ProjectUI={ready,get workspaceId(){return current?.id||'';},chooseFor,chooseSources};
+ window.ProjectUI={ready,get workspaceId(){return current?.id||'';},chooseFor,chooseForMany,chooseSources};
  ready.catch(error=>{notify(error.message);if(tree)tree.replaceChildren(el('p','project-error','项目暂时无法读取。'),button('重试',()=>location.reload()));});
  document.addEventListener('click',event=>{if(event.target.closest('.file-open'))setTimeout(scopeChooser,0);});
  document.addEventListener('project-membership-changed',()=>refresh().catch(error=>notify(error.message)));
