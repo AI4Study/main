@@ -70,7 +70,11 @@ test('background generations survive disconnect, merge concurrent saves and reco
       return answer(map);
     };
     const x=await identify(await post('/api/discuss',{question:'逐个讨论',mode:'cross'}));discussionId=x.id;
-    try{await until(async()=>{const d=await readDiscussion(x.id);return roles===2&&d.statements.length===1;});}
+    try{await until(async()=>{const d=await readDiscussion(x.id);
+      assert.notEqual(d.status,'failed',JSON.stringify({roles,status:d.status,note:d.note,stages:d.stages}));
+      assert.ok(roles<=2,JSON.stringify({roles,statements:d.statements,stages:d.stages}));
+      return roles===2&&d.statements.length===1;
+    });}catch(error){console.error('Sequential fixture state:',JSON.stringify({roles,discussion:await readDiscussion(x.id),task:await get('/api/tasks/'+x.taskId)}));throw error;}
     finally{await x.reader.cancel();g.resolve();}
     await until(async()=>(await get('/api/tasks/'+x.taskId)).status==='completed');
     assert.equal((await readDiscussion(x.id)).statements.length,3);
