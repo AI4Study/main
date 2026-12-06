@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {startLearningEngine} from '../src/engine/serve.mjs';
@@ -50,7 +51,10 @@ test('background generations survive disconnect, merge concurrent saves and reco
   t.after(async()=>{await engine?.close();await fs.rm(root,{recursive:true,force:true});});
   const post=(url,body={})=>fetch(engine.origin+url,{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
   const get=url=>fetch(engine.origin+url).then(r=>r.json());
-  const readDiscussion=id=>fs.readFile(path.join(root,'discussions',id+'.json'),'utf8').then(JSON.parse);
+  // Match the service's synchronous record reads. On Windows, a promises-based
+  // polling read holds the file open across event-loop turns and can prevent
+  // that same process's synchronous atomic rename from ever making progress.
+  const readDiscussion=id=>JSON.parse(readFileSync(path.join(root,'discussions',id+'.json'),'utf8'));
   async function identify(res){const reader=res.body.getReader(),{value}=await reader.read();const rows=new TextDecoder().decode(value).trim().split('\n').map(JSON.parse);return {reader,...rows.find(x=>x.taskId)};}
   await t.test('main answer is saved by the server after the page disconnects, using one stable QA id',async()=>{
     const g=gate();fetcher=async(_u,o)=>delayedText('{"t":"text","md":"RAM 通常易失。"}\n','{"t":"text","md":"ROM 通常非易失。"}',g.promise,o.signal);
