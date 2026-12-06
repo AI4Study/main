@@ -25,7 +25,7 @@ const output=path.resolve(root,pkg.build.directories.output);
 await fs.mkdir(output,{recursive:true});
 const app=path.join(buildRoot,arch==='arm64'?'mac-arm64':'mac',pkg.build.productName+'.app');
 await run('/usr/bin/codesign',['--verify','--deep','--strict',app]);
-const stem=`Yiwen-Shengzhi-${pkg.version}-mac-${arch}`;
+const stem=`Yiwen-Shengzhi-${pkg.version}-public-beta-mac-${arch}`;
 const staging=await fs.mkdtemp(path.join(os.tmpdir(),'cognitive-dmg-'));
 try{
   await run('/usr/bin/ditto',[app,path.join(staging,path.basename(app))]);
