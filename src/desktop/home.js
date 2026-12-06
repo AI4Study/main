@@ -7,12 +7,31 @@
   const temporary = window.ChatHistory.temporaryMode($('temporary-toggle'),$('temporary-note'));
   window.ChatHistory.mountSide(document.querySelector('.sidebar'));
   const modes = {
-    discussion: { name: '分枝', description:'从多个视角比较前提、依据与结论。', emoji:'🌿', heading: '你想探讨什么？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
-    learning: { name: '延伸', description:'围绕一个问题，逐步建立理解。', emoji:'🌱', heading: '你想学懂什么？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
+    discussion: { name: '分枝', description:'从多个视角比较前提、依据与结论。', emoji:'🌿', heading: '今天，让什么生枝？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
+    learning: { name: '延伸', description:'围绕一个问题，逐步建立理解。', emoji:'🌱', heading: '今天，让什么生枝？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
   };
   const drafts = {};
   let current = 'discussion';
   let starting = false;
+
+  // Decorative workbench copy only; never included in a model request.
+  const copyLibrary = [
+    '从一个问题，走向更多可能。',
+    '从一个问题出发，让思考向四方延伸。',
+    '一念初生，万枝可循。',
+    '让好奇落地，让理解抽芽。',
+    '每一个为什么，都有新的去处。',
+    '追问一寸，理解便生长一寸。',
+    '沿着疑问的小径，看见知识的连接。',
+    '让不同的目光，照见同一个问题。',
+    '在熟悉的答案旁，再种下一个为什么。',
+  ];
+  let currentCopy = '';
+  function changeCopy() {
+    const candidates = copyLibrary.filter(text => text !== currentCopy);
+    currentCopy = candidates[Math.floor(Math.random() * candidates.length)];
+    $('workspace-copy').textContent = currentCopy;
+  }
 
   function status(message = '') {
     window.ThinkingStatus.stop($('status'),message);
@@ -32,6 +51,7 @@
 
   function switchMode(next, focus = false) {
     if (starting) return;
+    const modeChanged = next !== current;
     if (next !== current) {
       drafts[current] = input.value;
       current = next;
@@ -44,6 +64,7 @@
     updateStyle();
     $('workspace-heading-text').textContent = heading;
     $('workspace-heading-emoji').textContent=emoji;
+    if (!currentCopy || modeChanged) changeCopy();
     $('discussion-style').hidden = current !== 'discussion';
     $('learning-style').hidden = current !== 'learning';
     input.setAttribute('aria-label', label);
