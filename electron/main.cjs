@@ -41,6 +41,7 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
  case'projectFolderOpen':{const {file}=await workspaceFolders.resolve(payload?.workspaceId);const error=await shell.openPath(file);if(error)throw Error('无法打开本地文件夹：'+error);return {ok:true};}
  case'home':showMain('/');return {ok:true};case'copyAnswer':{const text=payload?.text;if(typeof text!=='string'||!text.trim()||text.length>100000)throw new Error('没有可复制的回答');clipboard.writeText(text);return {ok:true};}case'import':return {ok:true,data:await importFolder()};case'info':return {ok:true,data:{platform:process.platform,version:app.getVersion()}};default:throw new Error('未知桌面操作');}}catch(e){return {ok:false,error:e.message};}});
  app.setAboutPanelOptions({applicationName:'一问生枝',applicationVersion:app.getVersion()+' 公测版',credits:'一问生枝｜探索式学习工作台。这一份是公测版。'});
+ if(process.platform==='darwin')app.dock.setIcon(iconPath);
  if(process.platform==='win32')nativeTheme.on('updated',()=>{
   const chrome=windowChrome(process.platform,nativeTheme.shouldUseDarkColors);
   for(const window of windows){window.setTitleBarOverlay(chrome.titleBarOverlay);window.setBackgroundColor(chrome.backgroundColor);}
@@ -58,7 +59,7 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
    checkboxLabel:'记住我的选择',checkboxChecked:false,noLink:true,
   }),
  });
- main=createWindow();
+ main=createWindow('/?opening=1');
  if(process.argv.includes('--window-smoke')){
   const report=await require('./window-smoke.cjs')(main,nativeTheme,root);process.stdout.write(JSON.stringify(report)+'\n');quitting=true;workspaceFolders.close();await engine.close();app.exit(0);
  }
