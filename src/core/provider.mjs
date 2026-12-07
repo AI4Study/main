@@ -2,6 +2,31 @@ import {AsyncLocalStorage} from 'node:async_hooks';
 import {Context} from '@deepseek-ai/cordis';
 import LlmRuntime,{BlockAssembler,LlmAdapter,LlmError} from '@deepseek-ai/dsh-llm';
 
+export function modelsEndpoint(base) {
+  const u=new URL(base);u.username='';u.password='';u.search='';u.hash='';
+  let path=u.pathname.replace(/\/+$/,'').replace(/\/(chat\/completions|responses)$/,'');
+  if(!path.endsWith('/models'))path+='/models';
+  u.pathname=path.startsWith('/')?path:'/'+path;
+  return u.toString();
+}
+export function modelIds(payload) {
+  const rows=Array.isArray(payload?.data)?payload.data:Array.isArray(payload?.models)?payload.models:[];
+  const ids=[];
+  for(const row of rows){const id=(typeof row==='string'?row:row?.id||'').trim();if(id&&!ids.includes(id))ids.push(id);if(ids.length>=200)break;}
+  return ids;
+}
+export async function listProviderModels({baseUrl,apiKey,fetcher=fetch,signal}) {
+  let u;try{u=new URL(baseUrl);}catch{throw new Error('请输入有效的 OpenAI 格式接口地址');}
+  const local=['localhost','127.0.0.1','[::1]'].includes(u.hostname);
+  if(!['https:','http:'].includes(u.protocol)||u.protocol==='http:'&&!local||u.username||u.password)throw new Error('请填写 OpenAI 格式的 HTTPS 接口地址');
+  const response=await fetcher(modelsEndpoint(baseUrl),{method:'GET',headers:{Authorization:'Bearer '+apiKey,Accept:'application/json'},signal});
+  const text=await response.text();
+  let payload={};try{payload=text?JSON.parse(text):{};}catch{payload={};}
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.message||('模型列表请求失败（'+response.status+'）'));
+  const models=modelIds(payload);
+  if(!models.length)throw new Error('接口没有返回可选模型');
+  return models;
+}
 export function endpoint(base,protocol='chat') {
   const u=new URL(base);u.pathname=u.pathname.replace(/\/+$/,'');
   const suffix=protocol==='responses'?'/responses':'/chat/completions';

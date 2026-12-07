@@ -6,7 +6,7 @@ let engine,provider,prompts,main,tray,root,closeWindow,workspaceFolders,quitting
 const {windowBounds}=require('./window-layout.cjs');
 const {windowChrome,removeWindowsMenu,windowShortcut}=require('./window-chrome.cjs');
 const {createWindowClose,finishQuit}=require('./shutdown.cjs');
-const iconPath=path.join(__dirname,process.platform==='win32'?'../assets/icon.ico':'../assets/icon.png');
+const iconPath=path.join(__dirname,'../assets/icon.png');
 function validSender(event){return engine&&event.senderFrame===event.sender.mainFrame&&windows.has(BrowserWindow.fromWebContents(event.sender))&&new URL(event.senderFrame.url).origin===engine.origin;}
 function createWindow(route='/',kind='main'){const w=new BrowserWindow({...windowBounds(kind,screen.getPrimaryDisplay().workAreaSize),title:'一问生枝 公测版',show:false,...windowChrome(process.platform,nativeTheme.shouldUseDarkColors),icon:iconPath,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
  removeWindowsMenu(w,process.platform);

@@ -3,26 +3,26 @@
   color-scheme: light dark;
   --f-body: "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
   --f-display: var(--f-body);
-  --paper: #f1f6ec;
-  --sheet: #fbfcf9;
-  --rail-surface: #dce8d7;
-  --composer-surface: #e2eddc;
-  --question-surface: #e2eddc;
+  --paper: #f7faf4;
+  --sheet: #fcfdfb;
+  --rail-surface: #e8f1e4;
+  --composer-surface: #eef6ea;
+  --question-surface: #eef6ea;
   --ink: #293b2d;
   --ink-2: #52634d;
   --ink-3: #58694f;
-  --rule: #bdccb7;
+  --rule: #c9d7c4;
   --bg: var(--paper);
   --muted: var(--ink-2);
   --line: var(--rule);
   --accent: #28573d;
   --answer-emphasis: #153f28;
   --accent-ink: #fff;
-  --accent-soft: #cfdfc8;
+  --accent-soft: #e4f0de;
   --soft: var(--accent-soft);
   --teal: var(--accent);
-  --sel: #d2e4c9;
-  --code-bg: #e8efe3;
+  --sel: #e7f3e1;
+  --code-bg: #f3f7f0;
   --ok: #32614c;
   --ok-soft: #e9f1e9;
   --r-contains: #315c4b;
@@ -305,6 +305,7 @@ body.history-page { margin:0; color:var(--ink); background:var(--paper); }
 .chat-settings h2 { margin:0; font:600 18px/1.4 var(--f-body); }
 .chat-settings form { margin-top:12px; }
 .chat-settings label { display:block; margin:10px 0 0; color:var(--ink-2); font-size:13px; }
+.chat-settings .hint { display:block; margin-top:4px; color:var(--ink-3); font-size:12px; }
 .chat-settings input,.chat-settings select {
   box-sizing:border-box; width:100%; margin-top:4px; padding:7px 8px; border:1px solid var(--rule);
   border-radius:8px; background:var(--paper); color:var(--ink); font:inherit;

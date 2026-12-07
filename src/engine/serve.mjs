@@ -22,7 +22,7 @@ import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
 import {repairSVGDefs} from '../core/svg.mjs';
 import {answerHTML,attachLessonImages,selectedAnswersHTML,exportSnapshot,htmlExport,markdownExport,projectFiles,retainedAnswers} from './export.mjs';
 
-import { complete, safeError } from '../core/provider.mjs';
+import { complete, listProviderModels, safeError } from '../core/provider.mjs';
 import {discussionLinks,discussionRevision,integrateDiscussion} from '../core/discussion-links.mjs';
 import {answer,learningOrigin,materialContext,citationRule,branchCitationRule,projectMemory,branchInput,saveBranchDraft,acceptBranchDraft,discussionHistory,discussionRecords,discussionRevision as contentRevision} from '../core/workflow-state.mjs';
 import {FileStore} from '../core/files.mjs';
@@ -250,6 +250,7 @@ async function handle(req, res) {
     if (req.method === 'GET' && parts[1] === 'projects') return json(res, 200, { topics: listTopics(url.searchParams.get('temporary')==='1' ? temporaryRoot : ROOT) });
     if (req.method === 'GET' && parts[1] === 'provider') return json(res, 200, providerPublic());
     if (req.method === 'POST' && parts[1] === 'provider' && parts[2] === 'test') return testProvider(req, res);
+    if (req.method === 'POST' && parts[1] === 'provider' && parts[2] === 'models') return providerModels(req, res);
     if (req.method === 'POST' && parts[1] === 'provider') return saveProvider(req, res);
     if (req.method === 'POST' && (parts[1] === 'new' || (parts[1] === 'projects' && parts.length === 2))) return newTopic(req, res);
     if (req.method === 'GET' && parts[1] === 'topic') return getTopic(res, url.searchParams.get('slug'));
@@ -1446,6 +1447,30 @@ async function learningPage(req, res) {
   const title = short(q, 28);
   const html = standaloneHTML({ title, groups: [{ title: '', items: [{ q: '', blocks }] }] });
   return json(res, 200, { title, html });
+}
+
+async function providerModels(req, res) {
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  let baseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
+  let apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+  if (!apiKey || !baseUrl) {
+    try {
+      const saved = await settings();
+      if (!apiKey) apiKey = typeof saved.apiKey === 'string' ? saved.apiKey.trim() : '';
+      if (!baseUrl) baseUrl = typeof saved.baseUrl === 'string' ? saved.baseUrl.trim() : '';
+    } catch { return json(res, 400, { message:'无法读取已保存的密钥，请重新填写 API Key。' }); }
+  }
+  if (!baseUrl || !apiKey) return json(res, 400, { message:'请先填写 OpenAI 格式的接口地址和 API Key。' });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  res.on('close', () => ctrl.abort());
+  try {
+    const models = await listProviderModels({ baseUrl, apiKey, fetcher:desktopHooks.fetcher || fetch, signal:ctrl.signal });
+    if (!res.destroyed) return json(res, 200, { models });
+  } catch (e) {
+    if (!res.destroyed) return json(res, 400, { message:safeError(e, apiKey) });
+  } finally { clearTimeout(timer); }
 }
 
 async function testProvider(req, res) {

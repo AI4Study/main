@@ -11,8 +11,8 @@
     <p class="need" id="app-need" hidden>请填写模型接口后开始对话。</p>
     <details class="settings-section provider-settings"><summary>模型 API 配置</summary>
     <form class="form" id="app-settings">
-      <label>接口地址 URL<input id="app-base" type="url" required placeholder="https://api.moonshot.cn/v1" autocomplete="off" spellcheck="false"></label>
-      <label>模型名<input id="app-model" required placeholder="例如 kimi-k3" autocomplete="off" spellcheck="false"></label>
+      <label>接口地址 URL<input id="app-base" type="url" required placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false"><span class="hint">填写 OpenAI 格式的接口地址，例如 https://api.openai.com/v1。</span></label>
+      <label>模型<select id="app-model" required><option value="">填写地址和密钥后自动列出</option></select></label>
       <label>API Key<input id="app-key" type="password" placeholder="留空表示不改已保存的密钥" autocomplete="off"></label>
       <details class="settings-subsection advanced"><summary>高级设置</summary>
         <label>协议<select id="app-protocol"><option value="chat">Chat Completions</option><option value="responses">Responses</option></select></label>

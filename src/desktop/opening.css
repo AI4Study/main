@@ -10,7 +10,7 @@
   color:var(--ink,#293b2d); outline:none;
 }
 html[data-win-titlebar] .opening-overlay { top:var(--win-titlebar-bottom,34px); }
-.opening-backdrop { position:absolute; inset:0; background:var(--paper,#f1f6ec); }
+.opening-backdrop { position:absolute; inset:0; background:var(--paper,#f7faf4); }
 .opening-logo {
   position:absolute; left:50%; top:41%; width:clamp(220px,31vw,320px); aspect-ratio:1;
   translate:-50% -50%; transform-origin:center; will-change:transform,opacity; visibility:hidden;

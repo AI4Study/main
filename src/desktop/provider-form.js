@@ -8,9 +8,11 @@ window.VibeConnection = {
   },
   mount({form, fields, saveButton, connectButton, clearButton, note, onChange = () => {}}) {
     const get = name => form.querySelector('#' + fields[name]);
-    let active = false;
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let active = false, savedModel = '', keySaved = false, modelTimer = 0, modelTicket = 0;
     function paint(config, message) {
       if (!form.isConnected) return;
+      keySaved = !!config.keySet;
       note.textContent = message || (config.connection?.message ? window.VibeConnection.label(config) + '。' + config.connection.message : window.VibeConnection.label(config));
       get('apiKey').required = !config.keySet;
       get('apiKey').placeholder = config.keySet ? '留空保留当前密钥' : '输入 API Key';
@@ -23,6 +25,38 @@ window.VibeConnection = {
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || data.error || '请求失败');
       return data;
+    }
+    function fillModels(models, preferred) {
+      const select = get('model');
+      const choices = preferred && !models.includes(preferred) ? [preferred, ...models] : models;
+      select.innerHTML = choices.map(id => `<option value="${esc(id)}">${esc(id)}</option>`).join('');
+      select.value = choices.includes(preferred) ? preferred : choices[0] || '';
+    }
+    async function refreshModels(preferred = get('model').value) {
+      const baseUrl = get('baseUrl').value.trim();
+      const apiKey = get('apiKey').value.trim();
+      const select = get('model');
+      const ticket = ++modelTicket;
+      if (!baseUrl || (!apiKey && !keySaved)) {
+        if (!preferred) select.innerHTML = '<option value="">填写地址和密钥后自动列出</option>';
+        return;
+      }
+      try {
+        const data = await request('/api/provider/models', { baseUrl, apiKey });
+        if (ticket !== modelTicket || !form.isConnected) return;
+        const models = data.models || [];
+        if (!models.length) throw new Error('接口没有返回可选模型');
+        fillModels(models, preferred || savedModel);
+      } catch (error) {
+        if (ticket !== modelTicket || !form.isConnected) return;
+        if (preferred) fillModels([], preferred);
+        else select.innerHTML = '<option value="">无法获取模型</option>';
+        note.textContent = '无法获取模型：' + error.message;
+      }
+    }
+    function scheduleModels() {
+      clearTimeout(modelTimer);
+      modelTimer = setTimeout(() => { refreshModels().catch(() => {}); }, 500);
     }
     function valid() {
       for (const el of [get('baseUrl'),get('model')]) el.value = el.value.trim();
@@ -40,6 +74,8 @@ window.VibeConnection = {
     };
     form.addEventListener('input', markUnsaved);
     form.addEventListener('change', markUnsaved);
+    get('baseUrl').addEventListener('input', scheduleModels);
+    get('apiKey').addEventListener('input', scheduleModels);
     async function persist() {
       const payload = Object.fromEntries(Object.keys(fields).map(name => [name,get(name).value]));
       payload.timeoutSeconds = Number(payload.timeoutSeconds);
@@ -71,14 +107,16 @@ window.VibeConnection = {
     clearButton.addEventListener('click',async () => {
       if (active) return;
       lock(true);
-      try { get('apiKey').value = ''; paint(await request('/api/provider',{clearKey:true}),'已移除 API Key，请重新配置模型。'); }
+      try { get('apiKey').value = ''; paint(await request('/api/provider',{clearKey:true}),'已移除 API Key，请重新配置模型。'); scheduleModels(); }
       catch (error) { note.textContent = error.message; }
       finally { lock(false); }
     });
     return { async load() {
       const config = await request('/api/provider');
-      for (const name of Object.keys(fields)) if (name !== 'apiKey') get(name).value = config[name] ?? (name === 'timeoutSeconds' ? 180 : '');
+      savedModel = config.model || '';
+      for (const name of Object.keys(fields)) if (name !== 'apiKey' && name !== 'model') get(name).value = config[name] ?? (name === 'timeoutSeconds' ? 180 : '');
       paint(config);
+      await refreshModels(savedModel);
       return config;
     }};
   }

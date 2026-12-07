@@ -35,11 +35,11 @@ window.VibeUI = {
     overlay.hidden = false;
     overlay.innerHTML = `<section class="settings-dialog" role="dialog" aria-modal="true" aria-label="设置">
       <div class="row spread"><h2 style="margin:0">${firstUse ? '欢迎使用一问生枝' : '设置'}</h2><button class="small ghost" id="close-settings" type="button">${firstUse ? '稍后设置' : '关闭'}</button></div>
-      ${firstUse ? '<p>开始学习前，请先配置模型 API：填写服务商提供的接口地址 URL、模型名和 API Key，再点击「连接模型」。你也可以稍后从侧栏「设置」进入。</p>' : ''}
+      ${firstUse ? '<p>开始学习前，请先配置模型 API：填写 OpenAI 格式的接口地址和 API Key，再从列出的模型里选择，然后点击「连接模型」。</p>' : ''}
       <details class="settings-section provider-settings" ${!cfg.keySet || firstUse ? 'open' : ''}><summary>模型 API 配置</summary>
       <form id="provider-form">
-        <div class="field"><label for="base">接口地址 URL</label><input id="base" type="url" required value="${esc(cfg.baseUrl)}" placeholder="https://api.example.com/v1"><p>填写服务商提供的 Base URL（含所需版本，如 /v1），或完整接口地址。</p></div>
-        <div class="field"><label for="model">模型名</label><input id="model" required value="${esc(cfg.model)}" placeholder="例如 kimi-k3"></div>
+        <div class="field"><label for="base">接口地址 URL</label><input id="base" type="url" required value="${esc(cfg.baseUrl)}" placeholder="https://api.openai.com/v1"><p>填写 OpenAI 格式的接口地址，例如 https://api.openai.com/v1。</p></div>
+        <div class="field"><label for="model">模型</label><select id="model" required><option value="">填写地址和密钥后自动列出</option></select><p>填写地址和密钥后自动获取，在这里选择。</p></div>
         <div class="field"><label for="key">API Key ${cfg.keySet ? '· 已保存' : ''}</label><input id="key" type="password" autocomplete="off" placeholder="${cfg.keySet ? '留空保留当前密钥' : '输入密钥'}"></div>
         <details class="settings-subsection"><summary>高级设置</summary>
           <div class="field"><label for="protocol">协议</label><select id="protocol"><option value="chat">OpenAI 兼容 · Chat Completions</option><option value="responses">OpenAI Responses</option></select></div>
@@ -48,7 +48,7 @@ window.VibeUI = {
         </details>
         <p>${esc(cfg.keyStorage || '开发预览中密钥只保存在进程内存；请勿填写生产密钥用于自动测试。')}</p>
         <div class="toolbar"><button type="button" id="provider-test" class="primary">连接模型</button><button type="submit" id="provider-save">仅保存</button><button type="button" id="provider-clear" class="small danger" ${cfg.keySet ? '' : 'hidden'}>移除密钥</button></div>
-        <p id="provider-note" role="status">填写 URL、模型名与 API Key 后，点击“连接模型”。连接会发送一次简短请求。</p>
+        <p id="provider-note" role="status">填写 OpenAI 格式的地址和 API Key 后，选择列出的模型，再点击“连接模型”。</p>
       </form></details>
     </section>`;
     document.getElementById('protocol').value = cfg.protocol || 'chat';

@@ -45,10 +45,10 @@ test('opening assets are local and explicitly allowlisted and no replay controls
  assert.doesNotMatch(script,/replay|play-toggle|timeline|data-version/);
 });
 
-test('platform icons contain decodable PNG images at their declared dimensions',async()=>{
+test('platform icons contain Windows bitmaps and a decodable PNG at their declared dimensions',async()=>{
  const base=new URL('../assets/',import.meta.url),png=await loadImage(await fs.readFile(new URL('icon.png',base)));assert.equal(png.width,1024);assert.equal(png.height,1024);
  const ico=await fs.readFile(new URL('icon.ico',base));assert.equal(ico.readUInt16LE(2),1);
  const count=ico.readUInt16LE(4);assert.ok(count>=6);
- for(let i=0;i<count;i++){const at=6+i*16,length=ico.readUInt32LE(at+8),offset=ico.readUInt32LE(at+12);const image=await loadImage(ico.subarray(offset,offset+length));assert.equal(image.width,ico[at]||256);assert.equal(image.height,ico[at+1]||256);}
+ for(let i=0;i<count;i++){const at=6+i*16,length=ico.readUInt32LE(at+8),offset=ico.readUInt32LE(at+12),image=ico.subarray(offset,offset+length),size=ico[at]||256;assert.equal(image.readUInt32LE(0),40);assert.equal(image.readInt32LE(4),size);assert.equal(image.readInt32LE(8),size*2);assert.equal(ico[at+1]||256,size);}
  const icns=await fs.readFile(new URL('icon.icns',base));assert.equal(icns.subarray(0,4).toString(),'icns');assert.equal(icns.readUInt32BE(4),icns.length);
 });
