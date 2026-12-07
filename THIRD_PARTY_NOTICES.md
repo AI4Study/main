@@ -21,3 +21,5 @@ CodexControl 仅作为桌面软件形态参考，没有复制其账户管理或�
 - word-extractor 1.0.4 — MIT。旧版 DOC 正文提取。
 
 以上解析过程不执行文件中的宏、脚本或外部连接。视觉识图通过用户选择的模型 API 完成，不捆绑独立云解析服务或模型密钥。
+
+启动动画移植自用户提供的开场项目，仅接入 2.4 秒场景。Logo 来自用户提供的图片及其分层矢量稿；手绘问号署名 vectordoodle（源文件标注 CC Attribution），保留原署名。志莽行书子集字体遵循 SIL OFL 1.1；出处及许可证保存在 assets/brand/CREDITS.md 和 assets/brand/fonts/OFL.txt。

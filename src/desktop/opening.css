@@ -1,0 +1,25 @@
+@font-face {
+  font-family:"Opening Xing";
+  src:url('/desktop-assets/brand/fonts/OpeningXing.woff') format('woff');
+  font-weight:400; font-style:normal; font-display:swap;
+}
+:root { --opening-css-ready:1; }
+.opening-pending .layout { visibility:hidden; }
+.opening-overlay {
+  position:fixed; inset:0; z-index:90; overflow:hidden; isolation:isolate;
+  color:var(--ink,#293b2d); outline:none;
+}
+html[data-win-titlebar] .opening-overlay { top:var(--win-titlebar-bottom,34px); }
+.opening-backdrop { position:absolute; inset:0; background:var(--paper,#f1f6ec); }
+.opening-logo {
+  position:absolute; left:50%; top:41%; width:clamp(220px,31vw,320px); aspect-ratio:1;
+  translate:-50% -50%; transform-origin:center; will-change:transform,opacity; visibility:hidden;
+}
+.opening-overlay[data-ready] .opening-logo { visibility:visible; }
+.opening-logo>svg { display:block; width:100%; height:100%; overflow:visible; }
+.opening-lockup { position:absolute; left:16px; right:16px; top:65%; text-align:center; opacity:0; }
+.opening-lockup h1 { margin:0; font:400 clamp(44px,6vw,70px)/1.1 "Opening Xing",STKaiti,KaiTi,serif; letter-spacing:.08em; }
+.opening-lockup p { margin:14px 0 0; color:var(--muted,#52634d); font:400 clamp(21px,2.5vw,30px)/1.5 "Opening Xing",STKaiti,KaiTi,serif; letter-spacing:.04em; }
+@media(max-width:620px) { .opening-logo { top:38%; width:240px; } .opening-lockup { top:62%; } }
+@media(max-height:520px) { .opening-logo { top:36%; width:180px; } .opening-lockup { top:63%; } .opening-lockup h1 { font-size:40px; } .opening-lockup p { margin-top:8px; font-size:21px; } }
+@media(prefers-reduced-motion:reduce) { .opening-pending .layout { visibility:visible; } .opening-overlay { display:none; } }

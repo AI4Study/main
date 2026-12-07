@@ -165,7 +165,7 @@
     if (firstLoad && !provider.keySet && !new URLSearchParams(location.search).has('settings')) {
       let seen = false;
       try { seen = sessionStorage.getItem('api-setup-seen') === '1'; sessionStorage.setItem('api-setup-seen','1'); } catch {}
-      if (!seen) await UI.settings({firstUse:true});
+      if (!seen) { await window.AppOpening?.ready; await UI.settings({firstUse:true}); }
     }
   }
 
