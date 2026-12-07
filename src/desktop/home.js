@@ -15,21 +15,34 @@
   let starting = false;
 
   // Decorative workbench copy only; never included in a model request.
-  const copyLibrary = [
-    '从一个问题，走向更多可能。',
-    '从一个问题出发，让思考向四方延伸。',
-    '一念初生，万枝可循。',
-    '让好奇落地，让理解抽芽。',
-    '每一个为什么，都有新的去处。',
-    '追问一寸，理解便生长一寸。',
-    '沿着疑问的小径，看见知识的连接。',
-    '让不同的目光，照见同一个问题。',
-    '在熟悉的答案旁，再种下一个为什么。',
-  ];
+  const copyLibrary = {
+    learning: [
+      '沿着疑问的小径，看见知识的连接。',
+      '追问一寸，理解便生长一寸。',
+      '让好奇落地，让理解抽芽。',
+      '从一个例子出发，慢慢读懂背后的规律。',
+      '让陌生的概念，渐渐变得清晰。',
+      '循着一个为什么，把理解再推进一步。',
+      '先点亮眼前的一步，再走向更远的地方。',
+      '在一问一答之间，让理解慢慢扎根。',
+    ],
+    discussion: [
+      '让不同的目光，照见同一个问题。',
+      '从一个问题，走向更多可能。',
+      '一念初生，万枝可循。',
+      '换一处站立，看见另一面的风景。',
+      '让不同的答案，在这里相遇。',
+      '把一个问题，放到不同的光下看。',
+      '在观点的交汇处，看清各自的来路。',
+      '让思考分枝，让判断更有依据。',
+    ],
+  };
+  const lastCopy = {};
   let currentCopy = '';
   function changeCopy() {
-    const candidates = copyLibrary.filter(text => text !== currentCopy);
+    const candidates = copyLibrary[current].filter(text => text !== lastCopy[current]);
     currentCopy = candidates[Math.floor(Math.random() * candidates.length)];
+    lastCopy[current] = currentCopy;
     $('workspace-copy').textContent = currentCopy;
   }
 
