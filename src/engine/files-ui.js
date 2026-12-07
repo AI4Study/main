@@ -10,7 +10,7 @@
  const persist=()=>{try{if(!privateScope(scope))localStorage.setItem('file-selection:'+scope,JSON.stringify(selected));}catch{}paintBar();};
  const css=document.createElement('link');css.rel='stylesheet';css.href='/files-ui.css';document.head.append(css);
  const compact=document.querySelector('[data-chat-attachments]');
- const maxFiles=50,maxSelected=12,maxBytes=25*1024*1024;
+ const maxFiles=50,maxSelected=12,maxBytes=100*1024*1024;
  const fileDrag=transfer=>transfer?.types.includes('Files');
  const chips=document.querySelector('[data-chat-file-list]');
  const bar=document.createElement('div');
@@ -20,7 +20,7 @@
   : '<button type="button" class="file-open">＋ 图片 / 文件</button><span class="file-count">PDF · PPT · Word · 图片</span>';
  const anchor=compact||document.querySelector('.composer-footer')||document.querySelector('.discussion-setup .row')||document.querySelector('#quick-form')||document.querySelector('#ask-form');
  if(anchor)anchor.append(bar);else {bar.classList.add('file-floating');document.body.append(bar);}
- const overlay=document.createElement('div');overlay.className='file-overlay';overlay.hidden=true;overlay.innerHTML=`<section class="file-dialog" role="dialog" aria-modal="true" aria-label="资料库"><header><div><h2>图片与文件</h2><p>${scope==='library'?'工作台资料库 · 可用于新学习和讨论':'当前主题资料 · 与项目一起保存'}</p></div><button class="file-close" type="button">关闭</button></header><div class="file-drop" tabindex="0" role="button" aria-label="上传文件"><b>拖入文件或文件夹，或点击选择文件</b><span>单个文件最多 25MB，每次提问最多带 12 份。</span></div><p class="file-explain">上传后可直接提问。软件在本机查找相关内容，支持视觉的模型可按需查看 PDF 页面。</p><p class="file-message" role="status"></p><div class="file-layout"><div class="file-list"></div><div class="file-preview"><p>点击文件名查看解析内容和来源。</p></div></div><details class="file-tools"><summary>内置解析工具与格式</summary><p>PDF.js：PDF 文字与指定页视觉预览；Office XML：PPTX、DOCX、XLSX、ODT、ODP、ODS；CFB：旧 PPT 基础文字；word-extractor：旧 DOC 正文；图片解码器：PNG/JPEG/WebP/GIF/BMP；文本：TXT/Markdown/CSV/JSON/HTML。无需安装 Office 或 Python。扫描件、图表和图片通过视觉模型读取。</p><p>不运行文件里的宏、脚本、公式或外部链接。旧 PPT 内容顺序和复杂图表可能不完整，建议另存 PDF/PPTX。其他格式可保存原文件，发送时仅提供文件名。</p></details></section>`;
+ const overlay=document.createElement('div');overlay.className='file-overlay';overlay.hidden=true;overlay.innerHTML=`<section class="file-dialog" role="dialog" aria-modal="true" aria-label="资料库"><header><div><h2>图片与文件</h2><p>${scope==='library'?'工作台资料库 · 可用于新学习和讨论':'当前主题资料 · 与项目一起保存'}</p></div><button class="file-close" type="button">关闭</button></header><div class="file-drop" tabindex="0" role="button" aria-label="上传文件"><b>拖入文件或文件夹，或点击选择文件</b><span>单个文件最多 100MB，资料库最多 50 份／总计 300MB；每次提问最多带 12 份。</span></div><p class="file-explain">上传后可直接提问。软件在本机查找相关内容，支持视觉的模型可按需查看 PDF 页面。</p><p class="file-message" role="status"></p><div class="file-layout"><div class="file-list"></div><div class="file-preview"><p>点击文件名查看解析内容和来源。</p></div></div><details class="file-tools"><summary>内置解析工具与格式</summary><p>PDF.js：PDF 文字与指定页视觉预览；Office XML：PPTX（表格、备注与图表保存数据）、DOCX（段落与表格行列）、XLSX、ODT、ODP、ODS；CFB：旧 PPT 基础文字；word-extractor：旧 DOC 正文；图片解码器：PNG/JPEG/WebP/GIF/BMP；文本：TXT/Markdown/CSV/JSON/HTML。无需安装 Office 或 Python。扫描件、图表和图片通过视觉模型读取。</p><p>不运行文件里的宏、脚本、公式或外部链接。旧 PPT 内容顺序和复杂图表可能不完整，建议另存 PDF/PPTX。其他格式可保存原文件，发送时仅提供文件名。</p></details></section>`;
  document.body.append(overlay);
  const pick=document.createElement('input'),folder=document.createElement('input');
  pick.type=folder.type='file';
@@ -116,16 +116,12 @@
    if(!list.length){message('没有可上传的文件。');return;}
    const existing=items.filter(file=>selected[file.id]?.on).length;
    for(const {file,relativePath} of list.slice(0,maxFiles)){
-    if(file.size>maxBytes){errors.push(file.name+' 超过 25MB');continue;}
+    if(file.size>maxBytes){errors.push(file.name+' 超过 100MB');continue;}
     message('正在上传：'+file.name);
     try{
-     const base64=await new Promise((resolve,reject)=>{
-      const reader=new FileReader();
-      reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');
-      reader.onerror=()=>reject(Error('文件读取失败'));
-      reader.readAsDataURL(file);
-     });
-     const result=await call(route(),{name:file.name,base64,relativePath});
+     const response=await fetch(route(),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name),'X-File-Path':encodeURIComponent(relativePath||'')},body:file});
+     const result=await response.json();
+     if(!response.ok)throw Error(result.message||'文件上传未完成');
      const attach=options.attach!==false&&existing+uploaded-storedOnly<maxSelected;
      selected[result.id]={on:attach,vision:!result.opaque&&/\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name),units:[]};
      items=[...items,{id:result.id,name:file.name,relativePath,bytes:file.size,status:result.opaque?'ready':'queued',opaque:result.opaque}];

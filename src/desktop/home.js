@@ -153,12 +153,20 @@
 
   $('settings-open').onclick = $('connection-state').onclick = run(() => UI.settings());
 
+  let firstProviderLoad = true;
   async function load() {
     const provider = await UI.request('/api/provider');
+    const firstLoad = firstProviderLoad;
+    firstProviderLoad = false;
     const connection = $('connection-state');
     connection.textContent = UI.connectionLabel(provider);
     connection.hidden = provider.keySet && provider.connection?.status !== 'error';
     connection.dataset.state = provider.connection?.status || (provider.keySet ? 'saved' : 'empty');
+    if (firstLoad && !provider.keySet && !new URLSearchParams(location.search).has('settings')) {
+      let seen = false;
+      try { seen = sessionStorage.getItem('api-setup-seen') === '1'; sessionStorage.setItem('api-setup-seen','1'); } catch {}
+      if (!seen) await UI.settings({firstUse:true});
+    }
   }
 
   addEventListener('pageshow',event => { if (event.persisted) { status(); unlockComposer(); run(load)(); } });

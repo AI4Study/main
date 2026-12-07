@@ -4,7 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {Worker} from 'node:worker_threads';
 import {EXTENSIONS,MAX_UPLOAD} from './file-parser.mjs';
 import {pdfPreviewName} from './pdf-document.mjs';
-import {createFileIndex,pdfPagesFromQuestion,rankFileUnits} from './file-search.mjs';
+import {createFileIndex,pdfPagesFromQuestion,fileUnitsFromQuestion,rankFileUnits} from './file-search.mjs';
 const ID=/^[a-f0-9-]{36}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 import {writeJsonAtomic} from './json-storage.mjs';
 import {isTemporaryChat,isTemporaryUpload,isTemporaryScope} from './temporary-session.mjs';
@@ -53,14 +53,17 @@ export class FileStore {
  list(scope){const base=this.base(scope);return fs.readdirSync(base,{withFileTypes:true}).filter(e=>e.isDirectory()&&ID.test(e.name)).map(e=>read(path.join(base,e.name,'record.json'))).filter(Boolean).sort((a,b)=>b.at.localeCompare(a.at));}
  summaries(scope){try{return this.list(scope).map(({parsed,...r})=>({...r,characters:parsed?.characters||0,units:parsed?.units?.length||0,images:parsed?.images?.length||0,warnings:parsed?.warnings||[],pageCount:parsed?.pageCount||0}));}catch(e){if(e.code==='ENOENT')return [];throw e;}}
  upload(scope,name,base64,relativePath){
+  if(typeof base64!=='string'||base64.length%4!==0||base64.length>Math.ceil(MAX_UPLOAD/3)*4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64))throw Error('文件编码无效或超过 100MB');
+  return this.uploadBytes(scope,name,Buffer.from(base64,'base64'),relativePath);
+ }
+ uploadBytes(scope,name,buffer,relativePath){
   name=cleanName(name)||'未命名附件';
   const ext=path.extname(name).slice(1).toLowerCase();
   const folderPath=cleanRelativePath(relativePath,name);
-  if(typeof base64!=='string'||base64.length%4!==0||base64.length>Math.ceil(MAX_UPLOAD/3)*4||!/^[A-Za-z0-9+/]*={0,2}$/.test(base64))throw Error('文件编码无效或超过 25MB');
-  const buffer=Buffer.from(base64,'base64');if(buffer.length>MAX_UPLOAD)throw Error('文件超过 25MB');
+  if(!Buffer.isBuffer(buffer)||buffer.length>MAX_UPLOAD)throw Error('文件无效或超过 100MB');
   const opaque=!buffer.length||!EXTENSIONS.includes(ext);
   const base=this.base(scope);fs.mkdirSync(base,{recursive:true,mode:0o700});const all=this.list(scope);
-  if(all.length>=50||all.reduce((n,f)=>n+f.bytes,0)+buffer.length>300e6)throw Error('资料库已达到 50 个文件或 300MB，请先移除不需要的文件');
+  if(all.length>=50||all.reduce((n,f)=>n+f.bytes,0)+buffer.length>300*1024*1024)throw Error('资料库已达到 50 个文件或 300MB，请先移除不需要的文件');
   const id=randomUUID(),dir=this.dir(scope,id);
   const record={id,scope,name,ext,bytes:buffer.length,sha256:createHash('sha256').update(buffer).digest('hex'),
    status:opaque?'ready':'queued',at:new Date().toISOString(),...(opaque?{opaque:true}:{}),...(folderPath?{relativePath:folderPath}:{})};
@@ -179,10 +182,10 @@ export class FileStore {
    previews.set(scope+':'+record.id,ordered);
    imageBudget-=ordered.length;
   }
-  return this.context(refs,query,{previews,requested});
+  return this.context(refs,query,{previews,requested,autoVision});
  }
 
- context(refs,query='',{previews=new Map(),requested=pdfPagesFromQuestion(query)}={}){
+ context(refs,query='',{previews=new Map(),requested=pdfPagesFromQuestion(query),autoVision=false}={}){
   if(!Array.isArray(refs)||refs.length>12)throw Error('一次最多选择 12 份资料');
   let left=24000;const text=[],images=[],used=[];
   for(const ref of refs){const scope=ref.scope||'library',r=this.get(scope,ref.id);if(r.status!=='ready')throw Error('「'+r.name+'」尚未解析完成');
@@ -192,10 +195,11 @@ export class FileStore {
     used.push({scope,id:r.id,name,units:[],images:[],previews:[],metadataOnly:true});
     continue;
    }
-   const pages=r.ext==='pdf'?requested:new Set();
+   if(r.parsed.warnings?.length)text.push('【'+name+' · 解析提示】'+r.parsed.warnings.slice(0,5).map(w=>String(w).slice(0,400)).join('；'));
+   const pages=r.ext==='pdf'?requested:fileUnitsFromQuestion(query,r.ext);
    const units=r.parsed.units.filter(unit=>(!Array.isArray(ref.units)||!ref.units.length||ref.units.includes(unit.index))&&(!pages.size||pages.has(unit.index)&&!unit.ocr));
    const ranked=this.rank(r,scope,ref,query,pages).filter(unit=>!pages.size||!unit.ocr);
-   if(r.ext==='pdf'&&pages.size&&!ranked.length){
+   if(pages.size&&!ranked.length){
     const detail=r.parsed.pageCount?'该 PDF 共 '+r.parsed.pageCount+' 页。':'未找到对应页码。';
     text.push('【'+name+'】提问所指的页不在这份文件当前的可读范围内。'+detail);
     used.push({scope,id:r.id,name,units:[],images:[],previews:[],truncated:true,missingPages:[...pages]});
@@ -205,18 +209,24 @@ export class FileStore {
    const sources={scope,id:r.id,name,units:[],images:[],previews:[],truncated:false};
    for(const u of ranked){if(!u.text)continue;const count=Math.min(4000,u.text.length,left,allocated);if(!count){sources.truncated=true;break;}const key='F-'+r.id+'-'+u.index;text.push('【资料:'+key+'｜'+name+' · '+u.label+'】\n'+u.text.slice(0,count)+(count<u.text.length?'\n（本段未全带）':''));left-=count;allocated-=count;sources.units.push({index:u.index,label:u.label,key,text:u.text.slice(0,count),ocr:!!u.ocr});if(count<u.text.length||u.excerpt)sources.truncated=true;}
    const prepared=previews.get(scope+':'+r.id);
-   if(ref.vision===true||prepared?.length){
-    for(const im of prepared??r.parsed.images){if(images.length>=6){sources.truncated=true;break;}if(Array.isArray(ref.units)&&ref.units.length&&!units.some(u=>im.label.includes(u.label)||u.label.includes(im.label)))continue;
-     const file=path.join(this.dir(scope,r.id),'preview',im.name);const data=fs.readFileSync(file);const key='F-'+r.id+'-I'+(sources.images.length+1);images.push({url:'data:image/jpeg;base64,'+data.toString('base64'),label:'【资料:'+key+'｜'+name+' · '+im.label+'】'});sources.images.push(im.label);sources.previews.push({key,name:im.name,label:im.label});text.push('【资料:'+key+'｜'+name+' · '+im.label+'】\n本轮已发送此原图；仅引用可辨认内容，看不清请说明。');
+   const visualQuestion=/图表|图像|插图|图片|公式|排版|表格|[图表]\s*\d+|第\s*\d+\s*[图表]|(?:这|该|原|的|张|幅)图|\b(?:chart|figure|diagram|formula|layout|table)\b/i.test(query);
+   if(ref.vision===true||prepared?.length||(autoVision&&r.ext!=='pdf'&&(visualQuestion||!ranked.some(u=>u.text)))){
+    const order=new Map(ranked.map((u,i)=>[u.index,i]));
+    const candidates=prepared??[...r.parsed.images].filter(im=>{
+     if(im.unit)return order.has(im.unit);
+     return !(pages.size||Array.isArray(ref.units)&&ref.units.length)||units.some(u=>im.label.includes(u.label)||u.label.includes(im.label));
+    }).sort((a,b)=>(order.get(a.unit)??1e6)-(order.get(b.unit)??1e6));
+    for(const im of candidates){if(images.length>=6){sources.truncated=true;break;}
+     const file=path.join(this.dir(scope,r.id),'preview',im.name);const data=fs.readFileSync(file);const key='F-'+r.id+'-I'+(sources.images.length+1);images.push({url:'data:image/jpeg;base64,'+data.toString('base64'),label:'【资料:'+key+'｜'+name+' · '+im.label+'】'});sources.images.push(im.label);sources.previews.push({key,name:im.name,label:im.label,...(im.unit?{unit:im.unit}:{})});text.push('【资料:'+key+'｜'+name+' · '+im.label+'】\n本轮已发送此原图；仅引用可辨认内容，看不清请说明。');
     }
    }
-   if(r.ext==='pdf'){
-    const sent=new Set([...sources.units.map(unit=>unit.index),...sources.previews.map(preview=>Number(preview.name.match(/^page-(\d+)\.jpg$/)?.[1]))]);
+   if(['pdf','pptx','odp'].includes(r.ext)){
+    const sent=new Set([...sources.units.map(unit=>unit.index),...sources.previews.map(preview=>preview.unit||Number(preview.name.match(/^page-(\d+)\.jpg$/)?.[1]))]);
     const missing=pages.size?[...pages].filter(page=>!sent.has(page)):units.filter(unit=>unit.needsVision&&!sent.has(unit.index)).map(unit=>unit.index);
     if(missing.length){
      sources.truncated=true;
      sources.missingPages=missing;
-     text.push('【'+name+'】未读取的相关 PDF 页：'+missing.slice(0,24).join('、')+(missing.length>24?' 等 '+missing.length+' 页':'')+'。请勿以这些页为依据作答。');
+     text.push('【'+name+'】未读取的相关 '+(r.ext==='pdf'?'PDF 页':'幻灯片')+'：'+missing.slice(0,24).join('、')+(missing.length>24?' 等 '+missing.length+' 页':'')+'。请勿以这些页为依据作答。');
     }
    }
    if(!sources.units.length&&!sources.images.length&&!pages.size&&r.ext!=='pdf')throw Error('「'+r.name+'」所选部分没有文字；请开启原图发送或使用模型识图 / OCR');

@@ -11,7 +11,7 @@ for(const change of [false,true])test(change?'reject a file changed during impor
  const file=path.join(source,'lesson.md'),content=Buffer.from('地址线决定字数，数据线决定字长。\n'.repeat(30));
  await fs.writeFile(file,content);
  const realFile=await fs.realpath(file);let reads=0;
- const saved=[],files={summaries:()=>[],upload:(_id,_name,base64)=>{saved.push(Buffer.from(base64,'base64'));return {id:'fixture'};},write:()=>{},parse:()=>({done:Promise.resolve(),kill(){}})};
+ const saved=[],files={summaries:()=>[],uploadBytes:(_id,_name,bytes)=>{saved.push(Buffer.from(bytes));return {id:'fixture'};},write:()=>{},parse:()=>({done:Promise.resolve(),kill(){}})};
  const folders=new WorkspaceFolders(path.join(root,'data'),files);
  t.after(async()=>{folders.close();await Promise.allSettled([...folders.runs].map(r=>r.done));await fs.rm(root,{recursive:true,force:true});});
  const {workspace}=await folders.connect(null,source);

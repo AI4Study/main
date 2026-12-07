@@ -45,7 +45,7 @@ export class WorkspaceFolders {
    if(entry.name.startsWith('.')||ignored.has(entry.name)||entry.isSymbolicLink()||(!entry.isDirectory()&&!entry.isFile()))continue;
    if(entries.length>=500){truncated=true;break;}
    let bytes=0;if(entry.isFile())bytes=(await fs.stat(path.join(file,entry.name))).size;
-   entries.push({name:entry.name,path:[relative,entry.name].filter(Boolean).join('/'),kind:entry.isDirectory()?'directory':'file',bytes,supported:entry.isDirectory()||allowed(entry.name),...(bytes>MAX_UPLOAD?{reason:'超过25MB'}:{})});
+   entries.push({name:entry.name,path:[relative,entry.name].filter(Boolean).join('/'),kind:entry.isDirectory()?'directory':'file',bytes,supported:entry.isDirectory()||allowed(entry.name),...(bytes>MAX_UPLOAD?{reason:'超过100MB'}:{})});
   }
   entries.sort((a,b)=>(a.kind===b.kind?0:a.kind==='directory'?-1:1)||a.name.localeCompare(b.name,'zh-CN',{numeric:true}));return {folder,entries,relative,truncated};
  }
@@ -59,11 +59,11 @@ export class WorkspaceFolders {
     if(this.closed)throw Error('应用正在退出');
     const {file,folder}=await this.resolve(id,relative);if(!allowed(file))throw Error('此格式不能解析为学习资料');
     const handle=await fs.open(file,constants.O_RDONLY|(process.platform==='win32'?0:constants.O_NOFOLLOW));let data;
-    try{const stat=await handle.stat();if(!stat.isFile())throw Error('请选择普通文件');if(stat.size>MAX_UPLOAD)throw Error('文件超过25MB');data=Buffer.alloc(stat.size);let read=0;while(read<data.length){const {bytesRead}=await handle.read(data,read,data.length-read,read);if(!bytesRead)break;read+=bytesRead;}const after=await handle.stat();if(read!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)throw Error('文件在导入时发生变化，请刷新后重试');}finally{await handle.close();}
+    try{const stat=await handle.stat();if(!stat.isFile())throw Error('请选择普通文件');if(stat.size>MAX_UPLOAD)throw Error('文件超过100MB');data=Buffer.alloc(stat.size);let read=0;while(read<data.length){const {bytesRead}=await handle.read(data,read,data.length-read,read);if(!bytesRead)break;read+=bytesRead;}const after=await handle.stat();if(read!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)throw Error('文件在导入时发生变化，请刷新后重试');}finally{await handle.close();}
     const sha256=createHash('sha256').update(data).digest('hex'),existing=this.files.summaries(id).find(f=>f.localSource?.folderId===folder.id&&f.localSource.relative===relative&&f.sha256===sha256&&['ready','parsing','queued'].includes(f.status));
     if(existing){result.push({path:relative,id:existing.id,reused:true});continue;}
     if(this.closed)throw Error('应用正在退出');
-    const record=this.files.upload(id,path.basename(file),data.toString('base64'),relative);this.files.write(id,record.id,{...record,autoSelect:false,localSource:{folderId:folder.id,relative,importedAt:new Date().toISOString()}});
+    const record=this.files.uploadBytes(id,path.basename(file),data,relative);this.files.write(id,record.id,{...record,autoSelect:false,localSource:{folderId:folder.id,relative,importedAt:new Date().toISOString()}});
     const run=this.files.parse(id,record.id,{});this.runs.add(run);run.done.catch(()=>{}).finally(()=>this.runs.delete(run));result.push({path:relative,id:record.id});
    }catch(error){result.push({path:typeof relative==='string'?relative:'',error:error.message});}
   }
