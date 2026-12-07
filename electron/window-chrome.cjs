@@ -1,6 +1,6 @@
 // Keep native caption controls while replacing Windows' separate title/menu bars.
 function windowChrome(platform,dark=false){
- const backgroundColor=dark?'#191919':'#f7faf4';
+ const backgroundColor=dark?'#191919':'#ffffff';
  return {backgroundColor,titleBarStyle:platform==='win32'?'hidden':platform==='darwin'?'hiddenInset':'default',
   ...(platform==='win32'?{autoHideMenuBar:true,titleBarOverlay:{color:dark?'#242424':'#dce8d7',symbolColor:dark?'#e3e3e1':'#293b2d',height:34}}:{})};
 }

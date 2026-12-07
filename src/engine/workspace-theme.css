@@ -3,9 +3,9 @@
   color-scheme: light dark;
   --f-body: "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
   --f-display: var(--f-body);
-  --paper: #f7faf4;
-  --sheet: #fcfdfb;
-  --rail-surface: #e8f1e4;
+  --paper: #ffffff;
+  --sheet: #ffffff;
+  --rail-surface: #ffffff;
   --composer-surface: #eef6ea;
   --question-surface: #eef6ea;
   --ink: #293b2d;
@@ -16,7 +16,7 @@
   --muted: var(--ink-2);
   --line: var(--rule);
   --accent: #28573d;
-  --answer-emphasis: #153f28;
+  --answer-emphasis: #10a37f;
   --accent-ink: #fff;
   --accent-soft: #e4f0de;
   --soft: var(--accent-soft);
