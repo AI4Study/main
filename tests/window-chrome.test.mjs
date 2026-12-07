@@ -10,7 +10,7 @@ test('Windows removes the menu rather than merely hiding it, without changing Ma
  for(const dark of [false,true]){
   const chrome=windowChrome('win32',dark);
   assert.equal(chrome.titleBarStyle,'hidden');assert.equal(chrome.titleBarOverlay.height,34);
-  assert.equal(chrome.titleBarOverlay.color,dark?'#242424':'#dce8d7');
+  assert.equal(chrome.titleBarOverlay.color,dark?'#242424':'#e8f1e4');
  }
  assert.equal(windowChrome('darwin').titleBarStyle,'hiddenInset');
  assert.equal(windowChrome('darwin').titleBarOverlay,undefined);

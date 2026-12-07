@@ -444,6 +444,21 @@ __SOURCES_SCRIPT__
     container.hidden=!map;
     container.innerHTML=map?moderatorMessage(map,'s-',arr(window.__statements)):'';
   }
+  function showPendingModerator(){
+    const container=$('map');
+    if(container.querySelector('[data-pending-moderator]'))return;
+    container.hidden=false;
+    container.innerHTML=branchShell('主持人','','moderator-pending','',true);
+    const article=container.querySelector('.branch-message');
+    if(article)article.dataset.pendingModerator='';
+    article?.scrollIntoView({block:'nearest'});
+  }
+  function clearPendingModerator(){
+    const container=$('map');
+    if(!container.querySelector('[data-pending-moderator]'))return;
+    container.innerHTML='';
+    container.hidden=true;
+  }
   function mapContent(map,prefix='s-',statements=[]) {
     const cross=mode==='cross';
     const relations=mapSections.flatMap(([key,title,type])=>arr(map[key]).map(point=>mapRelation(point,cross?({consensus:'共性',open:'未解决'}[key]||title):title,type,prefix)));
@@ -974,6 +989,7 @@ __SOURCES_SCRIPT__
             }
           }
           if(o.status)ThinkingStatus.start($('status'),startedAt,o.phase==='map'?'主持人正在整理讨论':o.phase==='routing'?o.status:'正在思考并组织语言');
+          if(o.phase==='map'&&!o.done)showPendingModerator();
           if(o.stages){Object.assign(previews,o.stages);renderStages(previews);}
           if(o.statement){
             const i=statements.findIndex(s=>s.id===o.statement.id);
@@ -982,11 +998,11 @@ __SOURCES_SCRIPT__
             showStatements(statements);renderStages(previews);
           }
           if(o.done){ended=true;discussionRunning=false;if(!saved.sources)loadDiscussionSources(currentId).catch(()=>{});showMap(o.map);saved.status='completed';ThinkingStatus.stop($('status'),'');}
-          if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
+          if(o.error){clearPendingModerator();throw Error(o.message||'讨论未完成，进度已保存');}
         }
       }
       if(!ended)throw Error('连接暂时断开，可继续查看生成进度。');
-    }catch(e){if(session===epoch)ThinkingStatus.stop($('status'),e.message||'讨论未完成，进度已保存');}
+    }catch(e){if(session===epoch){if(!ended)clearPendingModerator();ThinkingStatus.stop($('status'),e.message||'讨论未完成，进度已保存');}}
     finally{if(session===epoch){discussionRunning=false;ThinkingStatus.stop($('status'));$('stop').hidden=true;$('go').disabled=false;$('resume-discussion').hidden=ended||!currentId||!taskId;renderBranchFollowups();}}
   }
   $('discussion-setup').addEventListener('submit',async event=>{
