@@ -44,7 +44,11 @@ function officeZip(buffer){
  return unzipSync(buffer,{filter:f=>/\.(xml|rels|png|jpe?g|webp|gif|bmp)$/i.test(f.name)});
 }
 function rels(z,file){if(!z[file])return new Map();return new Map(elements(xml(z[file]),'Relationship').filter(n=>n.getAttribute('TargetMode')!=='External').map(n=>[n.getAttribute('Id'),n.getAttribute('Target')]));}
-function target(base,t){return path.posix.normalize(path.posix.join(base,t)).replace(/^\//,'');}
+function target(base,t){
+ let decoded;try{decoded=decodeURIComponent(t);}catch{decoded=t;}
+ return path.posix.normalize(decoded.startsWith('/')?decoded.slice(1):path.posix.join(base,decoded));
+}
+const relationshipValue=(node,name)=>Array.from(node.attributes||[]).find(attribute=>attribute.localName===name&&attribute.prefix)?.value||'';
 function decode(buffer){try{return new TextDecoder('utf-8',{fatal:true}).decode(buffer);}catch{return new TextDecoder('gb18030').decode(buffer);}}
 async function image(buffer){
  const {createCanvas,loadImage}=await import('@napi-rs/canvas');
@@ -79,7 +83,7 @@ export async function parseFile(file,name,out,{renderPages=[]}={}){
    if(!z['ppt/presentation.xml'])throw Error('文件不是有效的 PPTX，或已加密');
    const links=rels(z,'ppt/_rels/presentation.xml.rels'),ids=elements(xml(z['ppt/presentation.xml']),'sldId');
    for(const [i,id] of ids.entries()){
-    const t=links.get(id.getAttribute('r:id'));if(!t)continue;const slide=target('ppt',t);if(!z[slide])continue;
+    const t=links.get(relationshipValue(id,'id'));if(!t)continue;const slide=target('ppt',t);if(!z[slide])continue;
     const doc=xml(z[slide]);
     let text=contentParts(doc).map(part=>part.text).filter(Boolean).join('\n');const sr=rels(z,path.posix.join(path.posix.dirname(slide),'_rels',path.posix.basename(slide)+'.rels'));
     for(const t of sr.values()){
@@ -102,7 +106,7 @@ export async function parseFile(file,name,out,{renderPages=[]}={}){
     const label=part.table?'表格 '+(++table):'段落 '+(++paragraph);
     add(label,part.text);
     for(const blip of elements(part.node,'blip')){
-     const t=links.get(blip.getAttribute('r:embed'));if(!t)continue;
+     const t=links.get(relationshipValue(blip,'embed'));if(!t)continue;
      const f=target('word',t);if(z[f])await addImage(Buffer.from(z[f]),label+' 内图片',units.length);
     }
    }
@@ -112,7 +116,7 @@ export async function parseFile(file,name,out,{renderPages=[]}={}){
    const strings=z['xl/sharedStrings.xml']?elements(xml(z['xl/sharedStrings.xml']),'si').map(n=>elements(n,'t').map(t=>t.textContent).join('')):[];
    const links=rels(z,'xl/_rels/workbook.xml.rels');
    for(const sheet of elements(xml(z['xl/workbook.xml']),'sheet')){
-    const t=links.get(sheet.getAttribute('r:id'));if(!t)continue;const f=target('xl',t);if(!z[f])continue;
+    const t=links.get(relationshipValue(sheet,'id'));if(!t)continue;const f=target('xl',t);if(!z[f])continue;
     const rows=elements(xml(z[f]),'row');for(let i=0;i<rows.length;i+=100){
      const text=rows.slice(i,i+100).map(row=>elements(row,'c').map(c=>{
       const v=elements(c,'v')[0]?.textContent||elements(c,'t').map(n=>n.textContent).join('');return c.getAttribute('r')+': '+(c.getAttribute('t')==='s'?strings[Number(v)]||'':v);
