@@ -157,7 +157,8 @@ select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cur
 .guide-next h2 { margin: 0 0 10px; font: 650 15px/1.45 var(--f-body); }
 .guide-next #guide-current { margin: -3px 0 9px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
 .guide-options { display: grid; gap: 2px; }
-.guide-choice, .guide-other { display: flex; align-items: center; gap: 9px; min-height: 36px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.guide-choice, .guide-other { display: flex; align-items: flex-start; gap: 9px; min-height: 36px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.guide-choice span { min-width: 0; padding-top: 1px; }
 .guide-choice { cursor: pointer; }
 .guide-choice input { flex: none; margin: 0; accent-color: var(--accent); }
 .guide-choice:has(input:disabled) { cursor: default; }
@@ -1307,7 +1308,7 @@ __SOURCES_SCRIPT__
         },
       });
       const objs = parseObjects(r.text);
-      Object.assign(p,{sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
+      Object.assign(p,{sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideBridge:r.guideBridge,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
       await settle(p, r.blocks || toBlocks(objs, objs.length ? '' : r.text));
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
@@ -1335,7 +1336,7 @@ __SOURCES_SCRIPT__
     S.pending = null;
     S.guideDraft = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideBridge:p.guideBridge,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
     if(p.replacing){
@@ -1400,8 +1401,9 @@ __SOURCES_SCRIPT__
     const draft = S.guideDraft?.qa === qa.id ? S.guideDraft : null;
     const radio = (value,label) => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+esc(label)+'</span></label>';
     const choices = learningChoices(qa).map((option,index)=>radio(String(index),option.label)).join('');
+    const bridge = str(qa.guideBridge);
     return '<form class="guide-next" id="guided-tools" data-guide-qa="'+esc(qa.id)+'" aria-labelledby="guide-next-title">' +
-      '<h2 id="guide-next-title">接下来怎么学？</h2>' +
+      '<h2 id="guide-next-title">'+esc(bridge || '接下来怎么学？')+'</h2>' +
       '<p id="guide-current"'+(qa.guideGoal===TOPIC.scope?' hidden':'')+'>当前目标：'+esc(qa.guideGoal)+'</p>' +
       '<div class="guide-options" role="radiogroup" aria-label="可选的学习方向">'+choices +
       '<div class="guide-other">'+radio('other','其他')+'<label class="sr" for="guide-goal">填写追问</label>' +
@@ -3086,7 +3088,7 @@ __SOURCES_SCRIPT__
       if (!end) throw fail('upstream_error', { text });
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
       opts.signal?.removeEventListener('abort',cancel);
-      return { text: end.text || text,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
+      return { text: end.text || text,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideBridge:end.guideBridge,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
     }
     return { db, sample, files };
   }
