@@ -3,6 +3,13 @@ import {compareCalculation} from './calculator.mjs';
 
 export function answerText(raw){const objects=scanModelObjects(raw),text=objects.filter(o=>o.t==='text'&&typeof o.md==='string').map(o=>o.md).join('\n\n');return text||(objects.length?'':String(raw));}
 export function needsNumericalAudit(question,answer){return /\d/.test(answer)&&(/计算|求|数值|误差|概率|时间常数|近似|电压|电流|容量|浓度|calculate|compute|probability/i.test(question)||/\d[^\n]{0,50}(?:=|≈)[^\n]{0,50}\d/.test(answer));}
+function baseValue(check){
+  const unit=check.unit.replace(/\\(?:mathrm|text)\{([^}]+)\}/g,'$1').replace(/\\mu/g,'µ').replace(/[\s$]/g,'');
+  if(unit==='%')return {dimension:'ratio',value:check.computed/100};
+  if(!unit)return {dimension:'ratio',value:check.computed};
+  const match=/^([numkMGµμ]?)(V|A|Ω|s|F|H|W|Hz|N|Pa|J|C|m|L)$/.exec(unit);
+  return match?{dimension:match[2],value:check.computed*({'':1,n:1e-9,u:1e-6,µ:1e-6,μ:1e-6,m:1e-3,k:1e3,M:1e6,G:1e9}[match[1]])}:{dimension:unit,value:check.computed};
+}
 export function inspectCalculations(raw,answer){
   const object=scanModelObjects(raw).find(o=>o.t==='numerical-audit');
   if(!object||typeof object.applicable!=='boolean'||!Array.isArray(object.checks))throw Error('审计未返回可复算的结构');
@@ -34,8 +41,8 @@ export async function auditNumericalAnswer({question,raw,instruction,ask,repair,
     check();const text=answerText(corrected);
     if(!text.trim())throw Error('修正没有产生可用正文');
     const second=await inspect(text,failed);
-    const covered=failed.every(old=>second.checks.some(c=>c.ok&&c.unit===old.unit&&Math.abs(c.computed-old.computed)<=1e-9*Math.max(1,Math.abs(old.computed))));
-    if(second.status==='checked'&&covered)return {raw:corrected,audit:{...second,status:'corrected',originalChecks:first.checks,at:new Date().toISOString()}};
-    return {raw,audit:{...first,status:'needs-review',repairAttempted:true,message:'修正后的关键数值尚未全部核实，保留原回答并标记待核查。',at:new Date().toISOString()}};
+    const covered=failed.every(old=>second.checks.some(c=>{const a=baseValue(old),b=baseValue(c);return c.ok&&a.dimension===b.dimension&&Math.abs(a.value-b.value)<=1e-9*Math.max(1e-12,Math.abs(a.value));}));
+    if(second.checks.length&&second.checks.every(c=>c.ok)&&!second.uncovered&&covered)return {raw:corrected,audit:{...second,status:second.issues.length?'corrected-review':'corrected',originalChecks:first.checks,at:new Date().toISOString()}};
+    return {raw,audit:{...first,status:'needs-review',repairAttempted:true,repairReview:{...second,covered},message:'修正后的关键数值尚未全部核实，保留原回答并标记待核查。',at:new Date().toISOString()}};
   }catch(error){check();return {raw,audit:{...first,status:first?.checks.some(c=>!c.ok)?'needs-review':'unavailable',message:'数值核验未完成：'+error.message,at:new Date().toISOString()}};}
 }

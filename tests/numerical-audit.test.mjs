@@ -43,6 +43,14 @@ test('a failed repair, network error, or missing checks never becomes an audit p
  const prose=await auditNumericalAnswer({question:'什么是电阻',raw:raw('电阻描述对电流的阻碍。'),ask:()=>{throw Error('should not call');}});assert.equal(prose.audit,null);
  let stopped=false;await assert.rejects(auditNumericalAnswer({question:'求电压',raw:raw(bad),check:()=>{if(stopped)throw Error('停止');},ask:async()=>{stopped=true;return report();}}),/停止/);
 });
+test('re-audit recognizes equivalent SI units while keeping qualitative doubts visibly unresolved',async()=>{
+ let calls=0;const fixed='电压约为49.7508 mV。';
+ const result=await auditNumericalAnswer({question:'求电压',raw:raw(bad),instruction:'审计',ask:async()=>{
+  if(++calls===1)return report();
+  return JSON.stringify({t:'numerical-audit',applicable:true,checks:[{quote:fixed,reported:'49.7508',expression:'5000*(-expm1(-0.01))',unit:'mV'}],issues:['公式适用条件仍建议核对。']});
+ },repair:async()=>raw(fixed)});
+ assert.equal(result.raw,raw(fixed));assert.equal(result.audit.status,'corrected-review');assert.match(result.audit.issues[0],/条件/);
+});
 test('learning task replaces a corrected draft, persists audit provenance and replays the final answer',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-audit-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  await fs.mkdir(path.join(root,'lesson'));await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({schema:2,slug:'lesson',title:'RC',guided:true}));let calls=0;
