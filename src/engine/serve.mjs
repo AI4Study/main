@@ -39,6 +39,7 @@ import {WorkspaceStore,isWorkspaceId} from '../core/workspaces.mjs';
 import {createMapOrganizer,mapOrganizationInput,organizationPrompt,normalizeOrganization} from './map-organization.mjs';
 import {createLessonImageLookup,lessonImageQuery} from './lesson-images.mjs';
 import {scanModelObjects} from '../core/model-output.mjs';
+import {auditNumericalAnswer} from '../core/numerical-audit.mjs';
 import {readDocument} from '../core/document-reading.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
 
@@ -1754,7 +1755,7 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
 }
 async function executeLearning(t,ctx) {
   const dir=projectDir(t.meta.slug);if(!dir)throw new Error('学习项目已不存在');
-  let raw='',lastSave=0;
+  let raw='',lastSave=0,audit=null;
   const persist=(final=false,interrupted=false)=>{
     if(!projectDir(t.meta.slug))return;
     const {qa,guided,regenerate} = t.input;
@@ -1768,7 +1769,7 @@ async function executeLearning(t,ctx) {
     if(regenerate&&!blocks.some(block=>block.t==='text'&&str(block.md)))throw Error('没有收到新的正文，已保留原回答。');
     const meta = guided && final && !interrupted ? guideOptions(objects) : null;
     const saved = {
-      ...old, ...qa, reasoning:t.reasoning?.answer, ...(old.retention!==undefined?{retention:old.retention}:{}), blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
+      ...old, ...qa, audit, reasoning:t.reasoning?.answer, ...(old.retention!==undefined?{retention:old.retention}:{}), blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
       ...(meta ? {guideGoal:meta.goal || qa.guideGoal, guideOptions:meta.options, guideBridge:meta.bridge || undefined} : {}),
     };
     if(regenerate){delete saved.guideDiagram;delete saved.extra;}
@@ -1792,6 +1793,14 @@ async function executeLearning(t,ctx) {
     }}));
     const r=await run.done;ctx.check();if(r.error)throw failed(r);
     raw = r.text;
+    const reviewed=await auditNumericalAnswer({question:t.input.qa.q,raw,instruction:readPrompt('numerical-audit'),check:ctx.check,onAudit:value=>{audit=value;persist();ctx.emit({audit});},onStatus:status=>ctx.emit({status},{progress:status}),ask:async prompt=>{
+      const result=await ctx.track(runAgent({prompt,cwd:dir,fast:true,timeoutSeconds:60})).done;ctx.check();if(result.error)throw failed(result);return result.text;
+    },repair:async evidence=>{
+      const result=await ctx.track(runAgent({prompt:t.input.prompt+'\n\n'+evidence+'\n\n【待修正的原回答】\n'+raw,cwd:dir,history:t.input.history,images:t.input.images,timeoutSeconds:90})).done;ctx.check();if(result.error)throw failed(result);return result.text;
+    }});
+    audit=reviewed.audit;
+    if(reviewed.raw!==raw){raw=reviewed.raw;t.text=raw;ctx.emit({replaceText:raw});}
+    if(audit)ctx.emit({audit});
     const qa = persist(true);
     if (!qa?.blocks.length) throw Error('模型没有返回可用的学习内容。');
     const records=qasOf(dir);
@@ -1799,7 +1808,7 @@ async function executeLearning(t,ctx) {
     mapOrganizer.queue(dir);
     const {blocks,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure} = qa;
     if (t.input.guided && blocks.some(block => block.t === 'view')) t.timings.firstDiagramMs = Date.now()-t.startedAt;
-    return {text:r.text,blocks,reasoning:qa.reasoning,model:r.model,qaId:qa.id,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure};
+    return {text:raw,blocks,audit:qa.audit,reasoning:qa.reasoning,model:r.model,qaId:qa.id,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure};
   }catch(e){persist(true,true);throw e;}
 }
 function guideQAFile(dir,id) {
@@ -2036,7 +2045,7 @@ function runAgent(opts) {
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
-function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoning = () => {}, fast = false, images=[], history=[] }) {
+function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoning = () => {}, fast = false, images=[], history=[], timeoutSeconds }) {
   const ctrl = new AbortController();
   let text = '';
   const done = (async () => {
@@ -2047,7 +2056,7 @@ function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoni
     if(ctrl.signal.aborted)return {error:'cancelled',message:'已停止生成',text};
     if (!cfg) return { error: 'no_provider', message: '请先在模型设置中填写接口、模型和密钥。', text };
     try {
-      text = await complete(cfg, {
+      text = await complete(timeoutSeconds?{...cfg,timeoutSeconds}:cfg, {
         system: SYSTEM+'\n\n'+readPrompt('response-presentation'), user: prompt, history, signal: ctrl.signal, onStatus, onReasoning, fast, images,
         onDelta: delta => { text += delta; onDelta(delta); }
       }, desktopHooks.fetcher || fetch);

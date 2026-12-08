@@ -5,12 +5,28 @@ import path from 'node:path';
 import {scanModelObjects} from '../core/model-output.mjs';
 import {complete} from '../core/provider.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
+import {auditNumericalAnswer} from '../core/numerical-audit.mjs';
 import {guidedInstruction,guideOptions} from '../engine/learning-workflow.mjs';
 
 export const learningExamples=[
  {id:'engineering-rc',question:'理想串联RC，R=10kΩ，C=100nF，5V阶跃，初压0。求时间常数和10µs时电压的精确值、线性近似及相对误差（分母用精确值）。完整说明条件。',reference:'τ=1ms；精确0.0497508313V；近似0.05V；误差0.500833%。'},
  {id:'screening-statistics',question:'仅作虚构统计教学：10000人，患病率1%，灵敏度99%，特异度95%。阳性者患病概率是多少？用自然频数说明为何不是99%；不提供个人医疗建议。',reference:'真阳性99；假阳性495；99/594=16.6667%。'},
 ];
+export async function evaluateNumericalAudit({config,root,fetcher=fetch,onProgress=()=>{}}){
+ await fs.mkdir(root,{recursive:true});const prompts=new PromptStore(root),report={model:config.model,date:new Date().toISOString(),cases:[]};
+ const fixtures=[
+  {id:'wrong-rc',question:learningExamples[0].question,draft:'时间常数为1 ms。10 µs时电容电压约为0.0248751 V，线性近似0.0500 V，相对误差0.500833%。',reference:learningExamples[0].reference},
+  {id:'wrong-probability',question:learningExamples[1].question,draft:'10000人中真阳性99人，假阳性495人。所以阳性者患病概率为99%。',reference:learningExamples[1].reference},
+  {id:'correct-arithmetic',question:'计算2+2。',draft:'2+2=4。',reference:'4'},
+ ];
+ for(const fixture of fixtures){
+  const started=Date.now();let calls=0;
+  const call=async(prompt,fast=true)=>{calls++;return complete({...config,timeoutSeconds:90},{system:prompts.read('response-presentation'),user:prompt,fast},fetcher);};
+  const result=await auditNumericalAnswer({question:fixture.question,raw:JSON.stringify({t:'text',md:fixture.draft}),instruction:prompts.read('numerical-audit'),ask:prompt=>call(prompt),repair:evidence=>call(guidedInstruction('start',fixture.question,'',prompts.read('guided-tutor'))+'\n【他现在问】\n'+fixture.question+'\n【原回答】\n'+fixture.draft+'\n'+evidence,false)});
+  report.cases.push({...fixture,...result,calls,totalMs:Date.now()-started});await fs.writeFile(path.join(root,'audit-results.json'),JSON.stringify(report,null,2));onProgress(fixture.id+' '+result.audit?.status);
+ }
+ return {cases:report.cases.length,corrected:report.cases.filter(c=>c.audit?.status==='corrected').length};
+}
 export async function evaluateLearning({config,root,fetcher=fetch,onProgress=()=>{}}){
  await fs.mkdir(root,{recursive:true});const prompts=new PromptStore(root),report={date:new Date().toISOString(),model:config.model,cases:[],note:'合成题与图表测试，不代表真实文件的全面识别能力；不含密钥、用户材料或模型思考文本。'};
  const save=()=>fs.writeFile(path.join(root,'results.json'),JSON.stringify(report,null,2));
