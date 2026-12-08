@@ -133,6 +133,7 @@ body.chat-app .chat-sidebar .brand { display:flex; align-items:center; flex:1; g
 .chat-app .chat-text-button { width:auto; padding-inline:10px; font-size:14px; }
 .chat-app .chat-icon-button:hover,.chat-overflow > summary:hover,.chat-app .chat-text-button:hover { background:var(--accent-soft); color:var(--ink); }
 .chat-app #btn-back { font-size:20px; }
+.chat-app #learning-side-toggle:disabled { background:transparent; color:var(--ink-3); opacity:.6; cursor:default; }
 body.chat-app .chat-sidebar .chat-new {
   position:relative; flex:none; min-width:0; display:flex; align-items:center; justify-content:center; gap:6px;
   height:38px; padding:8px 12px; margin:0 3px 8px; width:auto; box-sizing:border-box;

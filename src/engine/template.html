@@ -692,7 +692,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     <button type="button" class="chat-icon-button" id="btn-back" aria-label="返回">←</button>
     <nav class="crumbs" id="crumbs" aria-label="在哪一页"></nav>
     <span class="temporary-badge" id="topic-temporary" hidden title="退出应用后清除">临时对话</span>
-    <button type="button" class="chat-text-button" id="learning-side-toggle" aria-controls="learning-side-answer" aria-expanded="false" hidden>侧边追问</button>
+    <button type="button" class="chat-text-button" id="learning-side-toggle" aria-controls="learning-side-answer" aria-expanded="false" disabled>侧边追问</button>
     <button type="button" class="chat-text-button" id="btn-map" title="打开学习地图">地图</button>
     <button type="button" class="chat-text-button" id="btn-export" aria-haspopup="dialog">导出</button>
   </header>
@@ -1649,7 +1649,7 @@ __SOURCES_SCRIPT__
     const selectedNote = notes.find(note => note.t === S.active);
     const lastNote = notes.find(note => note.t === S.sideLast) || notes.at(-1);
     const sideButton = $('learning-side-toggle');
-    sideButton.hidden = !lastNote;
+    sideButton.disabled = !lastNote && !$('main').querySelector('[data-side-question]');
     sideButton.dataset.thread = lastNote?.t || '';
     sideButton.setAttribute('aria-expanded',String(!!selectedNote));
     if (selectedNote) S.sideLast=selectedNote.t;
@@ -2437,7 +2437,7 @@ __SOURCES_SCRIPT__
   }
   function showBar(info, rect) {
     SB = info;
-    bar.innerHTML = '<button type="button" data-sb="copy">复制文本</button>'+(info.in === 'q' ? '' : '<button type="button" data-sb="note">侧边追问</button><button type="button" data-sb="fork">延伸分析</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
+    bar.innerHTML = '<button type="button" data-sb="copy">复制文本</button>'+(info.in === 'q' ? '' : '<button type="button" data-sb="note">侧边追问</button><button type="button" data-sb="fork">分枝分析</button>') + (info.mark != null ? '<button type="button" data-sb="unmark">取消标记</button>' : '<button type="button" data-sb="mark">标记</button>');
     bar.hidden = false;
     const w = bar.offsetWidth;
     const h = bar.offsetHeight;
@@ -2470,6 +2470,14 @@ __SOURCES_SCRIPT__
     renderStream();
     const el = document.querySelector('.card-input[data-t="' + CSS.escape(S.draft.t) + '"]');
     if (el) el.focus({ preventScroll: true });
+  }
+  function startAnswerNote(qa) {
+    const answer = qa && answerOf(qa);
+    if (!answer?.textContent.trim()) return;
+    const firstBlock = answer.querySelector('.a-text');
+    const source = firstBlock?.textContent.trim() ? firstBlock : answer;
+    const start = source === answer ? 0 : textOffset(answer, source, 0);
+    startNote({ qa, full: answer.textContent, start, end: start + Math.min(source.textContent.length, 750) });
   }
   function addMark(info) {
     let [a, b] = trimRange(info.full, info.start, info.end);
@@ -2703,15 +2711,7 @@ __SOURCES_SCRIPT__
     const x = e.target;
     const askSide = x.closest('[data-side-question]');
     if (askSide) {
-      const qa = qaById(askSide.closest('[data-qa]').dataset.qa);
-      const answer = qa && answerOf(qa);
-      const text = answer?.querySelector('.a-text')?.textContent;
-      if (text?.trim()) {
-        const offset = textOffset(answer,answer.querySelector('.a-text'),0);
-        startNote({qa,full:answer.textContent,start:offset,end:offset+Math.min(text.length,750)});
-      } else if (answer?.textContent.trim()) {
-        startNote({qa,full:answer.textContent,start:0,end:Math.min(answer.textContent.length,750)});
-      }
+      startAnswerNote(qaById(askSide.closest('[data-qa]').dataset.qa));
       return;
     }
     if (x.closest('[data-side-stop]')) { $('btn-stop').click(); return; }
@@ -2792,13 +2792,22 @@ __SOURCES_SCRIPT__
     if (el) ask(el.value, { t: el.dataset.t, card: true });
   });
   $('learning-side-toggle').onclick = () => {
-    if ($('learning-side-answer').hidden) activate($('learning-side-toggle').dataset.thread);
-    else $('learning-side-close').click();
+    if (!$('learning-side-answer').hidden) {
+      $('learning-side-close').click();
+      return;
+    }
+    const thread = $('learning-side-toggle').dataset.thread;
+    if (thread) {
+      activate(thread);
+      return;
+    }
+    const latest = [...$('main').querySelectorAll('[data-side-question]')].at(-1);
+    if (latest) startAnswerNote(qaById(latest.closest('[data-qa]').dataset.qa));
   };
   $('learning-side-close').onclick = () => {
     if (!dropDraft()) activate(null);
     const trigger=$('learning-side-toggle');
-    if (!trigger.hidden) trigger.focus({preventScroll:true});
+    if (!trigger.disabled) trigger.focus({preventScroll:true});
     else $('ask-input').focus({preventScroll:true});
   };
   $('learning-side-answer').addEventListener('keydown', event=>{
