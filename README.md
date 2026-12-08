@@ -2,7 +2,7 @@
 
 一问生枝是一款开源 AI 学习桌面应用。想把一个概念学懂，用「延伸」一步步追问；想了解一个问题在不同学科中怎么解释，用「分枝」看各方发言。两种模式都可以上传资料，在原对话里接着问。
 
-当前源码为 **1.3.3 排版与轻量复核调试版**：修复中文括号附近的加粗显示、审计遗漏 Unicode 负号的问题；明确计算题保留本机复算，普通概念讲解采用轻量自查。核验状态并入思考概要，展开内容自动跟随最新文本。[1.3.3 更新范围](docs/releases/v1.3.3.md) · [数值审计说明](docs/NUMERICAL-AUDIT.md)。下方下载链接仍指向已发布的公测版。
+当前公测版为 **1.3.3**：修复中文括号附近的加粗显示、审计遗漏 Unicode 负号的问题；明确计算题保留本机复算，普通概念讲解采用轻量自查。核验状态并入思考概要，展开内容自动跟随最新文本。[1.3.3 更新范围](docs/releases/v1.3.3.md) · [数值审计说明](docs/NUMERICAL-AUDIT.md)。下方下载链接对应本版安装包。
 
 本文对应 **1.3.3**，包括运行环境、依赖配置、启动方式和操作流程。开发过程中如何使用 AI 编程工具、涉及哪些开发环节及实际效果，见 [AI 辅助开发使用说明](AI_USAGE.md)。
 
@@ -29,14 +29,14 @@
 
 ## 下载安装
 
-截至 2026-12-08，公开 Releases 中的公测安装包为 [v1.2.3](https://github.com/AI4Study/main/releases/tag/v1.2.3)，支持 Windows x64 和 Apple 芯片 Mac。**本文对应的 1.3.3 是后续源码与本机交付修复版；下列 1.2.3 下载链接不包含后续修复和数值审计更新。**
+当前版本：[一问生枝 v1.3.3 公测版](https://github.com/AI4Study/main/releases/tag/v1.3.3)，支持 Windows x64 和 Apple 芯片 Mac。下载前核对文件名中的版本与架构；安装包无需另装开发环境。页面同时提供校验文件与源码。
 
-如已取得单独交付的 1.3.3 安装包，按对应系统的步骤安装；要从源码使用 1.3.3，可按下文“从源码运行”启动 main 主框架。下载时以发布页和安装包标明的版本为准。
+Mac 与 Windows 构建已通过，来自相同的 `v1.3.3` 功能源码标签。若希望自行开发，按下文“从源码运行”启动 main 主框架。
 
 | 系统 | 安装方式 |
 | --- | --- |
-| Windows x64 | [下载安装版](https://github.com/AI4Study/main/releases/download/v1.2.3/Yiwen-Shengzhi-Setup-1.2.3-public-beta-x64.exe)，可选择安装位置。也可下载[免安装版](https://github.com/AI4Study/main/releases/download/v1.2.3/Yiwen-Shengzhi-Portable-1.2.3-public-beta-x64.exe)直接运行。 |
-| Apple 芯片 Mac | [下载 DMG](https://github.com/AI4Study/main/releases/download/v1.2.3/Yiwen-Shengzhi-1.2.3-public-beta-mac-arm64.dmg)，打开后将「一问生枝」拖入「应用程序」。 |
+| Windows x64 | [下载安装版](https://github.com/AI4Study/main/releases/download/v1.3.3/Yiwen-Shengzhi-Setup-1.3.3-public-beta-x64.exe)，可选择安装位置。也可下载[免安装版](https://github.com/AI4Study/main/releases/download/v1.3.3/Yiwen-Shengzhi-Portable-1.3.3-public-beta-x64.exe)直接运行。 |
+| Apple 芯片 Mac | [下载 DMG](https://github.com/AI4Study/main/releases/download/v1.3.3/Yiwen-Shengzhi-1.3.3-public-beta-mac-arm64.dmg)，打开后将「一问生枝」拖入「应用程序」。 |
 
 ### Windows：首次运行出现“Windows 已保护你的电脑”
 
