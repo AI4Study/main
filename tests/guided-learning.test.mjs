@@ -4,6 +4,17 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {startLearningEngine} from '../src/engine/serve.mjs';
+import {guideOptions} from '../src/engine/learning-workflow.mjs';
+
+test('guide bridge and fuller labels survive parsing', () => {
+  const meta = guideOptions([{t:'guide', bridge:'  承接最后一句。  ', options:[
+    {label:'看'.repeat(60), prompt:'请展开这个条件'},
+    {label:'其他方向', prompt:'不要'},
+  ]}]);
+  assert.equal(meta.bridge, '承接最后一句。');
+  assert.equal(meta.options.length, 1);
+  assert.equal(meta.options[0].label, '看'.repeat(48));
+});
 
 const text = md => ({t:'text',md});
 const diagram = {
@@ -38,7 +49,8 @@ test('guided learning choices, pictured follow-ups and independent drawing survi
       if (question.includes('两个条件')) return response(text('先用一张简图。'),diagram);
       if (question.includes('想从已懂的部分开始')) return response(text('先看你说的方向。'),{t:'guide',goal:'实践应用',options:[]});
       return response(text('首轮先给一个有用的事实。'), {
-        t:'guide',options:[{label:'问原理',prompt:'请从原理开始讲'},{label:'做练习',prompt:'给我一道入门练习'},{label:'其他',prompt:'无效选项'}],
+        t:'guide',bridge:'到这里可以接着核对它靠的是哪一个条件。',
+        options:[{label:'从定理的假设看它为什么成立',prompt:'请从原理开始讲'},{label:'做一道能用上这个结论的入门练习',prompt:'给我一道入门练习'},{label:'其他',prompt:'无效选项'}],
       });
     },
   });
@@ -70,8 +82,10 @@ test('guided learning choices, pictured follow-ups and independent drawing survi
   await t.test('text-only opening stores contextual options, then accepts a freely written direction',async () => {
     const first = await ask('start','学习的起点',{guideAction:'start'});
     assert.deepEqual(first.blocks,[text('首轮先给一个有用的事实。')]);
-    assert.deepEqual(first.guideOptions.map(item=>item.label),['问原理','做练习']);
+    assert.deepEqual(first.guideOptions.map(item=>item.label),['从定理的假设看它为什么成立','做一道能用上这个结论的入门练习']);
+    assert.equal(first.guideBridge,'到这里可以接着核对它靠的是哪一个条件。');
     assert.deepEqual((await record('start')).guideOptions,first.guideOptions);
+    assert.equal((await record('start')).guideBridge,first.guideBridge);
     assert.equal(drawCount,0);
     await ask('preset',first.guideOptions[1].prompt);
     assert.match(questions.at(-1),/给我一道入门练习/);

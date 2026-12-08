@@ -1788,7 +1788,7 @@ async function executeLearning(t,ctx) {
     const meta = guided && final && !interrupted ? guideOptions(objects) : null;
     const saved = {
       ...old, ...qa, ...(old.retention!==undefined?{retention:old.retention}:{}), blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
-      ...(meta ? {guideGoal:meta.goal || qa.guideGoal, guideOptions:meta.options} : {}),
+      ...(meta ? {guideGoal:meta.goal || qa.guideGoal, guideOptions:meta.options, guideBridge:meta.bridge || undefined} : {}),
     };
     if(regenerate){delete saved.guideDiagram;delete saved.extra;}
     writeJson(file,saved);
@@ -1816,9 +1816,9 @@ async function executeLearning(t,ctx) {
     const records=qasOf(dir);
     await saveContext(()=>learningSession(contextFor(t.meta.slug),t.meta.slug,records,{thread:qa.thread}));
     mapOrganizer.queue(dir);
-    const {blocks,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideDiagram,guideFigure} = qa;
+    const {blocks,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure} = qa;
     if (t.input.guided && blocks.some(block => block.t === 'view')) t.timings.firstDiagramMs = Date.now()-t.startedAt;
-    return {text:r.text,blocks,model:r.model,qaId:qa.id,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideDiagram,guideFigure};
+    return {text:r.text,blocks,model:r.model,qaId:qa.id,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure};
   }catch(e){persist(true,true);throw e;}
 }
 function guideQAFile(dir,id) {

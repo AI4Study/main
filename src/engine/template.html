@@ -153,15 +153,18 @@ select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cur
 .answer-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:4px; }
 .answer-actions .guide-visual { margin:0; }
 .answer-actions .linkish { min-height:32px; }
-.guide-next { margin: 14px 0 4px; padding: 15px 16px 16px; border: 1px solid var(--rule); border-radius: 15px; background: var(--sheet); }
-.guide-next h2 { margin: 0 0 10px; font: 650 15px/1.45 var(--f-body); }
-.guide-next #guide-current { margin: -3px 0 9px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
-.guide-options { display: grid; gap: 2px; }
-.guide-choice, .guide-other { display: flex; align-items: center; gap: 9px; min-height: 36px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.guide-next { margin: 4px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.guide-next h2 { margin: 0 0 8px; font: 400 15.5px/1.75 var(--f-body); color: var(--ink); }
+.guide-next #guide-current { margin: -2px 0 8px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.guide-options { display: grid; gap: 4px; }
+.guide-choice, .guide-other { display: flex; align-items: flex-start; gap: 9px; min-height: 36px; padding: 7px 10px; border-radius: 8px; font-size: 15.5px; line-height: 1.55; overflow-wrap: anywhere; color: var(--ink); }
+.guide-options > .guide-choice:hover, .guide-options > .guide-other:hover { background: color-mix(in srgb, var(--accent) 8%, var(--paper)); }
+.guide-options > .guide-choice:has(input:checked), .guide-options > .guide-other:has(input[type="radio"]:checked) { background: color-mix(in srgb, var(--accent) 16%, var(--paper)); box-shadow: inset 3px 0 0 var(--accent); }
+.guide-choice span { min-width: 0; padding-top: 1px; }
 .guide-choice { cursor: pointer; }
-.guide-choice input { flex: none; margin: 0; accent-color: var(--accent); }
+.guide-choice input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
 .guide-choice:has(input:disabled) { cursor: default; }
-.guide-other .guide-choice { flex: none; }
+.guide-other .guide-choice { flex: none; padding: 0; background: transparent; box-shadow: none; }
 .guide-other #guide-goal { flex: 1; min-width: 0; border: 0; border-bottom: 1px solid var(--ink-3); border-radius: 0; padding: 5px 2px; background: transparent; color: var(--ink); font: inherit; }
 .guide-other #guide-goal:focus { outline: 0; border-bottom-color: var(--accent); box-shadow: 0 1px var(--accent); }
 .guide-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
@@ -1307,7 +1310,7 @@ __SOURCES_SCRIPT__
         },
       });
       const objs = parseObjects(r.text);
-      Object.assign(p,{sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
+      Object.assign(p,{sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideBridge:r.guideBridge,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
       await settle(p, r.blocks || toBlocks(objs, objs.length ? '' : r.text));
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
@@ -1335,7 +1338,7 @@ __SOURCES_SCRIPT__
     S.pending = null;
     S.guideDraft = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideBridge:p.guideBridge,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
     if(p.replacing){
@@ -1400,8 +1403,9 @@ __SOURCES_SCRIPT__
     const draft = S.guideDraft?.qa === qa.id ? S.guideDraft : null;
     const radio = (value,label) => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+esc(label)+'</span></label>';
     const choices = learningChoices(qa).map((option,index)=>radio(String(index),option.label)).join('');
+    const bridge = str(qa.guideBridge);
     return '<form class="guide-next" id="guided-tools" data-guide-qa="'+esc(qa.id)+'" aria-labelledby="guide-next-title">' +
-      '<h2 id="guide-next-title">接下来怎么学？</h2>' +
+      '<h2 id="guide-next-title">'+esc(bridge || '接下来怎么学？')+'</h2>' +
       '<p id="guide-current"'+(qa.guideGoal===TOPIC.scope?' hidden':'')+'>当前目标：'+esc(qa.guideGoal)+'</p>' +
       '<div class="guide-options" role="radiogroup" aria-label="可选的学习方向">'+choices +
       '<div class="guide-other">'+radio('other','其他')+'<label class="sr" for="guide-goal">填写追问</label>' +
@@ -1454,7 +1458,7 @@ __SOURCES_SCRIPT__
     const side = blocks.length && !qa.generating ? '<button type="button" class="linkish" data-side-question>侧边追问</button>' : '';
     const actions=(offline||copy||retry||drawing||side)?'<div class="answer-actions">'+copy+redo+retry+drawing+side+offline+'</div>':'';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
-      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + actions + '</div>'+discussionNodes(qa)+(guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '')+'</article>';
+      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -3086,7 +3090,7 @@ __SOURCES_SCRIPT__
       if (!end) throw fail('upstream_error', { text });
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
       opts.signal?.removeEventListener('abort',cancel);
-      return { text: end.text || text,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
+      return { text: end.text || text,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideBridge:end.guideBridge,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
     }
     return { db, sample, files };
   }

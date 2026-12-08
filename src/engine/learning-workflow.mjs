@@ -24,8 +24,8 @@ export function guidedInstruction(action, goal, figure = '', teaching = defaultT
     '本轮动作：'+action,
     teaching,
     '【页面输出协议】先独立解答当前问题，一行 {"t":"foundation","solution":"问题的完整结果、必要依据和适用条件"}。写可核对的答案提纲即可，不写思考过程和教学话术。',
-    '随后按调用方指定的【讲解顺序】组织 {"t":"text","md":"…"}。第一段给有信息量的结论或实例，后续展开关键理由和条件。正常提问直接答全用户当轮的问题，循序渐进控制每轮主题的范围，不扣下必要结论。只有学习者明确要求提示或想自己先答时，正文才保留答案。',
-    '尾部用 {"t":"guide","options":[{"label":"短按钮文字","prompt":"学习者点了之后真正要问的话"}]} 给最多三个当前可选方向。明确改了目标时加 "goal":"新的学习目标"。自由填写由页面提供，无需生成「其他」。',
+    '随后按调用方指定的【讲解顺序】组织 {"t":"text","md":"…"}。第一段给有信息量的结论或实例，后续展开关键理由和条件。正常提问直接答全用户当轮的问题，循序渐进控制每轮主题的范围，不扣下必要结论。只有学习者明确要求提示或想自己先答时，正文才保留答案。正文最后一句停在还没展开的岔口上，不要用总结把话收死。',
+    '尾部用 {"t":"guide","bridge":"紧接正文最后一句的一句话，点出可以接着看的岔口","options":[{"label":"写清对象和要看的点，大约四十字","prompt":"学习者点了之后真正要问的话"}]} 给最多三个当前可选方向。label 要能单独看懂下一步，不写四五个字的短标签。明确改了目标时加 "goal":"新的学习目标"。自由填写由页面提供，无需生成「其他」。提示阶段的选项不能把保留的答案说破。',
     '只有一张图能明显帮用户看懂时才配图。放在相关文字块之后、下一段文字之前，图只解释这一小段。普通问题直接用文字，提示或预测阶段不展示会揭晓答案的图。每轮最多配一张。用户明确要求图片时优先配图。',
     '实物、仪器外观、地点或原始照片用 {"t":"view","kind":"photo","title":"简短图名","alt":"为何值得看这张图","query":"精确、通用的英文图片关键词"}。关键词只写公开的专业名词，不带用户姓名、上传材料内容或完整问题；不要自己给图片网址。',
     '可比较的数量或规律用 {"t":"view","kind":"chart","title":"图名","alt":"要看清的变化","xLabel":"横轴及单位","yLabel":"纵轴及单位","points":[[0,1],[1,2],[2,4]],"note":"数据来源或示意条件"}。要对比一个参数时，用 "parameter":"参数名称及单位","scenarios":[{"label":"参数值","points":[[0,1],[1,2]]},{"label":"另一个参数值","points":[[0,1],[1,3]]}] 代替 points，按参数大小排列。在示意数据上明确写「示意」，不把虚构数据当实测结果。',
@@ -43,13 +43,13 @@ export function guideOptions(objects) {
   const meta = objects.find(object => object.t === 'guide');
   const options = [];
   for (const item of list(meta?.options).slice(0, 12)) {
-    const label = trim(item?.label, 24);
+    const label = trim(item?.label, 48);
     const prompt = trim(item?.prompt, 360);
     if (!label || !prompt || /^(其他|其它|自定义)/.test(label) || options.some(option => option.label === label)) continue;
     options.push({label, prompt});
     if (options.length === 3) break;
   }
-  return {goal: trim(meta?.goal, 600), options};
+  return {goal: trim(meta?.goal, 600), bridge: trim(meta?.bridge, 180), options};
 }
 
 function visualLabel(value) {
