@@ -2,7 +2,30 @@
 
 一问生枝是一款开源 AI 学习桌面应用。想把一个概念学懂，用「延伸」一步步追问；想了解一个问题在不同学科中怎么解释，用「分枝」看各方发言。两种模式都可以上传资料，在原对话里接着问。
 
-当前源码为 **1.3.1 数值审计调试版**：在同伴整合更新的基础上，为数值类学习问答加入独立审计和本机计算器复算，发现错误最多修正一次，核验不全时明确标注待核查。[数值审计范围与额外请求说明](docs/NUMERICAL-AUDIT.md) · [1.3.0 整合与 Agent 能力边界](docs/LEARNING-v1.3.md)。下方下载链接仍指向已发布的公测版。
+当前源码为 **1.3.2 API 地址修复调试版**：修复只填 API 根域名时重复拼接斜杠的问题，保留数值审计、同伴整合更新及已有学习功能。[1.3.2 修复范围](docs/releases/v1.3.2.md) · [数值审计说明](docs/NUMERICAL-AUDIT.md) · [1.3.0 整合与 Agent 能力边界](docs/LEARNING-v1.3.md)。下方下载链接仍指向已发布的公测版。
+
+本文包括运行环境、依赖配置、启动方式和操作流程。AI 技术的使用方式、主要应用环节与实际效果见 [AI 使用说明](AI_USAGE.md)。
+
+## 运行环境与依赖配置
+
+| 项目 | 要求或说明 |
+| --- | --- |
+| 桌面平台 | 当前主要验证 Apple 芯片 Mac 与 Windows x64；其他系统、架构需另行验证。 |
+| 安装包运行 | 无需另外安装 Node.js、Python、Office 或数据库。 |
+| 源码运行 | 统一建议使用 **Node.js 24.x**，包含 npm，与项目 CI 环境一致。下载源码还可使用 Git 或 GitHub Desktop。 |
+| 模型服务 | 准备可用的 OpenAI 兼容 API URL、模型名及 API Key；生成回答需要网络及服务额度。识图须选择支持图片输入的模型。 |
+| 数据保存 | 学习记录、资料和设置保存在本机；无需另行配置数据库、`.env` 或服务端密钥文件。 |
+
+源码依赖由 `package.json` 和 `package-lock.json` 管理，通过 `npm ci` 一次安装，不需要逐个手动配置：
+
+| 主要依赖 | 用途 |
+| --- | --- |
+| Electron 45.5.0、electron-builder 26.18.0 | 桌面窗口与 Mac／Windows 打包。 |
+| `@deepseek-ai/dsh-*`、`@deepseek-ai/cordis` | 模型调用、会话及上下文管理；应用任务由本机服务管理。 |
+| PDF.js、`@napi-rs/canvas` | PDF 文字提取、页面预览与图片处理。 |
+| `fflate`、`@xmldom/xmldom`、`cfb`、`word-extractor` | Office、压缩文档及旧文档格式解析。 |
+| MiniSearch | 本机资料全文索引与问题相关片段检索。 |
+| Marked、KaTeX、DOMPurify | Markdown、数学公式与安全渲染，资源随项目本地提供。 |
 
 ## 下载安装
 
@@ -13,15 +36,100 @@
 | Windows x64 | [下载安装版](https://github.com/AI4Study/main/releases/download/v1.2.3/Yiwen-Shengzhi-Setup-1.2.3-public-beta-x64.exe)，可选择安装位置。也可下载[免安装版](https://github.com/AI4Study/main/releases/download/v1.2.3/Yiwen-Shengzhi-Portable-1.2.3-public-beta-x64.exe)直接运行。 |
 | Apple 芯片 Mac | [下载 DMG](https://github.com/AI4Study/main/releases/download/v1.2.3/Yiwen-Shengzhi-1.2.3-public-beta-mac-arm64.dmg)，打开后将「一问生枝」拖入「应用程序」。 |
 
-安装包尚未配置开发者签名与公证，首次运行可能看到系统来源提示。以往版本见 [GitHub Releases](https://github.com/AI4Study/main/releases)。
+### Windows：首次运行出现“Windows 已保护你的电脑”
+
+这是个人开发的开源软件，目前 Windows 安装包尚未配置受信任的发行者代码签名，首次下载或运行时可能出现 SmartScreen 来源／信誉提示，显示“发布者未知”。这类提示不等于已经检测到病毒，也不能据此保证软件绝对安全。请从本项目 [GitHub Releases](https://github.com/AI4Study/main/releases) 下载并核对文件名和版本；SmartScreen 的判断还涉及文件和发行者信誉，见 [Microsoft 官方说明](https://learn.microsoft.com/zh-cn/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/)。
+
+下面步骤对应“更多信息 → 仍要运行”这两个提示页面。仅在确认安装包来源、愿意信任并运行时：
+
+1. 双击下载的 `Yiwen-Shengzhi-Setup-…-x64.exe`。免安装版则直接打开 `Yiwen-Shengzhi-Portable-…-x64.exe`。
+2. 在蓝色“Windows 已保护你的电脑”窗口中，点击 **“更多信息”**。
+3. 核对显示的应用文件名，确认是刚下载的一问生枝，再点击 **“仍要运行”**。
+4. 安装版按向导选择位置并完成安装，之后从桌面快捷方式或开始菜单打开。
+
+截图中的 `1.2.3` 只是该次示例版本号，实际以你下载的发布文件为准。若没有“仍要运行”、被组织策略限制，或明确提示检测到恶意软件，请暂停并联系开发者／管理员核查；本说明不要求关闭 Defender、SmartScreen 或添加全局排除项。
+
+### macOS：也可能出现签名或公证提示
+
+Mac 版目前也尚未完成 **Apple Developer ID 发行签名与公证**；构建中的临时签名不等于 Apple 对开发者身份的验证。首次打开可能看到“无法验证开发者”或“Apple 无法检查是不是包含恶意软件”等提醒。
+
+只在确认来自本项目可信发布文件、愿意接受该 App 时，按 [Apple 官方说明](https://support.apple.com/zh-cn/102445) 操作：
+
+1. 打开 `.dmg`，把“一问生枝”拖入“应用程序”。
+2. 从“应用程序”尝试打开一次；出现无法验证开发者的提示时，先关闭该提示。
+3. 打开 **苹果菜单 → 系统设置 → 隐私与安全性**，向下找到安全性区域中本 App 的拦截记录。
+4. 点击 **“仍要打开”（Open Anyway）**，按系统要求验证本机身份，并在后续提示中确认“打开”。之后通常可直接双击启动。
+
+如果没有该按钮，先确认刚刚尝试打开了 App；如果提示“会损坏你的电脑”、检测到恶意软件或文件损坏，请停止打开，重新核对下载来源并联系开发者，不把所有拦截都当成证书提示处理。本教程无需执行关闭 Gatekeeper 或移除隔离属性的终端命令。
 
 ## 开始使用
 
-1. 打开「设置 → 模型 API 配置」，填写模型服务商提供的 OpenAI 兼容接口地址和 API Key。
-2. 等待模型列表加载，选好模型后点击「连接模型」。如果列表加载失败，检查地址、密钥以及服务商是否提供模型列表接口。
-3. 返回工作台，在输入区选择「延伸」或「分枝」，输入问题。可以用「＋」添加附件，也可以把文件拖入输入区，再勾选本轮要发送的资料。
+### 第一步：准备自己的模型 API
 
-高级设置可切换 Chat Completions 或 Responses 协议，以及推理档位和超时。生成新回答需要网络和可用的模型额度。
+使用安装包时，不需要自己安装开发依赖；首次使用主要需要手动完成模型 API 配置。三个信息分别是：
+
+| 要填什么 | 是什么 | 从哪里取得 |
+| --- | --- | --- |
+| API URL | 模型接口地址。本应用接受基础地址，也接受完整的 Chat Completions 端点；当前版请复制下表中与你的服务商匹配的填写值。 | 服务商官方接口文档中的 `base_url`／`baseURL`／“OpenAI 兼容”调用示例。 |
+| 模型名（model） | 账号实际可调用的模型标识，不是“DeepSeek／Kimi”这样的产品中文名。 | 本应用读取服务商模型列表后选择；权限以账号和平台显示为准。 |
+| API Key | 你自己的调用凭据，关联账号的权限及额度。 | 登录该服务商开放平台，在 API keys／密钥管理中自己创建。 |
+
+**URL 可以复制，API Key 必须自行申请。** 不要把聊天网站网址、文档网页网址或 Anthropic 格式的地址填进 OpenAI 接口框，也不要把 Key 拼在 URL 后面。先查看平台的计费、余额和模型权限；API 调用是否收费、能使用哪些模型，以你的控制台为准。
+
+### 第二步：DeepSeek／Kimi 到哪里申请、查 URL
+
+以下基础地址于 **2026-12-08** 按官方资料核对；模型列表和平台页面以后可能更新。
+
+| 服务商／站点 | API Key 申请入口 | 填进一问生枝的 API URL | URL 官方依据 |
+| --- | --- | --- | --- |
+| DeepSeek（1.3.2 起可直接填根地址） | [DeepSeek 开放平台](https://platform.deepseek.com/)，进入 API keys／密钥管理；[密钥页面](https://platform.deepseek.com/api_keys) | `https://api.deepseek.com` | [首次调用 API](https://api-docs.deepseek.com/zh-cn/) 中的 **base_url (OpenAI)**。 |
+| Kimi 中国站 | [Kimi 开放平台](https://platform.kimi.com/)，进入控制台的 API Key 管理；[密钥页面](https://platform.kimi.com/console/api-keys) | `https://api.moonshot.cn/v1` | [官方 API 常见问题](https://www.kimi.com/help/kimi-api/api-troubleshooting) 中的“国内开放平台 base_url”。 |
+| Kimi 国际站 | [Kimi 国际开放平台](https://platform.kimi.ai/)，在对应站点创建 Key | `https://api.moonshot.ai/v1` | 同一官方说明中的“境外开放平台 base_url”。 |
+
+**DeepSeek 示例：**打开开放平台并注册／登录 → 进入 API keys／密钥管理 → 新建 Key 并按页面提示保存 → 在官方“首次调用 API”文档中查看 `base_url (OpenAI)` 和 cURL 调用地址 → 将上表的填写值与自己的 Key 填入一问生枝。无需照着文档安装 Python 或运行示例代码，本应用已经负责发送请求。模型从加载出的列表选择，避免照抄旧教程里已变更的名称。
+
+**版本兼容说明：**1.3.2 已修复根地址的重复斜杠问题，可直接填写 `https://api.deepseek.com`。完整端点 `https://api.deepseek.com/chat/completions` 仍然兼容，已有配置不必改写。仍在使用 1.3.1 的用户，可先用这个完整端点避开旧问题，或升级到修复版。Kimi 保持上表的带 `/v1` 基础地址即可。
+
+**Kimi 示例：**打开与你账号地区对应的开放平台并注册／登录 → 在控制台创建 Key → 在官方 [快速开始示例](https://platform.kimi.com/docs/guide/kimi-k3-quickstart) 搜索 `base_url`，或按上表选择对应区域 URL → 在应用里选择账号可用的模型。Kimi 的 `/v1` 是基础地址的一部分，不要漏掉。
+
+Kimi 中国站与国际站的 Key、账号和余额相互独立，不能混用；Kimi 网页会员、Kimi Code 和通用 API 开放平台也不是同一套权限／Key。本教程使用的是**通用 API 开放平台 Key**，不要把 Kimi Code Key 填入这里的通用端点。详见 [Kimi 官方排错说明](https://www.kimi.com/help/kimi-api/api-troubleshooting)。
+
+其他服务商也按同样方法：进入官方开放平台 → 创建 Key → 打开官方 API 文档 → 找到 OpenAI 兼容示例中的基础地址。1.3.2 可为根地址或带 `/v1` 等前缀的基础地址补上正确请求路径，也能识别已填的完整端点。不要手工把路径重复追加两遍。只复制地址本身，不带引号、中文逗号或句号。
+
+### 第三步：在一问生枝中连接
+
+1. 启动应用，打开 **设置 → 模型 API 配置**。
+2. 将上表中与你的账号匹配的 **API URL** 粘贴进去，再填自己的 **API Key**。
+3. 高级设置中的协议先选 **Chat Completions（OpenAI 兼容）**，适用于这里列出的基础接入方式；只有按服务商文档确实使用 Responses 时才切换协议。
+4. 等待模型列表加载，选择账号有权限调用的模型。模型列表失败时先核对 URL、Key 及平台是否提供模型列表接口，不要随意换成网页聊天链接。
+5. 点击 **“连接模型”**。这会保存配置并发起实际测试请求，可能产生少量 API 用量；成功后设置自动收起。仅点击“保存”只表示配置已保存，不等于连接验证通过。
+6. 回到工作台，先发一条简单的纯文字问题，确认能收到回答；再按需要添加图片或 PDF，识图须选择支持图片输入的模型。
+
+已保存密钥时，输入框留空会保留原 Key；换 Key 时重新粘贴并连接。不要把完整密钥发群、放进截图或提交到 GitHub。高级设置还可调整推理档位和请求超时；接口不返回思考内容时，应用不会补造思考过程。
+
+### 配置失败先检查什么
+
+| 提示／现象 | 优先检查 |
+| --- | --- |
+| 401／鉴权失败 | Key 是否完整有效，有无多余空格；Kimi 的区域与产品是否匹配。 |
+| 402／余额或额度不足 | 去对应开放平台核对可用余额及该模型权限，按平台提示处理。 |
+| 403／权限不足 | 账号／组织／模型权限及服务商访问限制。 |
+| 404／模型不存在 | 基础 URL、协议和模型名；确认没有重复拼接路径，且模型在账号可用列表内。 |
+| 429／请求过多 | 可能是限流、服务繁忙或额度问题，按具体错误信息排查；不等于一定需要充值。 |
+| 超时／网络错误 | 网络连接、代理和服务状态；确认连接成功后，再按需要调推理档位和超时。 |
+| HTTPS／TLS 证书错误 | 这是 API 网络连接的问题，与 EXE／App 的发行签名不同；核对官方 URL、系统时间及代理，不关闭证书校验来解决。 |
+
+## 推荐操作流程
+
+1. **建立主题**：从侧栏新建对话，或先建立项目归组，再选择「延伸／分枝」。项目可关联本机文件夹；从目录选文件导入后，再用于提问。
+2. **添加资料**：上传 PDF、PPTX、Word、图片或文本文件；点击文件名检查解析文字、页码及来源。扫描 PDF 可选择范围识图，或主动「逐页读整份 PDF」，每批最多 120 页；已完成的页会保存，失败后可重试续读。
+3. **开始学习**：延伸模式选择讲解顺序并提问；可点回答末尾的学习方向，也可自行追问。选中原文可开启侧边追问，需要保留的分支可收进学习树。
+4. **多角度探讨**：分枝模式选择讨论方式，确认题目和材料后开始探讨；阅读各角色发言与主持人整理，继续追问，或生成摘要并核对后带回学习项目。
+5. **检查结果**：关键公式以数学块显示。数值类学习回答会触发审计；可在回答下方展开复算记录，查看原句、算式、结果和修正前记录。“待核查”表示尚未确认，不能当作已通过。
+6. **回看与导出**：在学习地图和侧栏回看记录；学习页右上角「导出」可导出 Markdown 讲义、单个 HTML 或整个项目 ZIP。也可在单条回答末尾导出互动网页。项目 ZIP 解压后双击 `index.html` 可离线阅读，继续生成新回答仍需应用和模型连接。
+7. **结束任务**：生成期间可以返回工作台；关闭窗口时按提示选择后台继续或退出。完全退出应用会停止尚未完成的任务并保留已有进度，重新打开后按任务状态重试或继续。
+
+例如，可在延伸模式输入“R=10 kΩ、C=100 nF 的 RC 电路，时间常数是多少？”，随后围绕近似条件追问；分枝模式可尝试“自动驾驶应如何在安全、效率与责任之间取舍？”。示例回答仍应结合课程材料和复算记录核对。
 
 ## 两种学习模式
 
@@ -50,22 +158,89 @@
 
 桌面端默认将数据存放在 Windows 的 `%APPDATA%\CognitiveStudio\` 或 macOS 的 `~/Library/Application Support/CognitiveStudio/` 下，学习记录位于其中的 `learning-data/`。
 
+API Key 在桌面端通过 Electron 系统安全存储加密保存，不会作为提示词交给模型；模型请求仍会向配置的 API 服务发送鉴权信息。本轮问题、关联上下文及所选材料会发送到该服务。通过应用导出的项目不附带 API Key，不要把本机 `provider.json` 当作共享配置上传。
+
 ## 从源码运行
 
-需要 Node.js 22.13 或以上，开发建议使用 Node.js 24。在仓库根目录执行：
+### 1. 获取源码
+
+安装 Node.js 24.x 后，在终端执行：
 
 ```sh
-npm ci
-npm start
+git clone https://github.com/AI4Study/main.git yiwen-shengzhi
+cd yiwen-shengzhi
 ```
 
-如需浏览器开发预览，运行 `npm run dev`，打开 <http://127.0.0.1:4186>。预览使用独立数据目录，重启后需要重新填写 API Key。Windows 的安装和依赖下载问题见 [Windows 协作与调试指南](docs/WINDOWS_COLLABORATION.md)。
+也可以下载源码 ZIP，解压后用终端打开**包含 `package.json` 的目录**。桌面主框架在仓库根目录，进入 `web/` 会运行另一套早期网页版。
+
+### 2. 安装依赖并启动桌面端
+
+Mac 终端：
+
+```sh
+node --version
+npm --version
+npm ci
+npm run doctor
+VIBE_STUDIO_DATA="$PWD/.dev-data/desktop" npm start
+```
+
+Windows PowerShell：
+
+```powershell
+node --version
+npm.cmd --version
+npm.cmd ci
+npm.cmd run doctor
+$env:VIBE_STUDIO_DATA = Join-Path (Get-Location) '.dev-data\desktop'
+npm.cmd start
+```
+
+以上命令把开发数据放在 `.dev-data/desktop/`，与已安装应用的正式记录分开。也可以直接运行 `npm start`，但它默认使用应用的本机数据目录。窗口出现后，按「开始使用」配置自己的 API。只需在首次运行或依赖锁文件变更后重新执行 `npm ci`。
+
+Windows 还可双击 `windows/setup.cmd` 安装依赖，再双击 `windows/start.cmd` 启动。使用 `npm.cmd` 可避免 PowerShell 将 `npm` 解析成受执行策略限制的脚本，无需调整系统执行策略。详见 [Windows 协作与调试指南](docs/WINDOWS_COLLABORATION.md)。
+
+### 3. 浏览器开发预览（可选）
+
+在未设置上述开发环境变量的新终端中，进入仓库根目录运行：
+
+```sh
+npm run dev
+```
+
+打开 <http://127.0.0.1:4186>。Windows PowerShell 可改用 `npm.cmd run dev`。预览默认使用 `.dev-data/`；API Key 仅保存在该进程内存，服务重启后需要重新填写。终端按 `Ctrl+C` 停止预览。浏览器预览不具备全部桌面原生功能。
+
+### 4. 检查与打包
 
 | 命令 | 用途 |
 | --- | --- |
 | `npm run doctor` | 检查本地开发环境。 |
 | `npm run check` / `npm test` | 运行语法检查或自动化测试。 |
 | `npm run dist:win` / `npm run dist:mac` | 在对应系统构建安装包，默认输出到 `release/`。 |
+| `npm run update:mac` | 本机 Mac 打包、替换旧 App 并打开新版；旧 App 移入废纸篓，保留学习记录和模型设置。 |
+
+Windows PowerShell 对应使用 `npm.cmd`。修改 HTML／CSS 后可重新加载页面；修改主进程、服务端代码或依赖后，完全退出应用再启动。源码前端不需要另行启动 React、Vite 或数据库服务。
+
+## AI 使用说明
+
+- **主要环节**：大模型用于学习讲解、多角色分析、追问、图解内容生成、摘要及视觉转写；本机检索为模型提供相关材料片段与来源编号。
+- **工具配合**：文件基础解析、Markdown／LaTeX 显示和数值复算由本机程序完成。数值审计让模型提取待核算式，再由受限计算器复算；通常额外调用模型一次，发现问题时最多额外三次。
+- **已观察效果**：合成图表的单位与标记识别正确；概率样例的错误可被修正；RC 测试中能发现计算错误并拦住未通过复核的修正。1.3.1 验证记录包含 221 项自动测试及 Mac／Windows CI 通过，但这些不是模型回答准确率的保证。
+- **适用边界**：多角色由同一配置模型模拟；识图需要视觉模型，扫描质量和复杂版式会影响结果；审计只覆盖提取出的数值，题设、公式和学科事实仍需核对。当前具备学习任务与工具流程，尚非能够自主规划和验证所有目标的通用 Agent。
+
+开发过程中也使用 Codex 辅助代码梳理、实现、测试与文档整理。完整说明及测试依据见 [AI_USAGE.md](AI_USAGE.md)。
+
+## 常见问题
+
+| 情况 | 处理方式 |
+| --- | --- |
+| 找不到 `node` 或 `npm` | 安装 Node.js 24.x 后重新打开终端；Windows 优先使用 `npm.cmd`。 |
+| `npm ci` 下载失败 | 检查终端网络和报错，确认在仓库根目录；依赖及 Electron 下载均需网络。 |
+| 模型列表或连接失败 | 检查 API URL、API Key、协议、模型权限和额度。保存成功不等于服务连接成功。 |
+| 图片无法理解或扫描 PDF 无文字 | 确认模型支持图片输入，并在资料详情选择识图／OCR 或相应页码；复杂 PPT 可另存为 PDF。 |
+| 文件无法上传 | 单文件上限 100 MB；每个资料库／主题还有文件数和原始文件总量限制，详见文件说明。 |
+| 回答等待较久 | 查看实际请求阶段和任务状态，按需停止；可调整推理档位和超时。数值审计、逐页识图会增加后续调用时间。 |
+| 数值显示待核查或公式未渲染 | 展开复算依据或查看保留的公式原文，再核对／重新提问；不把异常状态当成已验证答案。 |
 
 [贡献指南](CONTRIBUTING.md) · [架构说明](docs/ARCHITECTURE.md) · [更新日志](CHANGELOG.md) · [v1.2.3 发布说明](docs/releases/v1.2.3.md)
 

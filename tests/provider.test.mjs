@@ -1,7 +1,36 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {endpoint,complete,sseData,parseJSON} from '../src/core/provider.mjs';import {sanitizeSVG} from '../src/core/svg.mjs';import {ProviderVault} from '../src/core/credentials.mjs';import {PromptStore} from '../src/core/prompt-store.mjs';import {DISCIPLINE_PROMPTS,disciplinePromptIds,branchDisciplines} from '../src/core/disciplines.mjs';import {importProject} from '../src/core/project-import.mjs';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
+import test from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'node:http';import {endpoint,complete,sseData,parseJSON,listProviderModels} from '../src/core/provider.mjs';import {sanitizeSVG} from '../src/core/svg.mjs';import {ProviderVault} from '../src/core/credentials.mjs';import {PromptStore} from '../src/core/prompt-store.mjs';import {DISCIPLINE_PROMPTS,disciplinePromptIds,branchDisciplines} from '../src/core/disciplines.mjs';import {importProject} from '../src/core/project-import.mjs';import fs from 'node:fs/promises';import path from 'node:path';import os from 'node:os';
 const cfg={baseUrl:'https://example.test/v1',model:'test',apiKey:'synthetic-secret',protocol:'chat'};
 const temp=async t=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'vibe-unit-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));return root;};
 test('endpoints accept full paths and switch protocol',()=>{assert.equal(endpoint('https://a.test/v1/'),'https://a.test/v1/chat/completions');assert.equal(endpoint('https://a.test/v1/chat/completions'),'https://a.test/v1/chat/completions');assert.equal(endpoint('https://a.test/v1/responses','chat'),'https://a.test/v1/chat/completions');assert.equal(endpoint('https://a.test/v1','responses'),'https://a.test/v1/responses');});
+test('bare hosts and trailing slashes join once while preserving API and gateway prefixes',()=>{
+ for(const [base,prefix] of [
+  ['https://api.deepseek.com','https://api.deepseek.com'],
+  ['https://api.deepseek.com/','https://api.deepseek.com'],
+  ['https://api.deepseek.com///','https://api.deepseek.com'],
+  ['https://api.moonshot.cn/v1/','https://api.moonshot.cn/v1'],
+  ['https://api.moonshot.ai/v1','https://api.moonshot.ai/v1'],
+  ['http://127.0.0.1:12345/gateway/v1/','http://127.0.0.1:12345/gateway/v1'],
+ ])for(const protocol of ['chat','responses'])assert.equal(endpoint(base,protocol),prefix+(protocol==='chat'?'/chat/completions':'/responses'));
+});
+test('model listing and both completion protocols reach exact HTTP routes for bare and full URLs',async t=>{
+ const requests=[];
+ const server=createServer(async(req,res)=>{
+  requests.push({method:req.method,url:req.url,authorization:req.headers.authorization});
+  let data='';for await(const chunk of req)data+=chunk;
+  res.setHeader('Content-Type','application/json');
+  if(req.method==='GET'&&req.url==='/models'){res.end(JSON.stringify({data:[{id:'test'}]}));return;}
+  if(req.method!=='POST'||!['/chat/completions','/responses'].includes(req.url)){res.writeHead(404);res.end('{}');return;}
+  assert.equal(JSON.parse(data).model,'test');
+  res.end(JSON.stringify(req.url==='/responses'?{output:[{type:'message',content:[{type:'output_text',text:'OK'}]}]}:{choices:[{message:{content:'OK'}}]}));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ for(const configured of [base,base+'/',base+'/chat/completions',base+'/responses/']){
+  assert.deepEqual(await listProviderModels({baseUrl:configured,apiKey:cfg.apiKey}),['test']);
+  for(const protocol of ['chat','responses'])assert.equal(await complete({...cfg,baseUrl:configured,protocol},{user:'合成连接测试'}),'OK');
+ }
+ assert.equal(requests.length,12);assert.ok(requests.every(r=>r.authorization==='Bearer '+cfg.apiKey&&!r.url.startsWith('//')));
+});
 test('SSE preserves Chinese across UTF8 chunk and CRLF boundaries',async()=>{const bytes=new TextEncoder().encode('data: {"text":"你好"}\r\n\r\ndata: [DONE]\n\n');let at=0;const body=new ReadableStream({pull(c){if(at<bytes.length)c.enqueue(bytes.slice(at,++at));else c.close();}});const data=[];for await(const d of sseData(body))data.push(d);assert.deepEqual(data,['{"text":"你好"}','[DONE]']);});
 test('Chat streaming ignores reasoning and rejects incomplete streams',async()=>{const data='data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\ndata: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n';let delta='';assert.equal(await complete(cfg,{system:'s',user:'u',onDelta:d=>delta+=d},async()=>new Response(data,{headers:{'content-type':'text/event-stream'}})),'OK');assert.equal(delta,'OK');await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>new Response(data.replace('data: [DONE]\n\n',''),{headers:{'content-type':'text/event-stream'}})),/提前断开/);});
 test('Responses stream and ordinary JSON responses',async()=>{assert.equal(await complete({...cfg,protocol:'responses'},{system:'s',user:'u'},async(_url,opt)=>{assert.equal(JSON.parse(opt.body).instructions,'s');return new Response('data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed"}\n\n',{headers:{'content-type':'text/event-stream'}});}),'OK');assert.equal(await complete(cfg,{system:'s',user:'u'},async()=>new Response(JSON.stringify({choices:[{message:{content:'OK'}}]}))),'OK');});

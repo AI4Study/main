@@ -28,10 +28,12 @@ export async function listProviderModels({baseUrl,apiKey,fetcher=fetch,signal}) 
   return models;
 }
 export function endpoint(base,protocol='chat') {
-  const u=new URL(base);u.pathname=u.pathname.replace(/\/+$/,'');
+  const u=new URL(base),path=u.pathname.replace(/\/+$/,'');
   const suffix=protocol==='responses'?'/responses':'/chat/completions';
-  if(/\/(chat\/completions|responses)$/.test(u.pathname))u.pathname=u.pathname.replace(/\/(chat\/completions|responses)$/,suffix);
-  else u.pathname+=suffix;return u.toString();
+  // An empty URL pathname is normalized back to "/" by the setter. Compose
+  // the final path first so a bare API host never receives a double slash.
+  u.pathname=/\/(chat\/completions|responses)$/.test(path)?path.replace(/\/(chat\/completions|responses)$/,suffix):path+suffix;
+  return u.toString();
 }
 export function parseJSON(text){let s=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');try{return JSON.parse(s);}catch{throw new Error('模型返回的JSON格式不完整，请重试或调整Prompt；已有内容已保留');}}
 export function safeError(error,key=''){let s=String(error?.message||error);if(key)s=s.split(key).join('[已隐藏密钥]');return s.replace(/Bearer\s+[^\s"']+/gi,'Bearer [已隐藏]').slice(0,400);}
