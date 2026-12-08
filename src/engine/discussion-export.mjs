@@ -15,7 +15,8 @@ export function discussionSnapshot(d,sessions=[]){
   if(value.map){const s=discussionVoice({...value,rounds:[]},'moderator');if(s?.claim){const qa=add(key+'moderator','主持人',[{t:'text',md:s.claim}]);sources.push({role:'moderator',text:s.claim,id:qa.id});if(!sourceIds.has('moderator'))sourceIds.set('moderator',qa.id);}}
  };
  frame(d,'first');arr(d.rounds).forEach((r,i)=>frame(r,'round'+i));
- arr(d.followups).filter(f=>f.text).forEach((f,i)=>add('follow'+i,f.question||'追问',[{t:'text',md:f.text}]));
+ arr(d.followups).filter(f=>f.text&&!arr(d.rounds).some(round=>round.id===f.roundId&&arr(round.statements).some(s=>s.id===f.role&&!s.absent)))
+  .forEach((f,i)=>add('follow'+i,f.question||'追问',[{t:'text',md:f.text}]));
  const kept=sessions.filter(s=>s.retention==='kept'&&arr(s.turns).length);
  for(const s of kept){
   const thread=id('side'+s.id),source=sources.find(item=>item.role===s.role&&s.text&&item.text.includes(s.text))?.id||sourceIds.get(s.role),title=String(s.text||'侧边追问').slice(0,80);
