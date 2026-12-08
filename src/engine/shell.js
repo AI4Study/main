@@ -68,7 +68,7 @@
     window.VibeConnection.mount({
       form, fields:{baseUrl:'app-base',model:'app-model',apiKey:'app-key',protocol:'app-protocol',reasoningEffort:'app-reasoning',timeoutSeconds:'app-timeout'},
       saveButton:document.getElementById('app-save'), connectButton:document.getElementById('app-test'), clearButton:document.getElementById('app-clear'), note,
-      onChange:cfg => showNeed(!cfg.keySet)
+      onChange:cfg => showNeed(!cfg.keySet), onSaved:()=>{ if(settings.open)settings.close(); openBtn.focus({preventScroll:true}); }
     }).load().catch(e => { note.textContent = e.message; });
   };
   script.onerror = () => { note.textContent = '模型设置组件未加载，请重新打开软件。'; };

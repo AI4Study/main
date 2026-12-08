@@ -6,7 +6,7 @@ window.VibeConnection = {
     if (config.connection?.status === 'failed') return '连接失败';
     return '已保存 · 尚未测试';
   },
-  mount({form, fields, saveButton, connectButton, clearButton, note, onChange = () => {}}) {
+  mount({form, fields, saveButton, connectButton, clearButton, note, onChange = () => {}, onSaved = () => {}}) {
     const get = name => form.querySelector('#' + fields[name]);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     let active = false, savedModel = '', keySaved = false, modelTimer = 0, modelTicket = 0;
@@ -88,7 +88,7 @@ window.VibeConnection = {
       event.preventDefault();
       if (active || !valid()) return;
       lock(true);
-      try { await persist(); }
+      try { const config=await persist(); if(config.keySet)onSaved(config); }
       catch (error) { note.textContent = error.message; }
       finally { lock(false); }
     });
@@ -101,6 +101,7 @@ window.VibeConnection = {
         const result = await request('/api/provider/test',{});
         const current = result.settings || await request('/api/provider');
         paint(current,result.ok ? '连接成功，模型已返回有效响应。' : '连接失败：' + result.message);
+        if(result.ok&&current.keySet)onSaved(current);
       } catch (error) { note.textContent = '连接失败：' + error.message; }
       finally { lock(false); }
     });

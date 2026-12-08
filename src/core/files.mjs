@@ -3,6 +3,7 @@ import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {Worker} from 'node:worker_threads';
 import {EXTENSIONS,MAX_UPLOAD} from './file-parser.mjs';
+import {applyVisionText} from './document-reading.mjs';
 import {pdfPreviewName} from './pdf-document.mjs';
 import {createFileIndex,pdfPagesFromQuestion,fileUnitsFromQuestion,rankFileUnits} from './file-search.mjs';
 const ID=/^[a-f0-9-]{36}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
@@ -93,8 +94,8 @@ export class FileStore {
    const ocr=old.parsed?.ocr;
    if(ocr&&!previewOnly){
     const text=ocr.text;
-    if(text){parsed.units.push({index:parsed.units.length+1,label:'模型识图转写（请核对原图）',text,ocr:true});parsed.characters+=text.length;}
-    parsed.ocr=ocr;
+    if(text&&!ocr.pages){parsed.units.push({index:parsed.units.length+1,label:'模型识图转写（请核对原图）',text,ocr:true});parsed.characters+=text.length;}
+    parsed.ocr=ocr;applyVisionText(parsed,ocr);
    }
    this.write(scope,id,{...old,status:'ready',parsed,error:null});
    return parsed;
@@ -108,6 +109,14 @@ export class FileStore {
   const task={done,kill:worker.kill};
   this.parsing.set(key,task);
   return task;
+ }
+ saveVisionUnit(scope,id,index,value){
+  const record=this.get(scope,id);
+  if(!record.parsed?.units.some(unit=>unit.index===index&&!unit.ocr))throw Error('来源已改变，请重新选择。');
+  const pages={...record.parsed.ocr?.pages,[index]:{...value,at:new Date().toISOString()}};
+  record.parsed.ocr={pages,text:Object.entries(pages).sort((a,b)=>Number(a[0])-Number(b[0])).map(([key,page])=>'【来源 '+key+'】\n'+page.text).join('\n\n').slice(0,100000),at:new Date().toISOString(),model:value.model};
+  applyVisionText(record.parsed,record.parsed.ocr);
+  this.write(scope,id,record);
  }
  remove(scope,id){const dir=this.dir(scope,id),trash=path.join(isTemporaryScope(scope)?this.temporaryRoot:this.root,'_deleted','文件');fs.mkdirSync(trash,{recursive:true});fs.renameSync(dir,path.join(trash,id+'-'+Date.now()));this.indexes.delete(scope+':'+id);}
  copy(ref,scope,{autoSelect=true}={}){
@@ -207,7 +216,7 @@ export class FileStore {
    }
    let allocated=Math.floor(24000/Math.max(1,refs.length));
    const sources={scope,id:r.id,name,units:[],images:[],previews:[],truncated:false};
-   for(const u of ranked){if(!u.text)continue;const count=Math.min(4000,u.text.length,left,allocated);if(!count){sources.truncated=true;break;}const key='F-'+r.id+'-'+u.index;text.push('【资料:'+key+'｜'+name+' · '+u.label+'】\n'+u.text.slice(0,count)+(count<u.text.length?'\n（本段未全带）':''));left-=count;allocated-=count;sources.units.push({index:u.index,label:u.label,key,text:u.text.slice(0,count),ocr:!!u.ocr});if(count<u.text.length||u.excerpt)sources.truncated=true;}
+   for(const u of ranked){if(!u.text)continue;const count=Math.min(4000,u.text.length,left,allocated);if(!count){sources.truncated=true;break;}const key='F-'+r.id+'-'+u.index;text.push('【资料:'+key+'｜'+name+' · '+u.label+'】\n'+u.text.slice(0,count)+(count<u.text.length?'\n（本段未全带）':''));left-=count;allocated-=count;sources.units.push({index:u.index,label:u.label,key,text:u.text.slice(0,count),ocr:!!u.ocr||!!u.visionText});if(count<u.text.length||u.excerpt)sources.truncated=true;}
    const prepared=previews.get(scope+':'+r.id);
    const visualQuestion=/图表|图像|插图|图片|公式|排版|表格|[图表]\s*\d+|第\s*\d+\s*[图表]|(?:这|该|原|的|张|幅)图|\b(?:chart|figure|diagram|formula|layout|table)\b/i.test(query);
    if(ref.vision===true||prepared?.length||(autoVision&&r.ext!=='pdf'&&(visualQuestion||!ranked.some(u=>u.text)))){

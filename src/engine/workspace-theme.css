@@ -3,10 +3,10 @@
   color-scheme: light dark;
   --f-body: "Segoe UI Variable Text", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
   --f-display: var(--f-body);
-  --paper: #f7faf4;
-  --sheet: #fcfdfb;
+  --paper: #ffffff;
+  --sheet: #ffffff;
   --rail-surface: #e8f1e4;
-  --composer-surface: #eef6ea;
+  --composer-surface: #ffffff;
   --question-surface: #eef6ea;
   --ink: #293b2d;
   --ink-2: #52634d;
@@ -16,7 +16,7 @@
   --muted: var(--ink-2);
   --line: var(--rule);
   --accent: #28573d;
-  --answer-emphasis: #153f28;
+  --answer-emphasis: #3f7d6b;
   --accent-ink: #fff;
   --accent-soft: #e4f0de;
   --soft: var(--accent-soft);
@@ -64,11 +64,12 @@ button,input,textarea,select { font-family:inherit; }
 .desktop-home .navitem.active { color:var(--ink); background:var(--accent-soft); box-shadow:none; }
 .desktop-home .navitem { color:var(--ink-2); }
 .desktop-home .navitem:hover:not(:disabled), .desktop-home .treeitem:hover { background:var(--accent-soft); }
-.desktop-home .topbar,.topbar { background:var(--sheet); border-color:var(--rule); backdrop-filter:none; box-shadow:none; }
+.desktop-home .topbar,.topbar { background:var(--rail-surface); border-color:var(--rule); backdrop-filter:none; box-shadow:none; }
 .desktop-home .workspace-start h1 { font-weight:600; letter-spacing:0; font-size:clamp(24px,3vw,31px); }
 .desktop-home .chat-composer,.view .ask-row { background:var(--composer-surface); border:1px solid var(--rule); border-radius:12px; box-shadow:none; }
+.desktop-home .chat-composer textarea,.view .ask-row textarea,.chat-app .discussion-setup > textarea { background:transparent; }
 .desktop-home .chat-composer:focus-within,.view .ask-row:focus-within { border-color:var(--accent); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 16%,transparent); }
-.desktop-home .chat-mode-field select,.desktop-home .topbar button { background-color:var(--sheet); color:var(--ink); }
+.desktop-home .chat-mode-field select,.desktop-home .topbar button { background-color:transparent; color:var(--ink); }
 .desktop-home .chat-controls .chat-send { background:var(--accent); color:var(--accent-ink); border-radius:8px; }
 .desktop-home .chat-controls .chat-send:hover:not(:disabled) { background:color-mix(in srgb,var(--accent) 86%,var(--ink)); }
 .desktop-home .chat-controls .chat-send:disabled { background:var(--code-bg); color:var(--ink-3); }
@@ -241,9 +242,10 @@ body.chat-app .chat-sidebar :is(.mode,.navitem,.set):hover, body.chat-app .chat-
 body.chat-sidebar-collapsed .chat-sidebar :is(.chat-new,.mode,.navitem,.set) { justify-content:center; width:36px; height:36px; padding:0; margin:0; }
 .chat-sidebar-collapsed .chat-sidebar .chat-utility { flex-direction:column; padding-top:6px; }
 
-.chat-app #app > header.top,.chat-app .topbar,.chat-page-header {
+.chat-app #app > header.top,.chat-app .topbar,.chat-page-header,
+.desktop-home .topbar {
   box-sizing:border-box; display:flex; flex-wrap:nowrap; align-items:center; min-height:var(--chat-line); gap:8px;
-  margin:0; padding:7px 18px; border:0; border-bottom:1px solid var(--rule); background:var(--sheet); color:var(--ink);
+  margin:0; padding:7px 18px; border:0; border-bottom:1px solid var(--rule); background:var(--rail-surface); color:var(--ink);
 }
 .chat-app .topbar { justify-content:flex-start; }
 .chat-app #connection-state { margin-left:auto; cursor:pointer; }
@@ -526,7 +528,7 @@ html[data-win-titlebar] dialog::backdrop { top:var(--win-titlebar-bottom); }
 .project-empty-side { padding:0 12px; color:var(--ink-3); font-size:12px; line-height:1.6; }
 .chat-sidebar-collapsed .workspace-projects { display:none; }
 .project-main { min-width:0; }
-.project-main > .chat-page-header { position:sticky; top:0; display:flex; align-items:center; gap:6px; min-height:56px; box-sizing:border-box; padding:12px 26px; background:var(--paper); border-bottom:1px solid var(--rule); font-size:13px; z-index:5; }
+.project-main > .chat-page-header { position:sticky; top:0; display:flex; align-items:center; gap:6px; min-height:56px; box-sizing:border-box; padding:12px 26px; background:var(--rail-surface); border-bottom:1px solid var(--rule); font-size:13px; z-index:5; }
 .project-main > .chat-page-header a { color:var(--ink-2); text-decoration:none; }
 #project-breadcrumb { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #project-content { box-sizing:border-box; width:min(100%,880px); margin:58px auto 0; padding:0 40px 80px; }
@@ -580,7 +582,7 @@ html[data-win-titlebar] dialog::backdrop { top:var(--win-titlebar-bottom); }
 .project-workspace-menu { margin-top:5px; box-sizing:border-box; padding:4px; border:1px solid var(--rule); border-radius:9px; background:var(--sheet); }
 .project-workspace-options { max-height:min(200px,35vh); overflow:auto; }
 .project-context .project-workspace-picker { width:clamp(96px,12vw,148px); }
-.project-context .project-workspace-control { border-color:transparent; }
+.project-context .project-workspace-control { border-color:transparent; background:transparent; }
 .project-context .project-workspace-control:hover { background:var(--accent-soft); }
 .project-context .project-workspace-control:focus-within { background:var(--sheet); border-color:var(--accent); }
 .project-context .project-workspace-menu { position:absolute; z-index:20; top:100%; inset-inline-start:0; width:min(240px,calc(100vw - 48px)); box-shadow:0 5px 20px #00000014; }
@@ -749,3 +751,8 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
 [data-thinking-mode="learning"]::before { content:""; display:inline-block; vertical-align:.1em; width:.58em; height:.58em; margin-inline-end:.55em; border-radius:50%; background:var(--accent,#296e59); animation:learning-glow 1.9s ease-in-out infinite; }
 @keyframes learning-glow { 0%,100% { opacity:.35; box-shadow:0 0 0 0 transparent; } 50% { opacity:1; box-shadow:0 0 0 4px color-mix(in srgb,var(--accent,#296e59) 19%,transparent); } }
 @media(prefers-reduced-motion:reduce) { [data-thinking-mode="learning"]::before { animation:none; } }
+
+/* Optional provider-supplied reasoning is kept separate from answer content. */
+.model-reasoning { margin:10px 0 18px; color:var(--ink-2); font-size:13px; }
+.model-reasoning summary { cursor:pointer; padding:8px 0; min-height:36px; }
+.model-reasoning pre { max-height:340px; overflow:auto; margin:4px 0; padding:12px 16px; border-left:2px solid var(--rule); white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }

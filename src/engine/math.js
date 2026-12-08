@@ -20,6 +20,9 @@
   }
 
   function formula(tex, display, raw) {
+    // Recover uniformly double-escaped TeX commands without changing normal
+    // matrix row separators or formulas that already contain valid commands.
+    if(!/(?<!\\)\\[A-Za-z]/.test(tex)&&!/(?:begin|end)\{/.test(tex)&&/\\\\(?:frac|tau|mu|mathrm|text|left|right|times|sqrt|sum|int|Omega|approx)\b/.test(tex))tex=tex.replace(/(?<!\\)\\\\(?=[A-Za-z,;!%])/g,'\\');
     try {
       return katex.renderToString(tex, { displayMode: display, throwOnError: true, trust: false, strict: 'ignore', maxSize: 20, maxExpand: 500 });
     } catch {

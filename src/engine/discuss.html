@@ -444,6 +444,21 @@ __SOURCES_SCRIPT__
     container.hidden=!map;
     container.innerHTML=map?moderatorMessage(map,'s-',arr(window.__statements)):'';
   }
+  function showPendingModerator(){
+    const container=$('map');
+    if(container.querySelector('[data-pending-moderator]'))return;
+    container.hidden=false;
+    container.innerHTML=branchShell('主持人','','moderator-pending','',true);
+    const article=container.querySelector('.branch-message');
+    if(article)article.dataset.pendingModerator='';
+    article?.scrollIntoView({block:'nearest'});
+  }
+  function clearPendingModerator(){
+    const container=$('map');
+    if(!container.querySelector('[data-pending-moderator]'))return;
+    container.innerHTML='';
+    container.hidden=true;
+  }
   function mapContent(map,prefix='s-',statements=[]) {
     const cross=mode==='cross';
     const relations=mapSections.flatMap(([key,title,type])=>arr(map[key]).map(point=>mapRelation(point,cross?({consensus:'共性',open:'未解决'}[key]||title):title,type,prefix)));
@@ -934,6 +949,7 @@ __SOURCES_SCRIPT__
     renderDiscussionSources();
     showStatements(saved.statements);
     showMap(saved.map);
+    if(saved.reasoning){const host=document.createElement('div');host.id='discussion-reasoning';for(const [role,item] of Object.entries(saved.reasoning)){const wrap=document.createElement('div');wrap.innerHTML=ThinkingStatus.reasoningHTML(item);const details=wrap.firstElementChild;if(details){details.dataset.role=role;details.querySelector('summary').append(' · '+(role==='moderator'?'主持人':saved.roles?.find(r=>r.id===role)?.name||role));host.append(details);}}$('status').after(host);}
   } else {
     window.__statements = [];
   }
@@ -943,7 +959,15 @@ __SOURCES_SCRIPT__
     ThinkingStatus.start($('status'),startedAt);
     $('stop').onclick=async()=>{if(taskId)await fetch('/api/tasks/'+taskId+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});};
     const statements=arr(saved.statements).slice();
-    const previews={};
+    const previews={},reasoning={};
+    let reasoningHost=$('discussion-reasoning');
+    if(!reasoningHost){reasoningHost=document.createElement('div');reasoningHost.id='discussion-reasoning';$('status').after(reasoningHost);}
+    reasoningHost.replaceChildren();
+    const showReasoning=(role,item)=>{
+      let details=[...reasoningHost.children].find(el=>el.dataset.role===role);
+      if(!details){const wrap=document.createElement('div');wrap.innerHTML=ThinkingStatus.reasoningHTML(item);details=wrap.firstElementChild;if(!details)return;details.dataset.role=role;const name=role==='moderator'?'主持人':saved.roles?.find(r=>r.id===role)?.name||role;details.querySelector('summary').append(' · '+name);reasoningHost.append(details);}
+      else details.querySelector('pre').textContent=item.text;
+    };
     function renderStages(stages){
       $('grid').querySelectorAll('[data-pending-role]').forEach(article=>article.remove());
       for(const [id,st] of Object.entries(stages))if((mode!=='cross'||id!=='practice')&&!statements.some(s=>s.id===id)){
@@ -973,7 +997,10 @@ __SOURCES_SCRIPT__
               document.dispatchEvent(new Event('chat-history-changed'));
             }
           }
-          if(o.status)ThinkingStatus.start($('status'),startedAt,o.phase==='map'?'主持人正在整理讨论':o.phase==='routing'?o.status:'正在思考并组织语言');
+          if(o.reasoning)for(const [role,item] of Object.entries(o.reasoning)){reasoning[role]=item;showReasoning(role,item);}
+          if(o.reasoningDelta){const role=o.role||'answer',old=reasoning[role]||{text:''};reasoning[role]={text:(old.text+o.reasoningDelta).slice(0,30000),kind:o.reasoningKind||'reasoning'};showReasoning(role,reasoning[role]);}
+          if(o.status)ThinkingStatus.start($('status'),startedAt,o.phase==='map'?'主持人正在整理讨论':o.status);
+          if(o.phase==='map'&&!o.done)showPendingModerator();
           if(o.stages){Object.assign(previews,o.stages);renderStages(previews);}
           if(o.statement){
             const i=statements.findIndex(s=>s.id===o.statement.id);
@@ -982,11 +1009,11 @@ __SOURCES_SCRIPT__
             showStatements(statements);renderStages(previews);
           }
           if(o.done){ended=true;discussionRunning=false;if(!saved.sources)loadDiscussionSources(currentId).catch(()=>{});showMap(o.map);saved.status='completed';ThinkingStatus.stop($('status'),'');}
-          if(o.error)throw Error(o.message||'讨论未完成，进度已保存');
+          if(o.error){clearPendingModerator();throw Error(o.message||'讨论未完成，进度已保存');}
         }
       }
       if(!ended)throw Error('连接暂时断开，可继续查看生成进度。');
-    }catch(e){if(session===epoch)ThinkingStatus.stop($('status'),e.message||'讨论未完成，进度已保存');}
+    }catch(e){if(session===epoch){if(!ended)clearPendingModerator();ThinkingStatus.stop($('status'),e.message||'讨论未完成，进度已保存');}}
     finally{if(session===epoch){discussionRunning=false;ThinkingStatus.stop($('status'));$('stop').hidden=true;$('go').disabled=false;$('resume-discussion').hidden=ended||!currentId||!taskId;renderBranchFollowups();}}
   }
   $('discussion-setup').addEventListener('submit',async event=>{
