@@ -30,20 +30,50 @@
     const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     return '<span data-thinking="'+clock+'" data-thinking-phase="'+esc(phase)+'" data-thinking-mode="'+esc(mode)+'" role="status">'+esc(label(clock,Date.now(),phase,mode))+'</span>';
   }
-  function reasoningHTML(item) {
-    if (!item?.text) return '';
-    const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    return '<details class="model-reasoning"><summary>'+(item.kind==='summary'?'展开思考摘要（接口返回）':'展开思考（接口返回）')+'</summary><pre>'+esc(item.text)+'</pre></details>';
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function auditLabel(audit){
+    return {checked:'关键数值已复算',corrected:'数值已修正并复算','corrected-review':'数值已修正，仍有待核查项','needs-review':'有数值待核查',unavailable:'数值复核未完成',unverified:'数值尚未核实'}[audit?.status]||'';
   }
   function auditHTML(audit){
-    if(!audit||audit.status==='not-applicable')return '';
-    const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const labels={checked:'已复算所列数值',corrected:'已修正并复算所列数值','corrected-review':'数值已修正，仍有待核查项','needs-review':'数值待核查',unavailable:'数值核验未完成',unverified:'尚无可复算的数值依据'};
-    const checks=audit.checks||[],old=audit.originalChecks||[];
-    const rows=items=>items.map(c=>'<li>'+esc(c.quote)+'<br><code>'+esc(c.expression)+'</code> = '+esc(c.computed)+' '+esc(c.unit)+'；回答写 '+esc(c.reported)+' '+(c.ok?'（在所示精度内一致）':'（不一致）')+'<br>'+esc(c.basis)+'</li>').join('');
-    return '<details class="numerical-audit '+(['needs-review','corrected-review','unavailable','unverified'].includes(audit.status)?'audit-warning':'')+'"><summary>'+esc(labels[audit.status]||'数值核验记录')+' · '+checks.length+' 项</summary><p>使用当前模型独立提取算式，由本机计算器复算。仅覆盖下面列出的数值，不保证题设、公式或整篇回答都正确。</p>'+(audit.message?'<p>'+esc(audit.message)+'</p>':'')+'<ul>'+rows(checks)+'</ul>'+((audit.issues||[]).length?'<p>模型提出的其他疑点（仍需核对）：<br>'+audit.issues.map(esc).join('<br>')+'</p>':'')+(audit.uncovered?'<p>另有 '+esc(audit.uncovered)+' 项未获得可用的原句或算式。</p>':'')+(old.length?'<details><summary>查看修正前的数值记录</summary><ul>'+rows(old)+'</ul></details>':'')+(audit.repairReview?'<details><summary>修正稿未采用的复核记录</summary><ul>'+rows(audit.repairReview.checks||[])+'</ul><p>原错误算式是否完整覆盖：'+(audit.repairReview.covered?'是':'否')+'</p></details>':'')+'</details>';
+    const label=auditLabel(audit);if(!label)return '';
+    const failed=(audit.checks||[]).filter(c=>!c.ok);
+    const note=failed.length?'发现 '+failed.length+' 项计算不一致，请核对对应结论。':audit.status==='checked'||audit.status==='corrected'?'已用本机计算器复算本轮提取的关键数值。':'本轮仍有需要核对的内容。';
+    return '<div class="reasoning-review" role="note"><p>'+esc(label)+'。'+esc(note)+'</p>'+(audit.message?'<p>'+esc(audit.message)+'</p>':'')+'</div>';
   }
-  window.ThinkingStatus = {start,stop,markup,reasoningHTML,auditHTML};
+  function reasoningHTML(item,audit,state){
+    if(!item?.text&&!auditLabel(audit)&&!state)return '';
+    const progress=state?markup(state.started,state.phase,'learning'):esc(auditLabel(audit));
+    return '<details class="model-reasoning"><summary><span class="thinking-name">思考概要</span><span class="thinking-progress">'+progress+'</span></summary><p class="reasoning-source"'+(!item?.text?' hidden':'')+'>'+(item?.kind==='summary'?'以下为模型接口返回的思考摘要。':'以下为模型接口返回的思考内容。')+'</p><pre'+(!item?.text?' hidden':'')+'>'+esc(item?.text||'')+'</pre><div class="reasoning-review-host">'+auditHTML(audit)+'</div></details>';
+  }
+  function followReasoning(details){
+    const pre=details?.querySelector('pre');if(pre)pre.scrollTop=pre.scrollHeight;
+  }
+  function updateReasoningText(details,item){
+    const pre=details?.querySelector('pre');if(!pre)return;
+    pre.hidden=!item?.text;
+    if(pre.textContent!==(item?.text||''))pre.textContent=item?.text||'';
+    const source=details.querySelector('.reasoning-source');
+    if(source){source.hidden=!item?.text;source.textContent=item?.kind==='summary'?'以下为模型接口返回的思考摘要。':'以下为模型接口返回的思考内容。';}
+    followReasoning(details);
+  }
+  function update(host,item,audit,state){
+    if(!host)return;
+    let details=host.querySelector('.model-reasoning');
+    if(!details){host.insertAdjacentHTML('beforeend',reasoningHTML(item,audit,state));details=host.querySelector('.model-reasoning');}
+    if(!details)return;
+    updateReasoningText(details,item);
+    const progress=details.querySelector('.thinking-progress');
+    if(state){
+      let clock=progress.querySelector('[data-thinking]');
+      if(!clock){progress.innerHTML=markup(state.started,state.phase,'learning');clock=progress.querySelector('[data-thinking]');}
+      start(clock,state.started,state.phase,'learning');
+    }else progress.textContent=auditLabel(audit);
+    details.querySelector('.reasoning-review-host').innerHTML=auditHTML(audit);
+  }
+  window.ThinkingStatus = {start,stop,markup,reasoningHTML,auditHTML,update,updateReasoningText,followReasoning};
+  if(typeof document!=='undefined')document.addEventListener?.('toggle',event=>{
+    if(event.target.matches?.('.model-reasoning')&&event.target.open)followReasoning(event.target);
+  },true);
   setInterval(() => {
     if (document.hidden) return;
     const now = Date.now();

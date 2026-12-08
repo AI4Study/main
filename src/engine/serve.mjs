@@ -39,8 +39,10 @@ import {WorkspaceStore,isWorkspaceId} from '../core/workspaces.mjs';
 import {createMapOrganizer,mapOrganizationInput,organizationPrompt,normalizeOrganization} from './map-organization.mjs';
 import {createLessonImageLookup,lessonImageQuery} from './lesson-images.mjs';
 import {scanModelObjects} from '../core/model-output.mjs';
-import {auditNumericalAnswer} from '../core/numerical-audit.mjs';
+import {auditNumericalAnswer,reviewInstruction} from '../core/numerical-audit.mjs';
 import {readDocument} from '../core/document-reading.mjs';
+import {discussionVoice} from '../core/discussion-source.mjs';
+import {discussionDownload} from './discussion-export.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
@@ -270,7 +272,11 @@ async function handle(req, res) {
     if (req.method === 'POST' && parts[1] === 'discuss' && parts[2] === 'summary') return discussSummary(req, res);
     if (req.method === 'POST' && parts[1] === 'discuss') return discuss(req, res);
     if (req.method === 'POST' && parts[1] === 'artifacts' && parts[2] === 'accept') return acceptArtifact(req, res);
-    if (parts[1]==='discuss' && parts[2]==='quick-sessions' && ['GET','DELETE'].includes(req.method)) return discussionQuickAPI(req,res,url.searchParams);
+    if (parts[1]==='discuss' && parts[2]==='quick-sessions' && ['GET','DELETE','PATCH'].includes(req.method)) return discussionQuickAPI(req,res,url.searchParams);
+    if(req.method==='GET'&&parts[1]==='discuss'&&parts[2]==='export'){
+      const d=getDiscussion(url.searchParams.get('id'));if(!d)return json(res,404,{message:'找不到这场讨论。'});
+      try{const result=discussionDownload(d,discussionQuickSessions(d.id),url.searchParams.get('format'));return download(res,result.name,result.data,result.mime);}catch(e){return json(res,400,{message:safeError(e)});}
+    }
     if (req.method === 'POST' && parts[1] === 'quicklearn' && parts[2] === 'carry') {
       const body=await readBody(req,res);if(body===undefined)return;
       try{const result=carryDiscussionQuick(body);const dir=projectDir(result.slug);if(dir)mapOrganizer.queue(dir);return json(res,200,result);}catch(e){return json(res,400,{error:'carry',message:safeError(e)});}
@@ -1055,6 +1061,13 @@ async function discussionQuickAPI(req,res,params) {
   const id = params.get('id');
   if (!getDiscussion(id)) return json(res,404,{error:'not_found',message:'找不到这场讨论。'});
   const sessions = discussionQuickSessions(id);
+  if(req.method==='PATCH'){
+    const body=await readBody(req,res);if(body===undefined)return;
+    const selected=sessions.find(session=>session.id===body.sessionId);
+    if(!selected)return json(res,404,{message:'找不到这段侧边追问。'});
+    if(!['kept','temporary'].includes(body.retention))return json(res,400,{message:'保留状态无效。'});
+    updateQuickSession(id,{...selected,retention:body.retention});return json(res,200,{retention:body.retention});
+  }
   if (req.method==='DELETE') {
     const selected = sessions.find(session => session.id===params.get('session'));
     if (selected) {
@@ -1098,11 +1111,11 @@ async function quickLearn(req, res) {
   if (body.discussionId || body.sessionId) {
     discussion = getDiscussion(body.discussionId);
     const selection = String(body.selection || '').trim().slice(0,800);
-    if (!discussion || !ID.test(body.sessionId || '') || !arr(discussion.statements).some(item => item.id===body.role && !item.absent) || !selection) {
+    if (!discussion || !ID.test(body.sessionId || '') || !discussionVoice(discussion,body.role,selection) || !selection) {
       return json(res,400,{error:'session',message:'讲解的讨论来源不完整。'});
     }
     session = discussionQuickSessions(body.discussionId).find(item => item.id===body.sessionId);
-    if (!session) session={id:body.sessionId,role:body.role,text:selection,turns:[]};
+    if (!session) session={id:body.sessionId,role:body.role,text:selection,turns:[],retention:'temporary'};
     if (session.role!==body.role || session.text!==selection) return json(res,409,{error:'session',message:'当前讲解的来源已变更。'});
     if (session.turns.length>=24) return json(res,400,{error:'session',message:'这段讲解已满 24 轮，请保存后开启新讲解。'});
     if (tasks.live.has(session.pendingTask)) return json(res,409,{error:'running',message:'这段讲解正在生成。'});
@@ -1115,7 +1128,7 @@ async function quickLearn(req, res) {
     learningHistory(await learningSession(contextFor(body.slug),body.slug,qasOf(dir),{thread})),
   ].filter(Boolean).join('\n\n') : '';
   let attachments;try{attachments=await attachmentContext(body.files||[],question);}catch(e){return json(res,400,{error:'files',message:safeError(e)});}
-  const selection = session && arr(discussion.statements).find(item => item.id===session.role);
+  const selection = session && discussionVoice(discussion,session.role,session.text);
   const roleContext = selection ? '【角色原发言】\n'+selection.name+'：'+selection.claim+'\n依据：'+arr(selection.evidence).join('；')+'\n【选中原文】\n'+session.text : '';
   if(session){
     const latest=discussionQuickSessions(body.discussionId).find(item=>item.id===session.id);
@@ -1746,7 +1759,7 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
     guidance = guidedInstruction(action,qa.guideGoal,[context,figure?.text].filter(Boolean).join('\n\n'),readPrompt('guided-tutor'));
   }
   const instructions=structured ? [learningPrompt(topic,qa,records,body),compatibilityHistory ? '【会话历史】\n'+compatibilityHistory : '', '【他现在问】\n'+qa.q] : [flatten(turns)];
-  const prompt = [guidance,...instructions,attachments.text,selected.text,previousSources.text,memory.text,structured ? correctionRule+'\n'+citationRule : ''].filter(Boolean).join('\n');
+  const prompt = [guidance,...instructions,attachments.text,selected.text,previousSources.text,memory.text,structured ? correctionRule+'\n'+citationRule+reviewInstruction(qa.q) : ''].filter(Boolean).join('\n');
   const busy=[...tasks.live.keys()].some(id=>{const task=tasks.tasks.get(id);return task.kind==='ask'&&task.meta.slug===slug&&(task.meta.qa?.thread||'')===(qa.thread||'');});
   if(busy&&regenerate)throw Object.assign(Error('请等当前回答结束。'),{status:409,code:'running'});
   if(original&&(guideQA(dir,qa.id)?.taskId||'')!==(original.taskId||''))throw Object.assign(Error('回答已更新，请重新选择。'),{status:409,code:'stale'});

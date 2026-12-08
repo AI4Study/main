@@ -1,5 +1,6 @@
 import {answer,array} from '../core/workflow-state.mjs';
 import {historyText,projectedTurns,matchingHistoryRows} from '../core/dsh-context.mjs';
+import {discussionVoice} from '../core/discussion-source.mjs';
 
 const answerRow = qa => ({id:qa.id,question:qa.q,answer:answer(qa),model:qa.model});
 const sourceId = qa => qa?.anchor?.qa || qa?.retell?.qa || qa?.origin?.sourceQa;
@@ -45,7 +46,7 @@ function statementText(statement) {
 }
 
 export async function roleSession(store, discussion, role) {
-  const statement=array(discussion.statements).find(item=>item.id===role && !item.absent);
+  const statement=discussionVoice(discussion,role);
   const opening=statement ? {id:'original',question:discussion.question,answer:statementText(statement)} : null;
   const later=array(discussion.followups).flatMap((item,index)=>item.role===role && item.text ? [{
     id:item.id||'legacy-'+index,question:item.question,answer:item.text,

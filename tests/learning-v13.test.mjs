@@ -108,3 +108,16 @@ test('explicit maintainer evaluation uses only three synthetic calls and never w
  const result=await evaluateLearning({root,config,fetcher:async(_url,options)=>{calls++;const body=JSON.parse(options.body);const content=Array.isArray(body.messages.at(-1).content)?'图表单位 min 与 mmol/L，蓝点17，ZETA-317':JSON.stringify({t:'text',md:'公式里的 \"x\" 与 {条件}：\n$$x=1$$' })+'\n'+JSON.stringify({t:'guide',bridge:'接着比较条件：',options:[{label:'比较相邻条件的变化',description:'固定其他量，通过一个具体例子解释。',prompt:'比较条件变化。'}]});return Response.json({choices:[{message:{content,reasoning_content:'UNEXPORTED-REASONING'}}]});}});
  assert.equal(calls,3);assert.deepEqual(result,{cases:3,completed:3});const report=await fs.readFile(path.join(root,'results.json'),'utf8');assert.doesNotMatch(report,/synthetic|UNEXPORTED-REASONING/);assert.match(report,/reference/);const parsed=JSON.parse(report);assert.equal(parsed.cases[0].format.textBlocks,1);assert.equal(parsed.cases[0].format.displayFormula,true);assert.equal(parsed.cases[0].format.hasDetailedChoices,true);
 });
+
+test('formatting evaluation uses synthetic learning tasks and avoids audit calls for concept examples',async t=>{
+ const {evaluateFormatting}=await import('../src/desktop/evaluate-learning.mjs'),root=await temp(t);let calls=0;
+ const result=await evaluateFormatting({root,config,fetcher:async(_url,options)=>{
+  calls++;const body=JSON.parse(options.body),prompt=body.messages.at(-1).content;
+  const content=prompt.includes('【待核对问题与回答')?JSON.stringify({t:'numerical-audit',applicable:false,checks:[],issues:[]}):JSON.stringify({t:'text',md:'**BCD（概念）**和矩阵示例。\n\n$$x=1$$'});
+  return Response.json({choices:[{message:{content,reasoning_content:'UNEXPORTED-THOUGHT'}}]});
+ }});
+ assert.equal(result.cases,4);assert.equal(result.completed,4);assert.equal(calls,6);
+ const text=await fs.readFile(path.join(root,'formatting-results.json'),'utf8'),report=JSON.parse(text);
+ assert.equal(report.cases.find(c=>c.id==='bcd').calls,1);assert.equal(report.cases.find(c=>c.id==='matrix').calls,1);
+ assert.doesNotMatch(text,/synthetic|UNEXPORTED-THOUGHT/);
+});

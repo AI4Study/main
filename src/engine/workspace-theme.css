@@ -755,8 +755,28 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
 /* Optional provider-supplied reasoning is kept separate from answer content. */
 .model-reasoning { margin:10px 0 18px; color:var(--ink-2); font-size:13px; }
 .model-reasoning summary { cursor:pointer; padding:8px 0; min-height:36px; }
+.thinking-name { font-weight:600; margin-inline-end:12px; }
+.thinking-progress,.reasoning-source { color:var(--ink-3); font-size:12px; }
+.reasoning-review p,.reasoning-source { margin:4px 0; }
+#pending-status { display:block; }
+#pending-status .model-reasoning { margin:4px 0; }
 .model-reasoning pre { max-height:340px; overflow:auto; margin:4px 0; padding:12px 16px; border-left:2px solid var(--rule); white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }
-.numerical-audit { margin:16px 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:13px; line-height:1.7; color:var(--ink-2); }
-.numerical-audit summary { cursor:pointer; font-weight:600; }
-.numerical-audit.audit-warning { border-color:#b88a3d; }
-.numerical-audit code { overflow-wrap:anywhere; }
+
+/* Discussion content tools reuse the learning workspace's quiet action row. */
+.discussion-tools { display:flex; align-items:center; gap:8px; margin-inline-start:auto; }
+.discussion-tools button { min-height:36px; white-space:nowrap; }
+.discussion-library { width:min(920px,calc(100vw - 32px)); max-height:88vh; overflow:auto; padding:20px 24px; background:var(--sheet); color:var(--ink); border:1px solid var(--rule); border-radius:12px; }
+.discussion-library::backdrop { background:#0005; }
+.discussion-library > header { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px; }
+.discussion-library h2 { margin:0; margin-inline-end:auto; font-size:20px; }
+.discussion-library h3 { font-size:16px; margin:22px 0 12px; }
+.library-intro { color:var(--ink-2); }
+.discussion-map-list { list-style:none; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:0; }
+.discussion-map-list button,.discussion-download-option { display:flex; flex-direction:column; align-items:start; gap:8px; width:100%; height:100%; text-align:left; padding:14px 16px; border:1px solid var(--rule); border-radius:8px; background:var(--sheet); color:var(--ink); cursor:pointer; font:inherit; overflow-wrap:anywhere; }
+.discussion-map-list span,.discussion-download-option span { color:var(--ink-2); font-size:14px; line-height:1.7; }
+.discussion-download { width:min(600px,calc(100vw - 32px)); }
+.discussion-download-option { text-decoration:none; margin:12px 0; height:auto; }
+.discussion-library [aria-pressed="true"] { background:var(--accent-soft); }
+#quick .side-answer-actions { display:flex; flex-wrap:wrap; gap:16px; margin-top:10px; }
+#quick .side-answer-actions button { min-height:36px; }
+@media(max-width:600px) { .discussion-map-list { grid-template-columns:1fr; } .discussion-library { padding:16px; } .discussion-tools { gap:0; } }

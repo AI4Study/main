@@ -226,7 +226,7 @@ body.branch-chat main.page .grid { display:block; margin-top:18px; }
   <h1 id="discussion-title">分枝（多角度分析）</h1>
   <button type="button" class="chat-text-button temporary-toggle" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note">临时对话</button>
   <span class="temporary-badge" id="discussion-temporary" hidden title="退出应用后清除">临时对话</span>
-  <button type="button" class="chat-text-button" id="open-quick-sessions" aria-controls="quick" aria-expanded="false" hidden>侧边追问</button>
+  <nav class="discussion-tools" id="discussion-tools" aria-label="内容管理" hidden><button type="button" class="chat-text-button" id="open-quick-sessions" aria-controls="quick" aria-expanded="false">侧边追问</button><button type="button" class="chat-text-button" id="discussion-map-open">地图</button><button type="button" class="chat-text-button" id="discussion-export-open">导出</button></nav>
 </header>
 <main class="page" aria-labelledby="discussion-title">
   <section class="origin" id="origin" hidden></section>
@@ -271,13 +271,14 @@ body.branch-chat main.page .grid { display:block; margin-top:18px; }
 <aside class="quick side-answer" id="quick" aria-labelledby="quick-h" hidden>
   <header class="side-answer-header">
     <h2 id="quick-h">侧边追问</h2>
-    <button type="button" class="chat-text-button" id="quick-discard">丢弃</button>
     <button type="button" class="chat-icon-button" id="quick-x" title="关闭侧边追问" aria-label="关闭侧边追问">×</button>
   </header>
   <select id="quick-sessions" aria-label="切换侧边对话" hidden></select>
   <div class="qb" id="quick-b"></div>
   <div class="qf" id="quick-f"></div>
 </aside>
+<dialog class="discussion-library" id="discussion-map-dialog" aria-labelledby="discussion-map-title"><header><h2 id="discussion-map-title">讨论地图</h2><button type="button" class="chat-text-button" data-library-view="global" aria-pressed="true">全局</button><button type="button" class="chat-text-button" data-library-view="relations" aria-pressed="false">关系</button><button type="button" class="chat-text-button" data-library-export>导出</button><button type="button" class="chat-text-button" data-close-library>关闭</button></header><div id="discussion-map-body"></div></dialog>
+<dialog class="discussion-library discussion-download" id="discussion-export-dialog" aria-labelledby="discussion-export-title"><header><h2 id="discussion-export-title">导出讨论</h2><button type="button" class="chat-text-button" data-close-export>关闭</button></header><p>导出本场发言、主持人总结、后续讨论及已保留的侧边追问。未保留的侧边对话不带出。</p><div id="discussion-export-options"></div></dialog>
 <script src="/chat-history.js"></script>
 <script src="/thinking.js"></script>
 <script src="/shell.js"></script>
@@ -343,7 +344,7 @@ __SOURCES_SCRIPT__
     $('discussion-setup').hidden = active;
     $('temporary-toggle').hidden = active;
     $('discussion-temporary').hidden = !active || !isTemporary();
-    $('open-quick-sessions').hidden=true;
+    $('discussion-tools').hidden=!active;
     $('discussion-selection').hidden=true;
     if(active)$('origin').hidden=true;
     if (active) {
@@ -437,7 +438,7 @@ __SOURCES_SCRIPT__
   function moderatorMessage(map,prefix,statements){
     const recap=map.recap?'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(map.recap))+'</div>':'';
     const content=(mode==='cross'||mode==='levels'?recap:'')+mapContent(map,prefix,statements);
-    return branchShell('主持人',content);
+    return branchShell('主持人',content,prefix+'moderator','moderator');
   }
   function showMap(map) {
     const container=$('map');
@@ -479,6 +480,7 @@ __SOURCES_SCRIPT__
   }
   function locateSource(){
     if(!pendingLocator)return;const p=new URLSearchParams(location.hash.slice(1)),role=p.get('role')||(/#s-([\w-]+)/.exec(location.hash)||[])[1],quote=p.get('quote');if(!role)return;
+    if(role==='moderator'){const target=[...document.querySelectorAll('.branch-message[data-role="moderator"]')].find(el=>!quote||el.textContent.includes(quote));if(target){target.scrollIntoView({block:'center'});if(quote)highlightSelection(target.querySelector('.branch-bubble'),quote);pendingLocator=false;}return;}
     const s=arr(window.__statements).find(s=>s.id===role);if(!s)return;
     if(quote)for(const field of ['claim','premises','evidence','scope','uncertainty'])for(const [index,value] of (Array.isArray(s[field])?s[field]:[s[field]]).entries())if(String(value||'').includes(quote)&&jumpEvidence({role,field,index,quote})){pendingLocator=false;return;}
     const el=document.getElementById('s-'+role);if(el){el.scrollIntoView({block:'center'});pendingLocator=false;}
@@ -609,7 +611,7 @@ __SOURCES_SCRIPT__
     for (const ctx of quickSessions.values()) select.add(new Option((ctx.busy?'生成中 · ':'')+ctx.text.slice(0,48),ctx.id));
     if (quickCtx) select.value=quickCtx.id;
     select.hidden=quickSessions.size<2;
-    $('open-quick-sessions').hidden=!quickSessions.size;
+    $('open-quick-sessions').disabled=!quickSessions.size;
     $('open-quick-sessions').setAttribute('aria-expanded',String(!$('quick').hidden));
   }
   function hideQuick(restoreFocus=false) {
@@ -626,11 +628,10 @@ __SOURCES_SCRIPT__
       if (!r.ok) throw Error('没有丢弃这份讲解，请重试。');
       quickSessions.delete(ctx.id);
       if (quickCtx===ctx) {quickCtx=null;hideQuick();}
-      quickList();
+      quickList();if($('discussion-map-dialog').open)renderDiscussionLibrary();
     } catch(error) { if (quickCtx===ctx) $('quick-progress').textContent=error.message; }
   }
   $('quick-x').onclick=()=>hideQuick(true);
-  $('quick-discard').onclick=discardQuick;
   $('open-quick-sessions').onclick=()=>{
     if ($('quick').hidden) openQuick(quickCtx || quickSessions.values().next().value);
     else hideQuick(true);
@@ -654,7 +655,10 @@ __SOURCES_SCRIPT__
     $('quick-send').disabled=ctx.busy || !ctx.draft?.trim();
     $('quick-stop').hidden=!ctx.busy;
     $('quick-retry').hidden=ctx.busy || !ctx.pendingQuestion;
-    $('quick-keep').disabled=ctx.busy || !ctx.turns.length || $('quick-mode').value==='independent';
+    $('quick-keep').disabled=ctx.busy || !ctx.turns.length;
+    $('quick-expand').disabled=ctx.busy || !ctx.turns.length;
+    $('quick-keep').textContent=ctx.retention==='kept'?'已保留':'保留';
+    $('quick-keep').setAttribute('aria-pressed',String(ctx.retention==='kept'));
     if(ctx.busy)ThinkingStatus.start($('quick-progress'),ctx.started,ctx.status);
     else ThinkingStatus.stop($('quick-progress'),ctx.error || '');
   }
@@ -663,7 +667,7 @@ __SOURCES_SCRIPT__
     quickCtx=ctx;
     window.ChatHistory.showSideAnswer($('quick'),true);
     $('quick-f').innerHTML='<p id="quick-progress" class="side-progress" role="status"></p><form id="quick-follow-form"><div class="side-answer-input"><textarea id="quick-follow" rows="1" maxlength="2000" aria-label="写下追问" placeholder="对这段内容追问…"></textarea><button class="chat-icon-button side-send" id="quick-send" aria-label="发送追问"><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button><button type="button" class="chat-text-button" id="quick-stop" hidden>停止</button></div><button type="button" class="chat-text-button" id="quick-retry" hidden>重试</button></form>'+
-      '<details><summary>保留到学习树</summary><label for="quick-project">目标学习项目</label><select id="quick-project"><option value="">'+(isTemporary()?'新建临时学习对话':'新建学习项目')+'</option></select><label for="quick-mode">保存位置</label><select id="quick-mode"><option value="branch">学习分支</option><option value="temporary">临时分支</option><option value="main">主对话</option></select><button type="button" class="btn" id="quick-keep" disabled>保留这段对话</button><p id="quick-saved" class="hint"></p></details>';
+      '<div class="side-answer-actions"><button type="button" class="linkish" id="quick-expand" disabled>展开学习分支</button><button type="button" class="linkish" id="quick-keep" aria-pressed="false" disabled>保留</button><button type="button" class="linkish" id="quick-discard">丢弃</button></div><p id="quick-saved" class="hint"></p>';
     $('quick-follow-form').onsubmit=e=>{e.preventDefault();if(ctx.draft?.trim())quickAsk(ctx,ctx.draft.trim());};
     $('quick-follow').oninput=e=>{ctx.draft=e.target.value;$('quick-send').disabled=ctx.busy||!ctx.draft.trim();};
     $('quick-follow').onkeydown=e=>{
@@ -671,25 +675,21 @@ __SOURCES_SCRIPT__
     };
     $('quick-stop').onclick=()=>ctx.ctrl?.abort();
     $('quick-retry').onclick=()=>quickAsk(ctx,ctx.pendingQuestion);
-    if (!ctx.mode || ctx.mode==='independent') ctx.mode='branch';
-    $('quick-mode').value=ctx.mode;
-    $('quick-mode').onchange=e=>{ctx.mode=e.target.value;$('quick-keep').disabled=ctx.busy||!ctx.turns.length||ctx.mode==='independent';};
-    $('quick-project').onchange=e=>{ctx.project=e.target.value;};
-    $('quick-keep').onclick=()=>keepQuick(ctx);
+    ctx.mode='branch';
+    if(ctx.project===undefined)ctx.project=compatibleOrigin()?.slug||'';
+    $('quick-keep').onclick=()=>retainQuick(ctx);
+    $('quick-expand').onclick=()=>keepQuick(ctx);
+    $('quick-discard').onclick=discardQuick;
     quickList();paintQuick(ctx);
     $('quick-follow').focus({preventScroll:true});
-    const select=$('quick-project');
-    if (ctx.project===undefined) ctx.project=compatibleOrigin()?.slug || '';
-    if (ctx.project) select.add(new Option(origin?.project || ctx.project,ctx.project));
-    select.value=ctx.project;
-    fetch(projectsURL()).then(r=>r.json()).then(({topics})=>{
-      if (quickCtx!==ctx || select!==$('quick-project')) return;
-      for (const t of arr(topics)) {
-        const existing=[...select.options].find(o=>o.value===t.slug);
-        if(existing)existing.textContent=t.title;else select.add(new Option(t.title,t.slug));
-      }
-      select.value=ctx.project;
-    }).catch(()=>{});
+  }
+  async function retainQuick(ctx,retention=ctx.retention==='kept'?'temporary':'kept'){
+    if(ctx.busy||!ctx.turns.length)return;
+    try{
+      const response=await fetch(quickURL(ctx.discussionId),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:ctx.id,retention})});
+      const result=await response.json();if(!response.ok)throw Error(result.message||'未能保存保留状态');
+      ctx.retention=result.retention;paintQuick(ctx);if($('discussion-map-dialog').open)renderDiscussionLibrary();return true;
+    }catch(error){if(quickCtx===ctx)$('quick-saved').textContent=error.message;return false;}
   }
   async function loadQuickSessions(id) {
     const response=await fetch(quickURL(id));
@@ -731,7 +731,7 @@ __SOURCES_SCRIPT__
   }
   function quickFor(role,quoted='') {
     if (!currentId || discussionRunning) {$('status').textContent='等这场探讨写完，再从这里分出去学习。';return;}
-    const statement=arr(window.__statements).find(s=>s.id===role);
+    const statement=role==='moderator'?{claim:saved.map?.recap||quoted||'主持人总结'}:arr(window.__statements).find(s=>s.id===role);
     if (!statement) return;
     const selected=quoted || selectedIn(role);
     const text=(selected || statement.claim).slice(0,800);
@@ -742,13 +742,14 @@ __SOURCES_SCRIPT__
   }
   async function keepQuick(ctx) {
     if (ctx.busy || !ctx.turns.length || !ctx.mode || ctx.mode==='independent') return;
-    const button=$('quick-keep');
+    const button=$('quick-expand');
     button.disabled=true;
     try {
       const response=await fetch('/api/quicklearn/carry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:ctx.project,discussionId:ctx.discussionId,sessionId:ctx.id,mode:ctx.mode})});
       const result=await response.json();if(!response.ok)throw Error(result.message || '没有存上');
       if (quickCtx!==ctx) return;
-      $('quick-saved').innerHTML='<a href="/'+encodeURIComponent(result.slug)+'/#'+(result.thread?'t='+encodeURIComponent(result.thread)+'&':'')+'q='+encodeURIComponent(result.qa)+'">已保存，打开学习树</a>';
+      if(!await retainQuick(ctx,'kept'))return;
+      location.href='/'+encodeURIComponent(result.slug)+'/#'+(result.thread?'t='+encodeURIComponent(result.thread)+'&':'')+'q='+encodeURIComponent(result.qa);
     } catch(error) {if(quickCtx===ctx)$('quick-saved').textContent=error.message;}
     finally {if(quickCtx===ctx)button.disabled=false;}
   }
@@ -942,8 +943,50 @@ __SOURCES_SCRIPT__
     saved.sourceContext=discussion.sourceContext;
     renderDiscussionSources();
   }
+  let libraryView='global';
+  function renderDiscussionLibrary(){
+    const frames=[{...saved,statements:arr(window.__statements),prefix:'s-',label:'首轮讨论'},...arr(saved.rounds).map((r,i)=>({...r,prefix:'r-'+r.id+'-',label:'第 '+(i+1)+' 轮追问'}))];
+    const kept=[...quickSessions.values()].filter(ctx=>ctx.discussionId===currentId&&ctx.retention==='kept'&&ctx.turns.length);
+    const intro='<p class="library-intro">'+esc(saved.question||$('discussion-title').textContent)+'</p>';
+    if(libraryView==='relations'){
+      $('discussion-map-body').innerHTML=intro+frames.filter(frame=>frame.map).map(frame=>'<section data-map-frame><h3>'+esc(frame.label)+'</h3>'+mapContent(frame.map,frame.prefix,frame.statements)+'</section>').join('');
+      if(!frames.some(frame=>frame.map))$('discussion-map-body').insertAdjacentHTML('beforeend','<p>主持人整理完成后，这里会展示共识、分歧与待解决事项。</p>');
+    }else{
+      $('discussion-map-body').innerHTML=intro+frames.map(frame=>'<section><h3>'+esc(frame.label)+(frame.question&&frame.prefix!=='s-'?'：'+esc(frame.question):'')+'</h3><ul class="discussion-map-list">'+arr(frame.statements).filter(s=>!s.absent&&(mode!=='cross'||s.id!=='practice')).map(s=>'<li><button type="button" data-map-locate="'+esc(frame.prefix+s.id)+'"><strong>'+esc(s.name)+'</strong><span>'+esc(SourceUI.dialogueText(s.claim).slice(0,180))+'</span></button></li>').join('')+(frame.map?'<li><button type="button" data-map-locate="'+esc(frame.prefix+'moderator')+'"><strong>主持人</strong><span>'+esc(SourceUI.dialogueText(frame.map.recap||'共识、分歧与待解决事项').slice(0,180))+'</span></button></li>':'')+'</ul></section>').join('')+
+        '<section><h3>已保留的侧边追问 · '+kept.length+'</h3>'+(kept.length?'<ul class="discussion-map-list">'+kept.map(ctx=>'<li><button type="button" data-map-quick="'+esc(ctx.id)+'"><strong>'+esc(ctx.text.slice(0,80))+'</strong><span>'+ctx.turns.length+' 轮问答 · 点击重开</span></button></li>').join('')+'</ul>':'<p class="hint">在侧边追问中点击“保留”，可将成果收进这里和导出文件。</p>')+'</section>';
+    }
+    document.querySelectorAll('[data-library-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.libraryView===libraryView)));
+  }
+  function openDiscussionExport(){
+    if(!currentId)return;
+    const base='/api/discuss/export?id='+encodeURIComponent(currentId)+'&format=';
+    $('discussion-export-options').innerHTML=[['html','离线网页','双击即可阅读，保留公式、图解和追问来源。'],['md','Markdown 资料包','包含讲义与图解文件，便于继续编辑。'],['zip','学习项目 ZIP','含离线阅读入口；可导入一问生枝继续学习。']].map(([format,name,note])=>'<a class="discussion-download-option" href="'+base+format+'" download><strong>'+name+'</strong><span>'+note+'</span></a>').join('');
+    $('discussion-export-dialog').showModal();
+  }
+  $('discussion-map-open').onclick=()=>{if(currentId){renderDiscussionLibrary();$('discussion-map-dialog').showModal();}};
+  $('discussion-export-open').onclick=openDiscussionExport;
+  $('discussion-export-dialog').querySelector('[data-close-export]').onclick=()=>$('discussion-export-dialog').close();
+  $('discussion-map-dialog').addEventListener('click',event=>{
+    const button=event.target.closest('button');if(!button)return;
+    if(button.hasAttribute('data-close-library')){$('discussion-map-dialog').close();return;}
+    if(button.hasAttribute('data-library-export')){$('discussion-map-dialog').close();openDiscussionExport();return;}
+    if(button.dataset.libraryView){libraryView=button.dataset.libraryView;renderDiscussionLibrary();return;}
+    if(button.dataset.mapLocate){$('discussion-map-dialog').close();document.getElementById(button.dataset.mapLocate)?.scrollIntoView({block:'center'});return;}
+    if(button.dataset.mapQuick){$('discussion-map-dialog').close();openQuick(quickSessions.get(button.dataset.mapQuick));return;}
+    if(button.hasAttribute('data-map-filter')){
+      const surface=button.closest('[data-map-frame]'),type=button.dataset.mapFilter;
+      surface.querySelectorAll('[data-map-filter]').forEach(el=>el.setAttribute('aria-pressed',String(el===button)));
+      surface.querySelectorAll('[data-relation-type]').forEach(el=>el.hidden=type!=='all'&&el.dataset.relationType!==type);return;
+    }
+    if(button.dataset.jump){$('discussion-map-dialog').close();jump([button.dataset.jump],button.dataset.jumpPrefix);return;}
+    if(button.hasAttribute('data-map-follow')){
+      const point=button.closest('[data-point]')?.dataset.point;$('discussion-map-dialog').close();
+      if(point){const input=$('branch-follow-input');input.value='请围绕「'+point.slice(0,300)+'」继续说明。';input.dispatchEvent(new Event('input'));input.focus();}
+    }
+  });
+
   showDiscussionFrame(saved.question);
-  if(currentId&&new URLSearchParams(location.hash.slice(1)).has('quick'))loadQuickSessions(currentId).catch(()=>{});
+  if(currentId)loadQuickSessions(currentId).catch(()=>{});
   if (saved.statements) {
     window.__statements = saved.statements;
     renderDiscussionSources();
@@ -966,7 +1009,7 @@ __SOURCES_SCRIPT__
     const showReasoning=(role,item)=>{
       let details=[...reasoningHost.children].find(el=>el.dataset.role===role);
       if(!details){const wrap=document.createElement('div');wrap.innerHTML=ThinkingStatus.reasoningHTML(item);details=wrap.firstElementChild;if(!details)return;details.dataset.role=role;const name=role==='moderator'?'主持人':saved.roles?.find(r=>r.id===role)?.name||role;details.querySelector('summary').append(' · '+name);reasoningHost.append(details);}
-      else details.querySelector('pre').textContent=item.text;
+      else ThinkingStatus.updateReasoningText(details,item);
     };
     function renderStages(stages){
       $('grid').querySelectorAll('[data-pending-role]').forEach(article=>article.remove());

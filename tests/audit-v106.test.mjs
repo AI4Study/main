@@ -91,7 +91,7 @@ test('learning waits report the real stage and elapsed time instead of inventing
  vm.runInNewContext(script,{window,Date:{now:()=>now},setInterval:fn=>{tick=fn;},document:{hidden:false,querySelectorAll:()=>[el]}});
  window.ThinkingStatus.start(el,1000,'服务已响应，等待正文','learning');
  now=61000;tick();assert.match(el.textContent,/服务已响应，等待正文/);assert.match(el.textContent,/60 秒/);assert.doesNotMatch(el.textContent,/检索相关材料|生成可视化/);
- const html=window.ThinkingStatus.reasoningHTML({text:'<img src=x onerror=alert(1)>',kind:'reasoning'});assert.match(html,/展开思考/);assert.doesNotMatch(html,/<img/);
- assert.match(window.ThinkingStatus.reasoningHTML({text:'简短摘要',kind:'summary'}),/展开思考摘要/);
+ const html=window.ThinkingStatus.reasoningHTML({text:'<img src=x onerror=alert(1)>',kind:'reasoning'});assert.match(html,/思考概要/);assert.doesNotMatch(html,/<img/);
+ assert.match(window.ThinkingStatus.reasoningHTML({text:'简短摘要',kind:'summary'}),/接口返回的思考摘要/);
  window.ThinkingStatus.stop(el);assert.equal(el.dataset.thinkingMode,undefined);
 });

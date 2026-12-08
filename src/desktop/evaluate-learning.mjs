@@ -12,6 +12,30 @@ export const learningExamples=[
  {id:'engineering-rc',question:'理想串联RC，R=10kΩ，C=100nF，5V阶跃，初压0。求时间常数和10µs时电压的精确值、线性近似及相对误差（分母用精确值）。完整说明条件。',reference:'τ=1ms；精确0.0497508313V；近似0.05V；误差0.500833%。'},
  {id:'screening-statistics',question:'仅作虚构统计教学：10000人，患病率1%，灵敏度99%，特异度95%。阳性者患病概率是多少？用自然频数说明为何不是99%；不提供个人医疗建议。',reference:'真阳性99；假阳性495；99/594=16.6667%。'},
 ];
+// Explicit maintainer-only checks. All questions and records are synthetic.
+export async function evaluateFormatting({config,root,fetcher=fetch,onProgress=()=>{}}){
+ const {startLearningEngine}=await import('../engine/serve.mjs');
+ const data=path.join(root,'learning-data'),lesson=path.join(data,'formatdemo');
+ await fs.mkdir(lesson,{recursive:true});await fs.writeFile(path.join(lesson,'topic.json'),JSON.stringify({schema:2,slug:'formatdemo',title:'公式与排版回归',guided:true}));
+ const examples=[
+  {id:'bcd',question:'BCD（二进制编码的十进制数）和普通二进制是什么区别？用59作例子，并简要解释8位补码和溢出。这是一道概念讲解题。'},
+  {id:'rc',question:learningExamples[0].question,reference:learningExamples[0].reference},
+  {id:'matrix',question:'解释二维线性变换与矩阵的联系，用一个2×2矩阵和列向量举例，写成独立公式；本轮讲概念，不要求数值计算。'},
+  {id:'medical',question:learningExamples[1].question,reference:learningExamples[1].reference},
+ ];
+ const prompts=new PromptStore(root),report={model:config.model,date:new Date().toISOString(),cases:[],note:'仅发送合成问题；不导出密钥、用户材料或接口思考内容。'};let calls=0;
+ const engine=await startLearningEngine({root:data,port:0,provider:{config:()=>config},readPrompt:id=>prompts.read(id),fetcher:(...args)=>{calls++;return fetcher(...args);}});
+ try{
+  for(const example of examples){
+   const started=Date.now(),before=calls;
+   const response=await fetch(engine.origin+'/formatdemo/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:example.question,qa:{id:example.id}})});
+   const events=(await response.text()).trim().split('\n').map(JSON.parse),end=events.at(-1);
+   report.cases.push({...example,done:end.done===true,error:end.error||undefined,blocks:end.blocks||[],audit:end.audit||null,calls:calls-before,totalMs:Date.now()-started});
+   await fs.writeFile(path.join(root,'formatting-results.json'),JSON.stringify(report,null,2));onProgress(example.id+' '+(end.done?'completed':end.error||'failed'));
+  }
+ }finally{await engine.close();}
+ return {cases:report.cases.length,completed:report.cases.filter(c=>c.done).length};
+}
 export async function evaluateNumericalAudit({config,root,fetcher=fetch,onProgress=()=>{}}){
  await fs.mkdir(root,{recursive:true});const prompts=new PromptStore(root),report={model:config.model,date:new Date().toISOString(),cases:[]};
  const fixtures=[

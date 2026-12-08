@@ -2,7 +2,32 @@ import {scanModelObjects} from './model-output.mjs';
 import {compareCalculation} from './calculator.mjs';
 
 export function answerText(raw){const objects=scanModelObjects(raw),text=objects.filter(o=>o.t==='text'&&typeof o.md==='string').map(o=>o.md).join('\n\n');return text||(objects.length?'':String(raw));}
-export function needsNumericalAudit(question,answer){return /\d/.test(answer)&&(/计算|求|数值|误差|概率|时间常数|近似|电压|电流|容量|浓度|calculate|compute|probability/i.test(question)||/\d[^\n]{0,50}(?:=|≈)[^\n]{0,50}\d/.test(answer));}
+export function isCalculationQuestion(question){
+  const original=String(question||''),q=original.replace(/(?:无需|无须|不用|不必|不(?:需要|要求))(?:进行|做|任何|实际|具体|数值|精确|详细|额外|的|\s)*(?:计算|换算|求值)/g,'');
+  if(/计算(?!机|器|方法|原理|过程|公式)|算(?:出|一下|一算|一遍)|求(?:解|出|值|电压|电流|概率|时间常数|面积|体积)|(?:^|[\s，。；：！？])求(?!助|学|知|职|同|异|证)|\b(?:calculate|compute|evaluate|solve)\b/i.test(q))return true;
+  if(q!==original)return false;
+  // Given numerical conditions plus a requested result also constitute a
+  // calculation, even without the verb “计算”. Examples in an explanation do not.
+  return /\d/.test(q)&&(/多少|多大|多长|几(?:位|秒|毫秒|分钟|小时|倍)|换算|(?:转|转换)(?:成|为)|\bhow (?:much|many|long)\b/i.test(q)
+    ||/时间常数|电压|电流|功率|电阻|电容|容量|浓度|概率|误差|面积|体积/.test(q)&&/[？?]|(?:精确|近似)值|分别为/.test(q)&&!/什么|原理|概念|为什么|为何|解释|讲解|介绍/.test(q));
+}
+export function needsNumericalAudit(question,answer){return /\d/.test(answer)&&isCalculationQuestion(question);}
+export function reviewInstruction(question){return isCalculationQuestion(question)?'':'\n\n【本轮轻量复查】提交前简短自查概念、前提、正负号、单位和正文排版。发现明显矛盾直接修正；没有计算要求时，不为举例中的每个数字展开独立数值审计，也不输出自查清单或笼统保证。';}
+function quotedValue(quote,reported){
+  if(typeof reported!=='string'||!/^[-+−﹣－]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/.test(reported))return null;
+  const normalize=s=>s.replace(/[−﹣－]/g,'-').replace(/\s/g,'').replace(/^\+/,'').replace(/^(-?)\./,'$10.').replace(/\.(?=$|[eE])/,'');
+  const wanted=normalize(reported),values=[];
+  for(const match of quote.matchAll(/[-+−﹣－]?\s*(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?/g)){
+    let value=normalize(match[0]);
+    const before=quote.slice(0,match.index).trimEnd().at(-1)||'';
+    // A subtraction operator belongs to the expression, not to its operand.
+    if(/^[-+]/.test(value)&&/[\d)}\]]/.test(before))value=value.slice(1);
+    if(value.replace(/^-/,'')===wanted.replace(/^-/,''))values.push(value);
+  }
+  const unique=[...new Set(values)];
+  if(unique.length!==1||wanted.startsWith('-')&&unique[0]!==wanted)return null;
+  return unique[0];
+}
 function baseValue(check){
   const unit=check.unit.replace(/\\(?:mathrm|text)\{([^}]+)\}/g,'$1').replace(/\\mu/g,'µ').replace(/[\s$]/g,'');
   if(unit==='%')return {dimension:'ratio',value:check.computed/100};
@@ -15,9 +40,8 @@ export function inspectCalculations(raw,answer){
   if(!object||typeof object.applicable!=='boolean'||!Array.isArray(object.checks))throw Error('审计未返回可复算的结构');
   const checks=[],issues=(Array.isArray(object.issues)?object.issues:[]).filter(s=>typeof s==='string').slice(0,6).map(s=>s.slice(0,400));let uncovered=0;
   for(const item of object.checks.slice(0,8)){
-    const quote=String(item.quote||'').slice(0,1600),expression=String(item.expression||''),reported=item.reported;
-    const quotedNumber=typeof reported==='string'&&new RegExp('(?<![\\d.])'+reported.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\d.])').test(quote);
-    if(!quote||!answer.includes(quote)||!quotedNumber){uncovered++;continue;}
+    const quote=String(item.quote||'').slice(0,1600),expression=String(item.expression||''),reported=quotedValue(quote,item.reported);
+    if(!quote||!answer.includes(quote)||reported===null){uncovered++;continue;}
     try{checks.push({...compareCalculation(expression,reported),expression,quote,unit:String(item.unit||'').slice(0,40),basis:String(item.basis||'').slice(0,500)});}catch{uncovered++;}
   }
   return {checks,issues,uncovered,status:checks.some(c=>!c.ok)||issues.length||uncovered?'needs-review':checks.length?'checked':object.applicable?'unverified':'not-applicable'};

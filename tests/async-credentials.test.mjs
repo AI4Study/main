@@ -12,6 +12,17 @@ test('async vault preserves legacy ciphertext and never calls synchronous OS met
  await vault.saveAsync({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic-test-key'});assert.equal((await vault.configAsync()).apiKey,'synthetic-test-key');assert.ok(!(await fs.readFile(vault.file,'utf8')).includes('"apiKey"'));
  await vault.saveAsync({apiKey:''});assert.equal((await vault.configAsync()).apiKey,'synthetic-test-key');await vault.saveAsync({clearKey:true});assert.equal((await vault.configAsync()).apiKey,'');
 });
+test('concurrent requests share one system unlock and key changes or failures invalidate the memory cache',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-key-cache-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));let calls=0,fail=false;
+ const vault=new ProviderVault(root,{encryptAsync:async key=>'cipher:'+key,decryptAsync:async encrypted=>{calls++;await new Promise(r=>setTimeout(r,5));if(fail)throw Error('locked');return encrypted.slice(7);}});
+ await vault.saveAsync({baseUrl:'https://fixture.invalid',model:'fixture',apiKey:'first'});
+ const configs=await Promise.all(Array.from({length:5},()=>vault.configAsync()));assert.equal(calls,1);assert.ok(configs.every(c=>c.apiKey==='first'));
+ await vault.saveAsync({model:'changed'});assert.equal((await vault.configAsync()).apiKey,'first');assert.equal(calls,1);
+ await vault.saveAsync({apiKey:'second'});assert.equal((await vault.configAsync()).apiKey,'second');assert.equal(calls,2);
+ await vault.saveAsync({clearKey:true});assert.equal((await vault.configAsync()).apiKey,'');
+ await vault.saveAsync({apiKey:'third'});fail=true;await assert.rejects(vault.configAsync(),/locked/);fail=false;assert.equal((await vault.configAsync()).apiKey,'third');assert.equal(calls,4);
+ const disk=await fs.readFile(vault.file,'utf8');assert.doesNotMatch(disk,/"apiKey"|"promise"/);
+});
 test('pending OS credential read leaves history and public settings responsive, errors remain actionable',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-async-engine-'));let reject;const pending=new Promise((_r,j)=>reject=j);
  const engine=await startLearningEngine({root,port:0,provider:{public:()=>({model:'fake',keySet:true}),configAsync:()=>pending,config(){throw Error('sync must not run');}}});

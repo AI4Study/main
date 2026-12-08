@@ -46,6 +46,18 @@
   if (window.marked?.Marked) {
     parser = new marked.Marked({ breaks: true, gfm: true, renderer:heading, extensions: [
       {
+        // CommonMark treats a closing Chinese bracket followed by Han text as
+        // an invalid emphasis boundary. Keep paired ** meaningful in prose.
+        name:'studyChineseStrong', level:'inline',
+        start:source=>source.indexOf('**'),
+        tokenizer(source) {
+          const match=/^\*\*(?!\*)(?=\S)((?:\\[^\n]|`+[^`\n]*`+|[^\\\n])+?)\*\*(?!\*)/.exec(source);
+          if(!match||/\s$/.test(match[1])||!/[\p{Script=Han}]/u.test(match[1]+source.slice(match[0].length,match[0].length+1)))return;
+          return {type:'studyChineseStrong',raw:match[0],tokens:this.lexer.inlineTokens(match[1])};
+        },
+        renderer(token) { return '<strong>'+this.parser.parseInline(token.tokens)+'</strong>'; },
+      },
+      {
         name: 'studyDisplayMath', level: 'block',
         start: source => {
           const match = /(?:^|\n) {0,3}(?:\$\$|\\\[|\\begin\{)/.exec(source);

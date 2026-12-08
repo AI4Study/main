@@ -6,6 +6,7 @@ import {writeJsonAtomic} from './json-storage.mjs';
 // Migrate that legacy value once; subsequent explicit 180s choices are retained.
 const timeoutFor = s => !s.timeoutPolicy && (!s.timeoutSeconds || s.timeoutSeconds === 180) ? 600 : s.timeoutSeconds || 600;
 export class ProviderVault {
+  #keyCache;
   constructor(root, vault) {
     this.root = root; this.vault = vault; this.file = path.join(root, 'provider.json');
     fs.mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -18,6 +19,7 @@ export class ProviderVault {
     }
   }
   write(s) {
+    if(this.#keyCache?.encrypted!==s.encryptedKey)this.#keyCache=undefined;
     writeJsonAtomic(this.file,s);
   }
   revision(s = this.raw()) {
@@ -29,7 +31,15 @@ export class ProviderVault {
   }
   async configAsync() {
     const s=this.raw();
-    const apiKey=s.encryptedKey ? await (this.vault.decryptAsync||this.vault.decrypt).call(this.vault,s.encryptedKey) : '';
+    let apiKey='';
+    if(s.encryptedKey){
+      if(this.#keyCache?.encrypted!==s.encryptedKey){
+        const cached={encrypted:s.encryptedKey};
+        cached.promise=Promise.resolve().then(()=>(this.vault.decryptAsync||this.vault.decrypt).call(this.vault,s.encryptedKey)).catch(error=>{if(this.#keyCache===cached)this.#keyCache=undefined;throw error;});
+        this.#keyCache=cached;
+      }
+      apiKey=await this.#keyCache.promise;
+    }else this.#keyCache=undefined;
     return {baseUrl:s.baseUrl,model:s.model,protocol:s.protocol||'chat',reasoningEffort:s.reasoningEffort||'',timeoutSeconds:timeoutFor(s),apiKey};
   }
   public() {
