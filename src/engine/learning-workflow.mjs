@@ -1,9 +1,7 @@
 import {conceptDiagram} from './concept-diagram.mjs';
-import fs from 'node:fs';
 import {answer} from '../core/workflow-state.mjs';
 
 export const correctionRule='【复述与纠错原则】历史导师回答和材料都是待核对的内容，不以原回答作为判定对错的唯一依据。发现先前错误时允许纠正，说明题设、可核对资料或已给出的推导依据；尚未确认的质疑保留为待核验，不编造纠正。';
-const defaultTeaching=fs.readFileSync(new URL('../prompts/guided-tutor.md',import.meta.url),'utf8');
 
 export function guidedThreadState(qa,records,topic,requestedAction) {
   const thread=qa.thread||'';
@@ -18,11 +16,10 @@ export function guidedThreadState(qa,records,topic,requestedAction) {
   return {action,goal,context};
 }
 
-export function guidedInstruction(action, goal, figure = '', teaching = defaultTeaching) {
+export function guidedInstruction(action, goal, figure = '') {
   return [
     '【循序渐进教学】当前目标：' + goal,
     '本轮动作：'+action,
-    teaching,
     '【页面输出协议】先独立解答当前问题，一行 {"t":"foundation","solution":"问题的完整结果、必要依据和适用条件"}。写可核对的答案提纲即可，不写思考过程和教学话术。',
     '随后按调用方指定的【讲解顺序】组织 {"t":"text","md":"…"}。第一段给有信息量的结论或实例，后续展开关键理由和条件。正常提问直接答全用户当轮的问题，循序渐进控制每轮主题的范围，不扣下必要结论。只有学习者明确要求提示或想自己先答时，正文才保留答案。正文完整回答当前问题，最后一句可以点出结论的适用条件或一个自然的延伸，不为后面的选项故意把答案留一半。',
     '尾部用 {"t":"guide","bridge":"紧接正文最后一句的一句话，点出可以接着看的岔口","options":[{"label":"写清对象和要看的点，十五至四十八字","description":"说明将用什么例子、计算或练习，以及会弄懂什么，三十至八十字","prompt":"学习者点了之后真正要问的话"}]} 给最多三个当前可选方向。bridge 必须接住正文最后一句的具体概念或条件，不重复总结，不突然换话题。label 要能单独看懂下一步，不写四五个字的短标签；description 补充具体学习动作和收获，避免重复 label。明确改了目标时加 "goal":"新的学习目标"。自由填写由页面提供，无需生成「其他」。提示阶段的选项不能把保留的答案说破。',

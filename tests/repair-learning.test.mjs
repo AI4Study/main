@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -18,6 +19,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
       const prompt = JSON.parse(options.body).messages[1].content;
       // Background map calls are covered separately; these assertions target tutor turns.
       if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});
+      if(isPlanPrompt(prompt))return Response.json({choices:[{message:{content:planReply()}}]});
       prompts.push(prompt);
       if (prompt.includes('Quick error marker') && failQuick) return new Response('',{status:401});
       let value;

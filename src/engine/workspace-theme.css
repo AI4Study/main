@@ -265,11 +265,11 @@ body.chat-sidebar-collapsed .chat-sidebar :is(.chat-new,.mode,.navitem,.set) { j
 
 /* Emphasis follows the answer content, including the offline reader. */
 :is(.qa .a, .side-answer, .study-offline .qa) .md :is(strong, b),
-.branch-message:not(.user) .branch-bubble :is(strong, b),
-.branch-bubble > .claim {
+.branch-message:not(.user) .branch-bubble :is(strong, b) {
   color:var(--answer-emphasis);
   font-weight:700;
 }
+.branch-bubble > .claim { white-space:pre-line; }
 :is(.qa .a, .side-answer, .study-offline .qa, .branch-bubble) .md :is(h2, h3, h4) {
   color:var(--answer-emphasis);
 }
@@ -340,6 +340,11 @@ body.history-page { margin:0; color:var(--ink); background:var(--paper); }
   margin-top:6px; padding:9px; border:1px solid var(--rule); border-radius:6px;
   color:var(--ink); background:var(--paper); font:inherit; line-height:1.6; resize:vertical;
 }
+.discipline-create-form input, .discipline-create-form select {
+  display:block; box-sizing:border-box; width:100%; margin-top:6px; padding:7px 9px;
+  border:1px solid var(--rule); border-radius:6px; color:var(--ink); background:var(--paper); font:inherit;
+}
+.custom-discipline-list:not(:empty) { display:grid; gap:6px; margin:6px 0 0 14px; }
 .prompt-editor-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .prompt-editor-actions button { padding:6px 9px; border:1px solid var(--rule); border-radius:6px; color:var(--ink); background:var(--sheet); cursor:pointer; font:inherit; }
 .prompt-editor-actions button:hover:not(:disabled) { background:var(--accent-soft); }

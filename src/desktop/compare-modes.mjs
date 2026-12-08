@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {MODES,rolesFor,rolePrompt,mapPrompt} from '../engine/perspectives.mjs';
+import {MODES,rolesFor,rolePrompt,mapPrompt,parseObject,asStatement,moderatedMap} from '../engine/perspectives.mjs';
+import {PLAN_PRESETS,parseLearningSummary,planPrompt,normalizePlan,planBlock} from '../engine/learning-summary.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
 import {complete} from '../core/provider.mjs';
-import {disciplinePromptIds} from '../core/disciplines.mjs';
 
 // Maintainer-only, explicitly invoked benchmark. The caller supplies an isolated
 // profile; credentials remain in memory and are never included in the report.
@@ -15,32 +15,30 @@ export const cases=[
 
 export async function compareModes({config,root,fetcher=fetch,onProgress=()=>{}}){
  await fs.mkdir(root,{recursive:true});
- const prompts=new PromptStore(root),runs=[];
+ const prompts=new PromptStore(root),runs=[],sections=parseLearningSummary(prompts.read('learning-summary'));
  const checkpoint=()=>fs.writeFile(path.join(root,'comparison.json'),JSON.stringify({date:new Date().toISOString(),model:config.model,baseUrl:config.baseUrl,reasoningEffort:config.reasoningEffort||'auto',transport:'Node fetch; not UI latency measurement',note:'文理交叉采用独立发言和主持人总结；高低维与多视角分别比较独立和逐轮发言。参考答案为本地教学核算。',runs},null,2));
  // Calls use the same production prompt templates and parser as discussions.
  // Override only visibility, so this is a controlled prompt comparison.
  for(const [n,item] of cases.entries())for(const interaction of item.mode==='cross'?['independent']:n%2?['dialogue','independent']:['independent','dialogue']){
+  const plan=async(scene,context,preset)=>normalizePlan(parseObject(await complete(config,{system:'只输出 JSON。',user:planPrompt(sections,{scene,question:item.question,context}),fast:true},fetcher)),sections,PLAN_PRESETS[preset]);
   const statements=[],calls=[],started=Date.now(),record={...item,interaction,statements,calls,status:'running'};runs.push(record);await checkpoint();
+  const speakerPlan=await plan('分枝讨论·'+MODES[item.mode].name+'：学科或视角发言。','','speaker');
   for(const role of rolesFor(item.mode,item.question)){
-   const cross=item.mode==='cross';
-   const discipline=role.disciplineId?prompts.read(role.disciplineId):disciplinePromptIds(role.id,item.question).map(id=>prompts.read(id)).join('\n\n');
-   const allowPass=cross&&statements.some(statement=>!statement.absent);
-   const replyPrompt=rolePrompt(item.mode,role,'【题目】\n'+item.question,statements,interaction,discipline,cross?prompts.read('cross-guidance'):'',allowPass);
-   const prompt=cross?replyPrompt:prompts.read('role-guidance')+'\n'+replyPrompt;
+   const allowPass=item.mode==='cross'&&statements.some(statement=>!statement.absent);
+   const prompt=planBlock(speakerPlan)+'\n'+rolePrompt(item.mode,role,'【题目】\n'+item.question,statements,interaction,allowPass);
    calls.push({role:role.id,prompt});
    const call=calls.at(-1),at=Date.now();
    onProgress(item.mode+' / '+interaction+' / '+role.name);
    const raw=await complete(config,{system:'你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。你没有读文件和上网的工具，只根据用户消息里的材料回答。',user:prompt,onDelta:()=>{call.firstDeltaMs??=Date.now()-at;}},fetcher);
-   const {asStatement,parseObject}=await import('../engine/perspectives.mjs');
    const statement=asStatement(role,parseObject(raw),allowPass);
    call.totalMs=Date.now()-at;call.raw=raw;
    if(!statement)throw Error('测试发言格式不完整：'+role.name);
    statements.push(statement);await checkpoint();
   }
-  const prompt=prompts.read(item.mode==='cross'?'cross-guidance':'moderator-guidance')+'\n'+mapPrompt(item.mode,statements.filter(statement=>!statement.absent),interaction),call={role:'moderator',prompt},at=Date.now();calls.push(call);
+  const moderatorPlan=await plan('分枝讨论·'+MODES[item.mode].name+'：主持人整理各视角的观点关系。',statements.map(statement=>statement.name+'：'+statement.claim).join('\n'),'moderator');
+  const prompt=planBlock(moderatorPlan)+'\n'+mapPrompt(item.mode,statements.filter(statement=>!statement.absent),interaction),call={role:'moderator',prompt},at=Date.now();calls.push(call);
   onProgress(item.mode+' / '+interaction+' / 主持人');
   const raw=await complete(config,{system:'你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。你没有读文件和上网的工具，只根据用户消息里的材料回答。',user:prompt,onDelta:()=>{call.firstDeltaMs??=Date.now()-at;}},fetcher);
-  const {moderatedMap,parseObject}=await import('../engine/perspectives.mjs');
   const parsed=parseObject(raw);if(!parsed)throw Error('测试主持人格式不完整');
   call.raw=raw;call.totalMs=Date.now()-at;
   Object.assign(record,{map:moderatedMap(item.mode,parsed,statements),totalMs:Date.now()-started,status:'completed'});await checkpoint();

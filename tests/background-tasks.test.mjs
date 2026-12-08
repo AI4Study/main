@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {isPlanPrompt,planReply} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
@@ -47,7 +48,7 @@ test('background generations survive disconnect, merge concurrent saves and reco
   await fs.mkdir(path.join(root,'sample','data','qa'),{recursive:true});
   await fs.writeFile(path.join(root,'sample','topic.json'),JSON.stringify({schema:2,slug:'sample',title:'隔离测试'}));
   let fetcher=async()=>answer(statement);
-  let engine=await startLearningEngine({root,port:0,provider:{config:()=>cfg},fetcher:(u,o)=>fetcher(u,o)});
+  let engine=await startLearningEngine({root,port:0,provider:{config:()=>cfg},fetcher:async(u,o)=>{const p=JSON.parse(o.body).messages[1].content;if(isPlanPrompt(p))return answer(planReply());return fetcher(u,o);}});
   t.after(async()=>{await engine?.close();await fs.rm(root,{recursive:true,force:true});});
   const post=(url,body={})=>fetch(engine.origin+url,{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
   const get=url=>fetch(engine.origin+url).then(r=>r.json());

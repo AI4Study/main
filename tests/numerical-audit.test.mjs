@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
+
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,9 +57,11 @@ test('learning task replaces a corrected draft, persists audit provenance and re
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-audit-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  await fs.mkdir(path.join(root,'lesson'));await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({schema:2,slug:'lesson',title:'RC',guided:true}));let calls=0;
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fixture.invalid/v1',apiKey:'fixture',model:'fixture'})},fetcher:async(_u,options)=>{
-  const body=JSON.parse(options.body);calls++;let answer;
-  if(body.messages.at(-1).content.includes('【待核对问题与回答'))answer=body.messages.at(-1).content.includes(good)?report(good,'0.0497508'):report();
-  else answer=body.messages.at(-1).content.includes('【数值审计发现】')?raw(good):raw(bad);
+  const body=JSON.parse(options.body),prompt=body.messages.at(-1).content;
+  if(isPlanPrompt(prompt))return planResponse();
+  calls++;let answer;
+  if(prompt.includes('【待核对问题与回答'))answer=prompt.includes(good)?report(good,'0.0497508'):report();
+  else answer=prompt.includes('【数值审计发现】')?raw(good):raw(bad);
   return Response.json({choices:[{message:{content:answer}}]});
  }});t.after(()=>engine.close());
  const response=await fetch(engine.origin+'/lesson/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'理想RC电路，5 V阶跃，零初压，t/RC=0.01。求电压。',qa:{id:'audit-example'}})});
@@ -104,7 +108,9 @@ test('concept teaching makes only the original request, persists no audit and in
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-light-review-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  await fs.mkdir(path.join(root,'lesson'));await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({schema:2,slug:'lesson',title:'BCD',guided:true}));let calls=0;
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fixture.invalid/v1',apiKey:'fixture',model:'fixture'})},fetcher:async(_u,options)=>{
-  calls++;assert.match(JSON.parse(options.body).messages.at(-1).content,/本轮轻量复查/);
+  const prompt=JSON.parse(options.body).messages.at(-1).content;
+  if(isPlanPrompt(prompt))return planResponse();
+  calls++;assert.match(prompt,/本轮轻量复查/);
   return Response.json({choices:[{message:{content:raw('**BCD（二进制编码的十进制数）**在每个十进制位使用4位；8位补码范围是−128～127。')}}]});
  }});t.after(()=>engine.close());
  const response=await fetch(engine.origin+'/lesson/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'什么是BCD？解释8位补码。',qa:{id:'concept'}})});

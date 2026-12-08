@@ -7,6 +7,8 @@ import {complete} from '../core/provider.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
 import {auditNumericalAnswer} from '../core/numerical-audit.mjs';
 import {guidedInstruction,guideOptions} from '../engine/learning-workflow.mjs';
+import {PLAN_PRESETS,parseLearningSummary,planPrompt,normalizePlan,planBlock} from '../engine/learning-summary.mjs';
+import {parseObject} from '../engine/perspectives.mjs';
 
 export const learningExamples=[
  {id:'engineering-rc',question:'理想串联RC，R=10kΩ，C=100nF，5V阶跃，初压0。求时间常数和10µs时电压的精确值、线性近似及相对误差（分母用精确值）。完整说明条件。',reference:'τ=1ms；精确0.0497508313V；近似0.05V；误差0.500833%。'},
@@ -46,7 +48,7 @@ export async function evaluateNumericalAudit({config,root,fetcher=fetch,onProgre
  for(const fixture of fixtures){
   const started=Date.now();let calls=0;
   const call=async(prompt,fast=true)=>{calls++;return complete({...config,timeoutSeconds:90},{system:prompts.read('response-presentation'),user:prompt,fast},fetcher);};
-  const result=await auditNumericalAnswer({question:fixture.question,raw:JSON.stringify({t:'text',md:fixture.draft}),instruction:prompts.read('numerical-audit'),ask:prompt=>call(prompt),repair:evidence=>call(guidedInstruction('start',fixture.question,'',prompts.read('guided-tutor'))+'\n【他现在问】\n'+fixture.question+'\n【原回答】\n'+fixture.draft+'\n'+evidence,false)});
+  const result=await auditNumericalAnswer({question:fixture.question,raw:JSON.stringify({t:'text',md:fixture.draft}),instruction:prompts.read('numerical-audit'),ask:prompt=>call(prompt),repair:evidence=>call(guidedInstruction('start',fixture.question)+'\n【他现在问】\n'+fixture.question+'\n【原回答】\n'+fixture.draft+'\n'+evidence,false)});
   report.cases.push({...fixture,...result,calls,totalMs:Date.now()-started});await fs.writeFile(path.join(root,'audit-results.json'),JSON.stringify(report,null,2));onProgress(fixture.id+' '+result.audit?.status);
  }
  return {cases:report.cases.length,corrected:report.cases.filter(c=>c.audit?.status==='corrected').length};
@@ -54,6 +56,8 @@ export async function evaluateNumericalAudit({config,root,fetcher=fetch,onProgre
 export async function evaluateLearning({config,root,fetcher=fetch,onProgress=()=>{}}){
  await fs.mkdir(root,{recursive:true});const prompts=new PromptStore(root),report={date:new Date().toISOString(),model:config.model,cases:[],note:'合成题与图表测试，不代表真实文件的全面识别能力；不含密钥、用户材料或模型思考文本。'};
  const save=()=>fs.writeFile(path.join(root,'results.json'),JSON.stringify(report,null,2));
+ const sections=parseLearningSummary(prompts.read('learning-summary'));
+ const planFor=async question=>normalizePlan(parseObject(await complete({...config,timeoutSeconds:60},{system:'只输出 JSON。',user:planPrompt(sections,{scene:'延伸模式的讲解回答；循序渐进教学，本轮动作：start。',question}),fast:true},fetcher)),sections,PLAN_PRESETS.guided);
  const call=async(record,user,images=[])=>{
   const started=Date.now();let reasoningCharacters=0;
   try{
@@ -64,7 +68,7 @@ export async function evaluateLearning({config,root,fetcher=fetch,onProgress=()=
  };
  for(const example of learningExamples){
   const record={...example};report.cases.push(record);await save();
-  await call(record,guidedInstruction('start',example.question,'',prompts.read('guided-tutor'))+'\n【他现在问】\n'+example.question);
+  await call(record,planBlock(await planFor(example.question))+'\n'+guidedInstruction('start',example.question)+'\n【他现在问】\n'+example.question);
   if(record.status==='completed'){
    const parsed=scanModelObjects(record.raw),meta=guideOptions(parsed),body=parsed.filter(o=>o.t==='text').map(o=>o.md||'').join('\n');
    record.format={textBlocks:parsed.filter(o=>o.t==='text').length,displayFormula:body.includes('$$'),bridge:meta.bridge,options:meta.options,hasDetailedChoices:meta.options.length>0&&meta.options.every(o=>o.description)};

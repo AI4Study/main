@@ -56,10 +56,10 @@ test('DSH routes concurrent model calls independently and reports platform token
 test('errors redact keys and distinguish HTTP quota failures',async()=>{await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>new Response('',{status:429})),/额度不足/);await assert.rejects(complete(cfg,{system:'s',user:'u'},async()=>{throw Error('network '+cfg.apiKey);}),e=>!e.message.includes(cfg.apiKey));assert.deepEqual(parseJSON('```json\n{"a":1}\n```'),{a:1});});
 test('provider stores encrypted key, redacts public settings, keeps blank and clears explicitly',async t=>{const root=await temp(t);const vault=new ProviderVault(root,{description:'test',encrypt:x=>Buffer.from(x).toString('base64'),decrypt:x=>Buffer.from(x,'base64').toString()});vault.save({...cfg});assert.ok(vault.public().keySet);assert.equal(vault.public().apiKey,undefined);assert.ok(!(await fs.readFile(path.join(root,'provider.json'),'utf8')).includes(cfg.apiKey));vault.save({apiKey:''});assert.equal(vault.config().apiKey,cfg.apiKey);assert.throws(()=>vault.save({baseUrl:'http://remote.test'}),/HTTPS/);vault.save({clearKey:true});assert.equal(vault.config().apiKey,'');});
 test('prompt overrides restore to updated collaborator source',async t=>{const prompts=new PromptStore(await temp(t));const original=prompts.read('answer-spec');assert.match(original,/复述/);assert.equal((original.match(/中文输出语言与论证边界/g)||[]).length,1);prompts.save('answer-spec','changed');assert.equal(prompts.read('answer-spec'),'changed');prompts.save('answer-spec',null);assert.equal(prompts.read('answer-spec'),original);assert.throws(()=>prompts.read('../../credentials'));});
-test('all 20 humanities, business and science discipline documents are registered, editable and restorable',async t=>{
+test('all humanities, business, science and engineering discipline documents are registered, editable and restorable',async t=>{
  const prompts=new PromptStore(await temp(t));
  const specific=DISCIPLINE_PROMPTS.filter(d=>d.roles);
- assert.deepEqual(specific.map(d=>d.name.replace('小学科 · ','')),['哲学','文学','历史学','艺术学','法学','政治学','社会学','民族学','马克思主义理论','教育学','心理学','地理学','经济学','金融学','财政学','国际经济与贸易','数学','物理','化学','生物']);
+ assert.deepEqual(specific.map(d=>d.name.replace('小学科 · ','')),['哲学','文学','历史学','艺术学','法学','政治学','社会学','民族学','马克思主义理论','教育学','心理学','地理学','经济学','金融学','财政学','国际经济与贸易','数学','物理','化学','生物','计算机与信息工程','电子与光电工程','机械与控制工程','材料与化工工程','医科']);
  for(const d of DISCIPLINE_PROMPTS){
   const original=prompts.read(d.id);assert.match(original,d.roles?/分科方法|学科文档/:/共同方法/);assert.equal(prompts.list().find(p=>p.id===d.id)?.custom,false);
   prompts.save(d.id,'CUSTOM-'+d.id);assert.equal(prompts.read(d.id),'CUSTOM-'+d.id);assert.equal(prompts.list().find(p=>p.id===d.id)?.custom,true);
@@ -80,7 +80,7 @@ test('discipline routing selects relevant documents per role and caps prompt gro
  assert.deepEqual(disciplinePromptIds('science','普通问题'),[]);
  assert.equal(disciplinePromptIds('science','数学、物理、化学、生物').length,2);
  assert.equal(disciplinePromptIds('humanities','哲学、法学、政治学').filter(id=>!['discipline-humanities','discipline-business'].includes(id)).length,2);
- for(const d of DISCIPLINE_PROMPTS.filter(d=>d.roles)){const role=d.category==='science'?'science':'humanities';assert.ok(disciplinePromptIds(role,d.name).includes(d.id),d.name+' must be selectable');}
+ for(const d of DISCIPLINE_PROMPTS.filter(d=>d.roles)){const role=d.category==='medicine'?'medicine':d.roles.includes('science')?'science':'humanities';assert.ok(disciplinePromptIds(role,d.name).includes(d.id),d.name+' must be selectable');}
 });
 test('branch keyword fallback selects relevant built-in disciplines in ranked order, up to three',()=>{
  assert.deepEqual(branchDisciplines('普通问题'),[]);

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -19,6 +21,7 @@ test('all discussion modes stream, persist and replay reasoning by speaker and f
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-speaker-reasoning-'));let phase='first';
   const start=()=>startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,options)=>{
    const prompt=JSON.parse(options.body).messages.at(-1).content;
+   if(isPlanPrompt(prompt))return sse(planReply(['全局五 知识联想与探索机制','视角六 主张、证据与边界']),'计划思考');
    if(prompt.startsWith('从以下理科课程'))return sse(JSON.stringify({disciplineIds:['discipline-physics','discipline-mathematics']}),'不应当显示为角色思考的课程路由');
    const name=prompt.match(/你只扮演「([^」]+)」/)?.[1]||'主持人';
    const content=name==='主持人'?{recap:phase+'主持人整理。'}:{claim:phase+name+'观点。',premises:[],evidence:[],scope:'适用范围',uncertainty:''};
@@ -53,6 +56,7 @@ test('speaker reasoning is saved before the role finishes and retry excludes a r
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-live-reasoning-'));let release;const gate=new Promise(resolve=>release=resolve);let attempts=0;
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,options)=>{
   const prompt=JSON.parse(options.body).messages.at(-1).content;
+  if(isPlanPrompt(prompt))return sse(planReply(['交叉一 核心定位','交叉三 根据交叉价值调整回答']),'计划思考');
   if(prompt.includes('你只扮演「文科视角」')){
    attempts++;if(attempts===1)return sse('invalid-structured-answer','DISCARDED-ATTEMPT');
    const packet=delta=>'data: '+JSON.stringify({choices:[{delta}]})+'\n\n';

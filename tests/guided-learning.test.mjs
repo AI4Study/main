@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
+
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +34,7 @@ test('guided learning choices, pictured follow-ups and independent drawing survi
     root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'})},
     fetcher:async (_url,options) => {
       const prompt = JSON.parse(options.body).messages[1].content;
+      if (isPlanPrompt(prompt)) return planResponse();
       if (prompt.startsWith('为已经回答的学习问题补一张小图')) {
         drawCount++;
         return new Promise((resolve,reject) => {
@@ -166,6 +169,7 @@ test('guided chat saves inline charts and photo queries while interactive export
     },
     fetcher:async(_url,options)=>{
       const prompt=JSON.parse(options.body).messages.at(-1).content;
+      if(isPlanPrompt(prompt))return planResponse();
       if(prompt.startsWith('【VibeLearning 导出互动网页】')){
         calls.exports++;
         assert.doesNotMatch(prompt,/未选中的回答正文/);
@@ -244,6 +248,7 @@ test('extension repairs missing SVG defs, replaces one reply safely and applies 
       const input=JSON.parse(options.body).messages;
       const prompt=input.at(-1).content;
       if(prompt.startsWith('为已经回答的学习问题补一张小图'))return response(repaired);
+      if(isPlanPrompt(prompt))return planResponse();
       requests.push(input);
       if(fail)return Response.json({error:{message:'测试失败'}},{status:400});
       return response({t:'foundation',solution:'供教学组织的完整结果'},text('先给一般判据。'),text('再代入这个具体例子。'));

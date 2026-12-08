@@ -9,7 +9,18 @@ export function desktopHTTP(prompts,root){const previews=new Map();return async(
  if(['/prompts/','/quick/'].includes(url.pathname)&&req.method==='GET'){
   res.writeHead(302,{Location:url.pathname==='/prompts/'?'/?settings=1':'/','Cache-Control':'no-store'});res.end();return true;
  }
- if(url.pathname==='/api/desktop/prompts'){try{const data=req.method==='GET'?prompts.list():req.method==='POST'?await readJSON(req).then(b=>prompts.save(b.id,b.content)):(()=>{throw Error('不支持的方法');})();send(res,'application/json',JSON.stringify({ok:true,data}));}catch(e){send(res,'application/json',JSON.stringify({ok:false,error:e.message}),400);}return true;}
+ if(url.pathname==='/api/desktop/prompts'){
+  try {
+   let data;
+   if(req.method==='GET')data=prompts.list();
+   else if(req.method==='POST'){
+    const body=await readJSON(req);
+    data=body.action==='create-discipline'?prompts.createDiscipline(body):prompts.save(body.id,body.content);
+   }else throw Error('不支持的方法');
+   send(res,'application/json',JSON.stringify({ok:true,data}));
+  }catch(error){send(res,'application/json',JSON.stringify({ok:false,error:error.message}),400);}
+  return true;
+ }
  if(req.method==='POST'&&['/api/desktop/render','/api/desktop/keep-quick'].includes(url.pathname)){const input=await readJSON(req);if(url.pathname.endsWith('render')&&Array.isArray(input.turns)){const turns=input.turns.slice(-24).map(t=>({q:String(t.question||'').slice(0,2000),blocks:quickBlocks(t.blocks)}));if(!turns.length||turns.some(t=>!t.q||!t.blocks.length)){send(res,'application/json',JSON.stringify({error:'讲解内容不完整'}),400);return true;}const html=standaloneHTML({title:turns[0].q.slice(0,40),groups:[{title:'',items:turns}]});const id=randomUUID();previews.set(id,embeddedPreview(html));if(previews.size>20)previews.delete(previews.keys().next().value);send(res,'application/json',JSON.stringify({html,url:'/api/desktop/preview?id='+id}));return true;}const question=String(input.question||'').trim().slice(0,2000);const blocks=cleanBlocks(input.blocks);if(!question||!blocks.length){send(res,'application/json',JSON.stringify({error:'内容不能为空'}),400);return true;}if(url.pathname.endsWith('render')){const html=standaloneHTML({title:question.slice(0,40),groups:[{title:'',items:[{q:question,blocks}]}]});const id=randomUUID();previews.set(id,embeddedPreview(html));if(previews.size>20)previews.delete(previews.keys().next().value);send(res,'application/json',JSON.stringify({html,url:'/api/desktop/preview?id='+id}));return true;}
  const slug='quick-'+Date.now().toString(36)+'-'+randomUUID().slice(0,6);const dir=path.join(root,slug);fs.mkdirSync(path.join(dir,'data','qa'),{recursive:true});const now=new Date().toISOString();fs.writeFileSync(path.join(dir,'topic.json'),JSON.stringify({schema:2,slug,title:question.slice(0,40),scope:question,order:'concrete',createdAt:now,starters:[],sources:[]}));fs.writeFileSync(path.join(dir,'data','qa','quick.json'),JSON.stringify({id:'quick',q:question,at:now,blocks,retention:'kept'}));send(res,'application/json',JSON.stringify({slug}));return true;}
  if(req.method==='GET'&&url.pathname==='/api/desktop/preview'){const html=previews.get(url.searchParams.get('id'));send(res,'text/html; charset=utf-8',html||'预览已过期，请重新生成',html?200:404,true);return true;}

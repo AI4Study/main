@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -84,6 +85,7 @@ test('v0.2.1 fixes pass through the real engine', async t => {
     fetcher: async (_url, options) => {
       const body = JSON.parse(options.body);
       const prompt = body.messages?.[1]?.content || body.input || '';
+      if (isPlanPrompt(prompt)) return new Response(JSON.stringify({choices:[{message:{content:planReply()}}]}),{headers:{'Content-Type':'application/json'}});
       requests.push({ prompt, body });
       let text;
       if (prompt.includes('你只扮演「')) text = JSON.stringify({ claim: '独立角色主张', premises: ['共同前提'], evidence: ['材料依据'], scope: '范围', uncertainty: '待核验' });

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
+
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,7 +22,9 @@ test('moderator and later-round selections resolve the actual source while expor
 test('moderator quick questions preserve source context and retention controls map/export membership without a model call',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-discussion-workspace-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));await fs.mkdir(path.join(root,'discussions'));await fs.writeFile(path.join(root,'discussions/d1.json'),JSON.stringify(discussion));let calls=0;
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fixture.invalid',model:'fixture',apiKey:'fixture'})},fetcher:async(_url,options)=>{
-  calls++;const prompt=JSON.parse(options.body).messages.at(-1).content;assert.match(prompt,/主持人总结独特线索/);assert.match(prompt,/比较界定条件/);
+  const prompt=JSON.parse(options.body).messages.at(-1).content;
+  if(isPlanPrompt(prompt))return planResponse();
+  calls++;assert.match(prompt,/主持人总结独特线索/);assert.match(prompt,/比较界定条件/);
   return Response.json({choices:[{message:{content:JSON.stringify({t:'text',md:'MODERATOR-FOLLOW-TEXT'})}}]});
  }});t.after(()=>engine.close());
  const send=(url,body,method='POST')=>fetch(engine.origin+url,{method,headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});

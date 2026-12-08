@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
+
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,10 +33,11 @@ test('editable tutor, independent guided branches and evidence-preserving summar
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},readPrompt:id=>prompts.read(id),homePage:desktopHome,onRequest:desktopHTTP(prompts,root),fetcher:async(_url,options)=>{
   const prompt=JSON.parse(options.body).messages.at(-1).content;
   if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});
+  if(isPlanPrompt(prompt))return Response.json({choices:[{message:{content:planReply(['循序三 交互动作','摘要七 纠错保留'])}}]});
   requests.push(prompt);
   let content;
   if(prompt.startsWith('为已经回答的学习问题补一张小图'))content=JSON.stringify({t:'view',kind:'draw',title:'分支补图',alt:'分母的范围',svg:'<svg viewBox="0 0 80 80"><rect width="20" height="20"/></svg>'});
-  else if(prompt.startsWith('你是整理者')||prompt.startsWith('整理这条学习分支'))content=correction+'【资料:M-selected-1】 摘要第 '+requests.length+' 轮。';
+  else if(prompt.includes('你是整理者')||prompt.includes('整理这条学习分支'))content=correction+'【资料:M-selected-1】 摘要第 '+requests.length+' 轮。';
   else content=[{t:'text',md:'固定教学返回值，保留当前尝试。'},{t:'guide',options:[],...(prompt.includes('本轮动作：goal')&&prompt.includes('CHANGE-A')?{goal:'A-CHANGED'}:{})}].map(o=>JSON.stringify(o)).join('\n');
   return Response.json({choices:[{message:{content}}]});
  }});
@@ -49,15 +52,16 @@ test('editable tutor, independent guided branches and evidence-preserving summar
 
  await t.test('settings edits affect next requests and restoring defaults keeps output protocol',async()=>{
   const list=await(await fetch(engine.origin+'/api/desktop/prompts')).json();
-  assert.ok(list.data.some(p=>p.id==='guided-tutor'));assert.ok(list.data.some(p=>p.id==='summary-guidance'));
-  await json('/api/desktop/prompts',{id:'guided-tutor',content:'CUSTOM-TUTOR-MARKER：提示轮请保留答案。'});
+  const builtIn=list.data.find(p=>p.id==='learning-summary').content;
+  assert.ok(list.data.some(p=>p.id==='learning-summary'));assert.ok(!list.data.some(p=>p.id==='guided-tutor'));
+  await json('/api/desktop/prompts',{id:'learning-summary',content:builtIn.replace('### hint','CUSTOM-TUTOR-MARKER：提示轮请保留答案。\n\n### hint')});
   await ask('main1','','hint');assert.match(requests.at(-1),/CUSTOM-TUTOR-MARKER/);assert.match(requests.at(-1),/本轮动作：hint/);assert.match(requests.at(-1),/页面输出协议/);
-  await json('/api/desktop/prompts',{id:'guided-tutor',content:null});
-  await ask('main2','','respond');assert.doesNotMatch(requests.at(-1),/CUSTOM-TUTOR-MARKER/);assert.match(requests.at(-1),/先解答用户当前的问题/);
+  await json('/api/desktop/prompts',{id:'learning-summary',content:null});
+  await ask('main2','','respond');assert.doesNotMatch(requests.at(-1),/CUSTOM-TUTOR-MARKER/);assert.match(requests.at(-1),/接住学习者刚刚提出的问题/);
   assert.equal((await post('/api/desktop/prompts',{id:'../escape',content:'x'})).status,400);
  });
  await t.test('branches inherit tutor rules, keep separate goals, and resolve parent context after restart-style loads',async()=>{
-  const a=await ask('a1','a','hint');assert.equal(a.guideGoal,'A-GOAL');assert.match(requests.at(-1),/当前目标：A-GOAL/);assert.match(requests.at(-1),/PARENT-ANSWER-MARKER/);assert.match(requests.at(-1),/保留答案/);
+  const a=await ask('a1','a','hint');assert.equal(a.guideGoal,'A-GOAL');assert.match(requests.at(-1),/当前目标：A-GOAL/);assert.match(requests.at(-1),/PARENT-ANSWER-MARKER/);assert.match(requests.at(-1),/保留最终答案/);
   await ask('a2','a','goal','CHANGE-A');assert.equal((await readQA('a2')).guideGoal,'A-CHANGED');
   const b=await ask('b1','b','respond');assert.equal(b.guideGoal,'B-GOAL');
   const main=await ask('main3','','respond');assert.equal(main.guideGoal,'MAIN-GOAL');
@@ -74,11 +78,12 @@ test('editable tutor, independent guided branches and evidence-preserving summar
   const saved=await readQA('figure');assert.equal(saved.thread,'a');assert.equal(saved.guideDiagram.status,'completed');assert.ok(saved.blocks.some(b=>b.title==='分支补图'));
  });
  await t.test('summary reads evidence, literal map refs, source passages and the correction followup',async()=>{
-  await json('/api/desktop/prompts',{id:'summary-guidance',content:'CUSTOM-SUMMARY-MARKER：保留已纠正误解及依据。'});
+  const builtIn=(await (await fetch(engine.origin+'/api/desktop/prompts')).json()).data.find(p=>p.id==='learning-summary').content;
+  await json('/api/desktop/prompts',{id:'learning-summary',content:builtIn.replace('## 摘要八 来源与证据保留','CUSTOM-SUMMARY-MARKER：保留已纠正误解及依据。\n\n## 摘要八 来源与证据保留')});
   const first=await json('/api/discuss/summary',{id:'debate'});const prompt=requests.at(-1);
   for(const marker of ['CUSTOM-SUMMARY-MARKER','ROLE-EVIDENCE-ONLY','SOURCE-EVIDENCE-ONLY',correction,'"quote":"ROLE-EVIDENCE-ONLY"'])assert.ok(prompt.includes(marker),marker);
   const n=requests.length;assert.equal((await json('/api/discuss/summary',{id:'debate'})).text,first.text);assert.equal(requests.length,n);
-  await json('/api/desktop/prompts',{id:'summary-guidance',content:'NEW-SUMMARY-RULE：保留条件。'});
+  await json('/api/desktop/prompts',{id:'learning-summary',content:builtIn.replace('## 摘要八 来源与证据保留','NEW-SUMMARY-RULE：保留条件。\n\n## 摘要八 来源与证据保留')});
   await json('/api/discuss/summary',{id:'debate'});assert.equal(requests.length,n+1);assert.match(requests.at(-1),/NEW-SUMMARY-RULE/);
  });
  await t.test('accepted discussion summary preserves material provenance, also when replaced by a revised card',async()=>{
@@ -105,7 +110,7 @@ test('editable tutor, independent guided branches and evidence-preserving summar
 });
 
 test('engine fallback reads editable tutor rules without an Electron hook',async()=>{
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-v104-web-'));const store=new PromptStore(root);store.save('guided-tutor','FALLBACK-TUTOR-MARKER');let prompt='';
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-v104-web-'));const store=new PromptStore(root);store.save('learning-summary','# 学习与摘要规则\n\n## 循序三 交互动作\n\nFALLBACK-TUTOR-MARKER：提示轮请保留答案。\n');let prompt='';
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,options)=>{prompt=JSON.parse(options.body).messages.at(-1).content;return Response.json({choices:[{message:{content:'{"t":"text","md":"固定返回"}'}}]});}});
  try {const post=(route,data)=>fetch(engine.origin+route,{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(data)});const {slug}=await(await post('/api/new',{q:'学习',guided:true})).json();await(await post('/'+slug+'/api/ask',{turns:[{content:'问'}],qa:{id:'q',q:'问'}})).text();assert.match(prompt,/FALLBACK-TUTOR-MARKER/);}
  finally{await engine.close();await fs.rm(root,{recursive:true,force:true});}
@@ -113,5 +118,5 @@ test('engine fallback reads editable tutor rules without an Electron hook',async
 
 test('summary prompt retains source evidence without image base64 or stale correctness rules',()=>{
  const p=summaryPrompt({mode:'cross',statements:[],sources:[{...source,images:[{key:'F-image-I1',dataUrl:'DO-NOT-SEND-BASE64'}]}]});
- assert.match(p,/SOURCE-EVIDENCE-ONLY/);assert.match(p,/F-image-I1/);assert.doesNotMatch(p,/DO-NOT-SEND-BASE64/);assert.match(p,/不能作为判定对错的唯一标准/);
+ assert.match(p,/SOURCE-EVIDENCE-ONLY/);assert.match(p,/F-image-I1/);assert.doesNotMatch(p,/DO-NOT-SEND-BASE64/);assert.doesNotMatch(p,/判定对错的唯一标准/);
 });

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -52,7 +54,7 @@ test('provider reasoning is a separate stream and Responses summaries are labele
 test('actual learning tasks stream and save expandable reasoning independently of Markdown and next-step choices',async t=>{
  const root=await temp(t);await fs.mkdir(path.join(root,'lesson'));await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({schema:2,slug:'lesson',title:'RC 电路',guided:true}));
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_u,o)=>{
-  const body=JSON.parse(o.body);assert.match(body.messages[0].content,/核心公式|独立.*数学块/);
+  const body=JSON.parse(o.body);if(isPlanPrompt(body.messages.at(-1).content))return planResponse();assert.match(body.messages[0].content,/核心公式|独立.*数学块/);
   return sse([{choices:[{delta:{reasoning_content:'核对 R、C 的单位。'}}]},{choices:[{delta:{content:JSON.stringify({t:'text',md:'时间常数是\n\n$$\n\\tau=RC=1\\,\\mathrm{ms}\n$$\n\n增大电阻会减慢充电。'})+'\n'+JSON.stringify({t:'guide',bridge:'电阻改变速度，也就改变同一时刻的电压；可以接着比较：',options:[{label:'把电阻增大一倍，比较同一时刻的电压',description:'固定电容与电源，用 t=1 ms 的电压算出速度差异。',prompt:'请把电阻增大一倍并比较 t=1 ms 的电压。'}]})}}]},{choices:[{delta:{},finish_reason:'stop'}]}]);
  }});t.after(()=>engine.close());
  const response=await fetch(engine.origin+'/lesson/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'R=10kΩ，C=100nF 的时间常数？',qa:{id:'example'}})});
@@ -105,7 +107,7 @@ test('API settings close only after a successful save or connection, never on in
 
 test('explicit maintainer evaluation uses only three synthetic calls and never writes credentials or reasoning',async t=>{
  const {evaluateLearning}=await import('../src/desktop/evaluate-learning.mjs');const root=await temp(t);let calls=0;
- const result=await evaluateLearning({root,config,fetcher:async(_url,options)=>{calls++;const body=JSON.parse(options.body);const content=Array.isArray(body.messages.at(-1).content)?'图表单位 min 与 mmol/L，蓝点17，ZETA-317':JSON.stringify({t:'text',md:'公式里的 \"x\" 与 {条件}：\n$$x=1$$' })+'\n'+JSON.stringify({t:'guide',bridge:'接着比较条件：',options:[{label:'比较相邻条件的变化',description:'固定其他量，通过一个具体例子解释。',prompt:'比较条件变化。'}]});return Response.json({choices:[{message:{content,reasoning_content:'UNEXPORTED-REASONING'}}]});}});
+ const result=await evaluateLearning({root,config,fetcher:async(_url,options)=>{const body=JSON.parse(options.body);if(isPlanPrompt(body.messages.at(-1).content))return planResponse();calls++;const content=Array.isArray(body.messages.at(-1).content)?'图表单位 min 与 mmol/L，蓝点17，ZETA-317':JSON.stringify({t:'text',md:'公式里的 \"x\" 与 {条件}：\n$$x=1$$' })+'\n'+JSON.stringify({t:'guide',bridge:'接着比较条件：',options:[{label:'比较相邻条件的变化',description:'固定其他量，通过一个具体例子解释。',prompt:'比较条件变化。'}]});return Response.json({choices:[{message:{content,reasoning_content:'UNEXPORTED-REASONING'}}]});}});
  assert.equal(calls,3);assert.deepEqual(result,{cases:3,completed:3});const report=await fs.readFile(path.join(root,'results.json'),'utf8');assert.doesNotMatch(report,/synthetic|UNEXPORTED-REASONING/);assert.match(report,/reference/);const parsed=JSON.parse(report);assert.equal(parsed.cases[0].format.textBlocks,1);assert.equal(parsed.cases[0].format.displayFormula,true);assert.equal(parsed.cases[0].format.hasDetailedChoices,true);
 });
 
@@ -113,11 +115,12 @@ test('formatting evaluation uses synthetic learning tasks and avoids audit calls
  const {evaluateFormatting}=await import('../src/desktop/evaluate-learning.mjs'),root=await temp(t);let calls=0;
  const result=await evaluateFormatting({root,config,fetcher:async(_url,options)=>{
   calls++;const body=JSON.parse(options.body),prompt=body.messages.at(-1).content;
+  if(isPlanPrompt(prompt))return planResponse();
   const content=prompt.includes('【待核对问题与回答')?JSON.stringify({t:'numerical-audit',applicable:false,checks:[],issues:[]}):JSON.stringify({t:'text',md:'**BCD（概念）**和矩阵示例。\n\n$$x=1$$'});
   return Response.json({choices:[{message:{content,reasoning_content:'UNEXPORTED-THOUGHT'}}]});
  }});
- assert.equal(result.cases,4);assert.equal(result.completed,4);assert.equal(calls,6);
+ assert.equal(result.cases,4);assert.equal(result.completed,4);assert.equal(calls,10);
  const text=await fs.readFile(path.join(root,'formatting-results.json'),'utf8'),report=JSON.parse(text);
- assert.equal(report.cases.find(c=>c.id==='bcd').calls,1);assert.equal(report.cases.find(c=>c.id==='matrix').calls,1);
+ assert.equal(report.cases.find(c=>c.id==='bcd').calls,2);assert.equal(report.cases.find(c=>c.id==='matrix').calls,2);
  assert.doesNotMatch(text,/synthetic|UNEXPORTED-THOUGHT/);
 });

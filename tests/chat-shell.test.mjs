@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {isPlanPrompt,planResponse} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -74,6 +75,7 @@ test('mixed history opens saved records and tracks a first learning answer start
     root, port:0, provider, homePage:desktopHome, onRequest:desktopHTTP(tasks,root), readPrompt:id=>tasks.read(id),
     fetcher:async (_url,options) => {
       const prompt = JSON.parse(options.body).messages.at(-1).content;
+      if (isPlanPrompt(prompt)) return planResponse();
       if (prompt.includes('断线模拟')) return new Response('{"error":{"message":"denied"}}',{status:401});
       await paused;
       return Response.json({choices:[{message:{content:JSON.stringify({t:'text',md:'第一步用一个例子解释。'})}}]});
@@ -133,6 +135,7 @@ test('history renames, pins, deletes and restores learning and discussion record
     root,port:0,
     provider:{config:()=>({baseUrl:'https://example.test/v1',model:'fake-only',apiKey:'synthetic'})},
     fetcher:async(_url,options)=>{
+      if(isPlanPrompt(JSON.parse(options.body).messages.at(-1).content))return planResponse();
       pending();
       await new Promise((resolve,reject)=>{
         if(options.signal.aborted){aborted=true;reject(options.signal.reason);return;}

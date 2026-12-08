@@ -306,7 +306,7 @@ __SOURCES_SCRIPT__
   try { saved = JSON.parse($('discuss-data').textContent); } catch { saved = {}; }
   const MODES = [
     ['cross', '文理交叉', '文科、理科分别提供有帮助的观点，主持人总结'],
-    ['levels', '高低维（理科优化）', '按相关学科和文档分支发言，主持人综合整理'],
+    ['levels', '高低维（理科优化）', '理科探究原理和层次，工科结合设计与验证'],
     ['branches', '多视角（文科优化）', '按题目检索相关学科'],
   ];
   const names = Object.fromEntries(MODES.map(([id, name]) => [id, name]));
@@ -427,7 +427,7 @@ __SOURCES_SCRIPT__
       const text=SourceUI.dialogueText(value);
       return text.trim()?'<p>'+field('evidence',index,text)+'</p>':'';
     }).join('');
-    return branchShell(s.name,'<p class="claim">'+field('claim',0,claim)+'</p>'+evidence+(scope.trim()?'<p class="branch-scope"><strong>适用条件</strong>：'+field('scope',0,scope)+'</p>':''),prefix+s.id,s.id,false,reasoning?.[s.id],null,s.audit);
+    return branchShell(s.name,'<p class="claim">'+field('claim',0,claim)+'</p>'+evidence+(scope.trim()?'<p>'+field('scope',0,scope)+'</p>':''),prefix+s.id,s.id,false,reasoning?.[s.id],null,s.audit);
   }
   function showStatements(list) {
     replaceMessages($('grid'),arr(list).map(statement=>branchCard(statement)).join(''));
@@ -454,9 +454,10 @@ __SOURCES_SCRIPT__
       '<button type="button" class="linkish branch-map-follow" data-map-follow>就这条追问</button></div></li>';
   }
   function moderatorMessage(map,prefix,statements,reasoning=saved.reasoning){
-    const recap=map.recap?'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(map.recap))+'</div>':'';
-    const content=(mode==='cross'||mode==='levels'?recap:'')+mapContent(map,prefix,statements);
-    return branchShell('主持人',content,prefix+'moderator','moderator',false,reasoning?.moderator,null,map.audit);
+    const recapText=SourceUI.dialogueText(map.recap).trim();
+    const recap=recapText?'<div class="md">'+StudyMath.markdown(recapText)+'</div>':'';
+    const content=(mode==='cross'||mode==='levels'?recap:'')+mapContent(map,prefix);
+    return content?branchShell('主持人',content,prefix+'moderator','moderator',false,reasoning?.moderator,null,map.audit):'';
   }
   function showMap(map) {
     saved.map=map||null;
@@ -481,16 +482,15 @@ __SOURCES_SCRIPT__
     if(!container.querySelector('[data-pending-moderator]'))return;
     showMap(null);
   }
-  function mapContent(map,prefix='s-',statements=[]) {
+  function mapContent(map,prefix='s-') {
     const cross=mode==='cross';
     const relations=mapSections.flatMap(([key,title,type])=>arr(map[key]).map(point=>mapRelation(point,cross?({consensus:'共性',open:'未解决'}[key]||title):title,type,prefix)));
-    if(cross&&!relations.length)return '';
+    if(!relations.length)return '';
     const counts=new Map();
     for(const [key,,type] of mapSections)counts.set(type,(counts.get(type)||0)+arr(map[key]).length);
     const filters=[['all','全部',relations.length],['agreement',cross?'共性':'共识',counts.get('agreement')],['difference',cross?'冲突与差异':'分歧',counts.get('difference')],['unresolved',cross?'未解决':'待解决',counts.get('unresolved')]];
     const toolbar=filters.filter(([,,count])=>count).map(([type,label,count])=>'<button type="button" class="btn sm" data-map-filter="'+type+'" aria-pressed="'+(type==='all')+'">'+label+' '+count+'</button>').join('');
-    const voices='<ul class="branch-map-voices">'+statements.filter(item=>!item.absent).map(item=>'<li><button type="button" class="linkish" data-jump="'+esc(item.id)+'" data-jump-prefix="'+esc(prefix)+'">'+esc(item.name)+'</button> · '+esc(SourceUI.dialogueText(item.claim))+'</li>').join('')+'</ul>';
-    return '<h2>讨论关系图</h2>'+(relations.length?'<div class="perspective-filters" role="group" aria-label="筛选讨论关系">'+toolbar+'</div><ul class="perspective-map">'+relations.join('')+'</ul>':voices);
+    return '<h2>讨论关系图</h2><div class="perspective-filters" role="group" aria-label="筛选讨论关系">'+toolbar+'</div><ul class="perspective-map">'+relations.join('')+'</ul>';
 
   }
   function jumpEvidence(ref){

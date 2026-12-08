@@ -14,6 +14,6 @@ const provider=new ProviderVault(path.join(root,'preview-settings'),{
  decrypt:ref=>{if(!keys.has(ref))throw Error('开发预览已重启，请重新填写 API Key');return keys.get(ref);}
 });
 if(fs.existsSync(provider.file))provider.save({clearKey:true});
-const engine=await startLearningEngine({root:path.join(root,'learning-data'),port:Number(process.env.PORT)||4186,provider,readPrompt:id=>prompts.read(id),onRequest:desktopHTTP(prompts,path.join(root,'learning-data')),homePage:desktopHome});
+const engine=await startLearningEngine({root:path.join(root,'learning-data'),port:Number(process.env.PORT)||4186,provider,promptStore:prompts,onRequest:desktopHTTP(prompts,path.join(root,'learning-data')),homePage:desktopHome});
 console.log('Desktop preview: '+engine.origin);
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{await engine.close();process.exit(0);});

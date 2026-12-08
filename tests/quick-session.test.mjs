@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -26,7 +27,7 @@ test('fast Kimi requests lower effort only on the supported official endpoint; p
 test('quick history is bounded and the live preview decodes partial Chinese text without rendering SVG or executable markup',async()=>{
   const history=quickHistory(Array.from({length:20},(_,i)=>({question:'问题'+i,blocks:[{t:'text',md:'解释'.repeat(5000)}]})));
   assert.equal(history.length,6);assert.equal(history[0].question,'问题0');assert.ok(history.every(t=>t.answer.length<=3000));
-  assert.ok(quickPrompt('追问',history).includes('问题19'));
+  assert.ok(quickPrompt(history).includes('问题19'));
   const window={};vm.runInNewContext(await fs.readFile(new URL('../src/desktop/stream.js',import.meta.url),'utf8'),{window});
   assert.equal(window.VibeStream.preview('{"t":"text","md":"已经收到的中文'),'已经收到的中文');
   assert.equal(window.VibeStream.preview('{"t":"text","md":"第一行\\n第二行"}\n{"t":"view","svg":"<script>bad</script>"}'),'第一行\n第二行');
@@ -40,6 +41,7 @@ test('quick conversation streams before completion, follows history, and carries
   let release;const gate=new Promise(resolve=>{release=resolve;});
   let gated=true;
   const engine=await startLearningEngine({root,port:0,provider:{config:()=>cfg,public:()=>({keySet:true})},readPrompt:id=>prompts.read(id),homePage:desktopHome,onRequest:desktopHTTP(prompts,root),fetcher:async(_url,options)=>{
+    if(isPlanPrompt(JSON.parse(options.body).messages.at(-1).content))return planResponse();
     requests.push(JSON.parse(options.body));
     const first='data: '+JSON.stringify({choices:[{delta:{content:JSON.stringify(blocks[0])+'\n'}}]})+'\n\n';
     return new Response(new ReadableStream({async start(c){c.enqueue(new TextEncoder().encode(first));if(gated)await gate;c.enqueue(new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{content:JSON.stringify(blocks[1])+'\n'}}]})+'\n\ndata: [DONE]\n\n'));c.close();}}),{headers:{'Content-Type':'text/event-stream'}});

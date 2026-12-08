@@ -100,7 +100,7 @@
   const requestedMode=new URLSearchParams(location.search).get('mode');
   switchMode(['learning','discussion'].includes(requestedMode)?requestedMode:window.ChatHistory.lastMode());
   function updateStyle() {
-    const discussionDescriptions = {cross:'文理交叉：文科、理科分别提供有帮助的观点，主持人总结。',levels:'高低维（理科优化）：按相关学科和文档分支发言，主持人综合整理。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};
+    const discussionDescriptions = {cross:'文理交叉：文科、理科分别提供有帮助的观点，主持人总结。',levels:'高低维（理科优化）：理科探究原理和层次，工科结合设计与验证，主持人综合整理。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};
     const learningDescriptions = {
       concrete:'由特殊到一般：先看具体例子，再归纳规律，最后尝试迁移应用。',
       abstract:'由一般到特殊：先建立概念和整体框架，再用具体例子加深理解。',

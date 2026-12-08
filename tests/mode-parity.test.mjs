@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
+
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -17,7 +19,7 @@ const events=async r=>(await r.text()).trim().split('\n').map(JSON.parse);
 const content=options=>{const p=JSON.parse(options.body).messages.at(-1).content;return {prompt:typeof p==='string'?p:p.find(x=>x.type==='text').text,images:Array.isArray(p)?p.filter(x=>x.type==='image_url'):[]};};
 async function fixture(t,fetcher){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-parity-'));
- const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher});
+ const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,options)=>{if(isPlanPrompt(content(options).prompt))return planResponse();return fetcher(_url,options);}});
  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
  return {root,engine,post:(route,body)=>fetch(engine.origin+route,{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)})};
 }

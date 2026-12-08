@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {isPlanPrompt,planReply} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -9,19 +10,18 @@ const answer=text=>new Response(JSON.stringify({choices:[{message:{content:text}
 test('all modes speak serially; only dialogue roles see earlier claims and the moderator knows dependencies',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-interaction-'));let mode,active=0,maximum=0,roleIndex=0;const seen=[];
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_u,o)=>{
-  const p=JSON.parse(o.body).messages.at(-1).content;seen.push(p);if(mode==='branches')assert.ok(!p.includes('【模型知识·未独立核验】'),'branch prompts must not request verification labels');
+  const p=JSON.parse(o.body).messages.at(-1).content;
+  if(isPlanPrompt(p))return answer(planReply(mode==='cross'?['交叉一 核心定位','交叉三 根据交叉价值调整回答']:['全局五 知识联想与探索机制','视角六 主张、证据与边界']));
+  seen.push(p);if(mode==='branches')assert.ok(!p.includes('【模型知识·未独立核验】'),'branch prompts must not request verification labels');
   if(p.startsWith('从以下理科课程')){
    assert.equal(mode,'levels');assert.match(p,/discipline-physics/);assert.doesNotMatch(p,/discipline-law/);
    return answer(JSON.stringify({disciplineIds:['discipline-physics','discipline-mathematics','discipline-law']}));
   }
   if(!p.includes('你只扮演')){assert.match(p,mode==='cross'?/互相不可见/:/后者看过前者/);if(mode==='cross'){assert.match(p,/recap/);assert.doesNotMatch(p,/落地视角/);return answer(JSON.stringify({recap:'主持人将文理两边合在一起。'}));}return answer('{}');}
   const name=p.match(/你只扮演「([^」]+)」/)?.[1];
-  const expected={cross:{'文科视角':'【哲学分科方法】','理科视角':'【数学学科文档】'},levels:{'物理':'【物理学科文档】','数学':'【数学学科文档】'},branches:{'政治学':'【政治学分科方法】','经济学':'【经济学分科方法】','社会学':'【社会学分科方法】'}}[mode]?.[name];
-  if(mode==='cross')assert.match(p,/文理交叉探讨指导原则[\s\S]*允许没有交叉/);
-  assert.equal(p.includes('【本次加载的分科文档】'),!!expected,mode+' '+name);
-  if(expected)assert.ok(p.includes(expected),mode+' '+name+' missing '+expected);
+  if(mode==='cross')assert.match(p,/交叉一 核心定位[\s\S]*允许交叉程度有限/);
   if(mode==='levels')assert.match(p,/用文档中与问题相关的学科分支名称组织内容[\s\S]*分类留给主持人总结/);
-  for(const marker of ['【哲学分科方法】','【政治学分科方法】','【经济学分科方法】','【社会学分科方法】','【数学学科文档】','【物理学科文档】'])if(marker!==expected)assert.ok(!p.includes(marker),mode+' '+name+' leaked '+marker);
+  for(const marker of ['【哲学分科方法】','【政治学分科方法】','【经济学分科方法】','【社会学分科方法】','【数学学科文档】','【物理学科文档】'])assert.ok(!p.includes(marker),mode+' '+name+' leaked '+marker);
   active++;maximum=Math.max(maximum,active);const n=roleIndex++;
   for(let i=0;i<3;i++)assert.equal(p.includes('UNIQUE-CLAIM-'+i),mode!=='cross'&&i<n,'mode '+mode+' role '+n+' previous '+i);
   if(n){const names=await fs.readdir(path.join(root,'discussions'));const d=JSON.parse(await fs.readFile(path.join(root,'discussions',names.at(-1)),'utf8'));assert.ok(d.statements.length>=n,'previous role persisted before next call');}
@@ -36,7 +36,8 @@ test('cross moderator preserves supported common ground, conflicts and open ques
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-cross-relations-'));
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_url,options)=>{
   const prompt=JSON.parse(options.body).messages.at(-1).content;
-  assert.match(prompt,/文理交叉探讨指导原则/);
+  if(isPlanPrompt(prompt))return answer(planReply(['交叉一 核心定位','交叉三 根据交叉价值调整回答']));
+  if(prompt.includes('你只扮演'))assert.match(prompt,/交叉一 核心定位/);
   const narrow=prompt.includes('只问半导体这一处');
   if(prompt.includes('你只扮演「文科视角」'))return answer(JSON.stringify(narrow?{pass:true}:{claim:'文科发言依据'}));
   if(prompt.includes('你只扮演「理科视角」'))return answer(JSON.stringify({claim:'理科发言依据'}));
@@ -70,6 +71,7 @@ test('one science discipline uses only document branches as speakers and the mod
  const prompts=[];
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_url,options)=>{
   const prompt=JSON.parse(options.body).messages.at(-1).content;
+  if(isPlanPrompt(prompt))return answer(planReply(['全局五 知识联想与探索机制','视角六 主张、证据与边界']));
   prompts.push(prompt);
   if(prompt.startsWith('从以下理科课程'))return answer(JSON.stringify({disciplineIds:['discipline-physics']}));
   if(prompt.startsWith('只从物理分科文档')){
@@ -80,7 +82,7 @@ test('one science discipline uses only document branches as speakers and the mod
    return answer(JSON.stringify({branchIds}));
   }
   if(prompt.includes('你只扮演'))return answer(JSON.stringify({claim:prompt.match(/你只扮演「([^」]+)」/)?.[1]+'的实质观点'}));
-  assert.match(prompt,/可按原理、机制或应用梳理/);
+  assert.match(prompt,/只提炼已出现的关键联系/);
   return answer(JSON.stringify({recap:'主持人按相关原理整理学科观点。'}));
  }});
  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
@@ -95,7 +97,7 @@ test('one science discipline uses only document branches as speakers and the mod
  assert.deepEqual(first.statements.map(statement=>statement.name),['物理（理论物理）','物理（量子力学基础）']);
  assert.ok(first.roles.every(role=>role.disciplineId==='discipline-physics'));
  assert.equal(first.map.recap,'主持人按相关原理整理学科观点。');
- assert.match(prompts.find(prompt=>prompt.includes('你只扮演「物理（量子力学基础）」')),/物理学科文档[\s\S]*物理（理论物理）的实质观点/);
+ assert.match(prompts.find(prompt=>prompt.includes('你只扮演「物理（量子力学基础）」')),/物理（理论物理）的实质观点/);
  const narrow=await discuss('量子力学基础，只讲一个分支。');
  assert.deepEqual(narrow.statements.map(statement=>statement.name),['物理（量子力学基础）']);
  const noBranch=await discuss('文档没有匹配时如何解释这个现象？');
@@ -104,7 +106,9 @@ test('one science discipline uses only document branches as speakers and the mod
 test('branch routing selects a relevant built-in discipline and excludes unrelated voices',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-branch-routing-'));let calls=0;const seen=[];
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_u,o)=>{
-  calls++;const p=JSON.parse(o.body).messages.at(-1).content;seen.push(p);
+  const p=JSON.parse(o.body).messages.at(-1).content;
+  if(isPlanPrompt(p))return answer(planReply(['全局五 知识联想与探索机制','视角六 主张、证据与边界']));
+  calls++;seen.push(p);
   if(p.startsWith('从以下内置学科'))return answer(JSON.stringify({disciplineIds:p.includes('合同效力')?['discipline-law','invented']:[]}));
   return answer(p.includes('你只扮演')?JSON.stringify({claim:'合同效力需结合构成要件判断',premises:[],evidence:['以题目给出的法律事实为依据'],scope:'仅适用于本题',uncertainty:''}):'{}');
  }});t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
@@ -122,11 +126,60 @@ test('branch routing selects a relevant built-in discipline and excludes unrelat
  const summarized=await fetch(engine.origin+'/api/discuss/summary',{...options,body:JSON.stringify({id:discussion.id})});assert.ok(summarized.ok);assert.match(seen.at(-1),/不要输出“模型知识·未独立核验”/);assert.equal(calls,8);
 });
 
+test('high-low loads engineering classification and shared output rules throughout a discussion',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-engineering-'));
+ const engineeringId='discipline-mechanical-engineering';
+ const physicsId='discipline-physics';
+ const seen=[];
+ const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_url,options)=>{
+  const prompt=JSON.parse(options.body).messages.at(-1).content;
+  if(isPlanPrompt(prompt))return answer(planReply(['全局五 知识联想与探索机制','视角六 主张、证据与边界']));
+  seen.push(prompt);
+  if(prompt.startsWith('从以下理科课程与工科课程')){
+   assert.match(prompt,/物理［理科］/);
+   assert.match(prompt,/机械与控制工程［工科］/);
+   return answer(JSON.stringify({disciplineIds:prompt.includes('同时理解底层原理')?[physicsId,engineeringId]:[engineeringId]}));
+  }
+  if(prompt.startsWith('只从机械与控制工程分科文档')){
+   const coolingId=prompt.match(/^(b\d+) 热流体工程 \/ 散热$/m)?.[1];
+   assert.ok(coolingId);
+   return answer(JSON.stringify({branchIds:[coolingId]}));
+  }
+  if(prompt.includes('你继续扮演'))return answer('在相同工况下比较设计。');
+  if(prompt.includes('你只扮演'))return answer(JSON.stringify({claim:'从当前视角解释散热。'}));
+  return answer(JSON.stringify({recap:'汇总基础原理与设计。'}));
+ }});
+ t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
+ const post=(route,body)=>fetch(engine.origin+route,{method:'POST',
+  headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const read=async response=>(await response.text()).trim().split('\n').map(JSON.parse).at(-1);
+ const mixed=await read(await post('/api/discuss',{mode:'levels',question:'怎么理解散热片设计，同时理解底层原理？'}));
+ assert.equal(mixed.done,true,JSON.stringify(mixed));
+ assert.doesNotMatch(seen.find(prompt=>prompt.includes('你只扮演「物理」')),/【物理学科文档】/);
+ assert.doesNotMatch(seen.find(prompt=>prompt.includes('你只扮演「机械与控制工程」')),/【机械与控制工程学科文档】/);
+ assert.match(seen.at(-1),/【本轮固定要求】[\s\S]*### 主持一 基本定位/);
+
+ const response=await post('/api/discuss',{mode:'levels',question:'散热片方案怎么设计？'});
+ const rows=(await response.text()).trim().split('\n').map(JSON.parse);
+ assert.equal(rows.at(-1).done,true,JSON.stringify(rows.at(-1)));
+ const id=rows[0].id;
+ const stored=await (await fetch(engine.origin+'/api/discussions/'+id)).json();
+ assert.deepEqual(stored.roles.map(role=>[role.disciplineId,role.name]),[[engineeringId,'机械与控制工程（散热）']]);
+ const round=await read(await post('/api/discuss/follow',{id,question:'怎样对照验证？'}));
+ assert.equal(round.done,true,JSON.stringify(round));
+ assert.match(seen.findLast(prompt=>prompt.includes('你只扮演')),/【本轮固定要求】/);
+ const single=await post('/api/followup',{id,role:stored.roles[0].id,question:'设计应先比较什么？'});
+ assert.equal(single.status,200);
+ assert.match(seen.at(-1),/【本轮固定要求】[\s\S]*不要 JSON/);
+});
+
 test('one group follow-up persists one user turn, lets disciplines respond in order, and closes with the moderator',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-group-follow-'));
  const seen=[];
  const start=()=>startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_url,options)=>{
-  const prompt=JSON.parse(options.body).messages.at(-1).content;seen.push(prompt);
+  const prompt=JSON.parse(options.body).messages.at(-1).content;
+  if(isPlanPrompt(prompt))return answer(planReply(['全局五 知识联想与探索机制','视角六 主张、证据与边界']));
+  seen.push(prompt);
   if(!prompt.includes('你只扮演'))return answer('{}');
   const law=prompt.includes('你只扮演「法学」'),follow=prompt.includes('【本轮追问】');
   return answer(JSON.stringify({claim:follow?(law?'本轮法律观点':'本轮经济观点'):(law?'首轮法律观点':'首轮经济观点'),premises:[],evidence:[],scope:'',uncertainty:''}));
@@ -169,6 +222,7 @@ test('old cross discussions hide the practice role and new follow-ups end with a
  let rolePrompts=0;
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_u,o)=>{
   const p=JSON.parse(o.body).messages.at(-1).content;
+  if(isPlanPrompt(p))return answer(planReply(['交叉一 核心定位','交叉三 根据交叉价值调整回答']));
   assert.doesNotMatch(p,/只属于旧角色的发言|落地视角/);
   if(p.includes('你只扮演')){rolePrompts++;return answer(JSON.stringify({claim:rolePrompts===1?'先解释语境。':'再比较变量。'}));}
   assert.match(p,/主持人[\s\S]*recap/);
@@ -189,4 +243,30 @@ test('old cross discussions hide the practice role and new follow-ups end with a
  assert.deepEqual(round.statements.map(s=>s.id),['humanities','science']);
  assert.equal(round.map.recap,'语境确定问题，变量帮助检验。');
  assert.equal(rolePrompts,2);
+});
+test('medicine in multi-view filters sub-disciplines first and every call carries the AI notice rule',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-medicine-'));
+ const seen=[],systems=[];
+ const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic'})},fetcher:async(_u,o)=>{
+  const body=JSON.parse(o.body),p=body.messages.at(-1).content;systems.push(body.messages[0].content);
+  if(isPlanPrompt(p))return answer(planReply(['全局五 知识联想与探索机制','视角六 主张、证据与边界']));
+  seen.push(p);
+  if(p.startsWith('从以下内置学科')){assert.match(p,/医科［医科］/);return answer(JSON.stringify({disciplineIds:['discipline-medicine','discipline-psychology']}));}
+  if(p.startsWith('只从医科分科文档')){
+   const endocrine=p.match(/^(b\d+) 临床医学 \/ 内分泌与代谢科$/m)?.[1];
+   assert.ok(endocrine,'医科文档应列出细分学科');
+   return answer(JSON.stringify({branchIds:[endocrine,'invented']}));
+  }
+  if(p.includes('你只扮演'))return answer(JSON.stringify({claim:p.match(/你只扮演「([^」]+)」/)?.[1]+'的参考观点'}));
+  return answer('{}');
+ }});
+ t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
+ const response=await fetch(engine.origin+'/api/discuss',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({mode:'branches',question:'糖尿病的形成机制是什么？'})});
+ const rows=(await response.text()).trim().split('\n').map(JSON.parse);
+ assert.equal(rows.at(-1).done,true,JSON.stringify(rows.at(-1)));
+ const discussion=await (await fetch(engine.origin+'/api/discussions/'+rows[0].id)).json();
+ assert.deepEqual(discussion.roles.map(role=>role.name),['医科（内分泌与代谢科）','心理学']);
+ assert.match(seen.find(p=>p.includes('你只扮演「医科（内分泌与代谢科）」')),/【医科发言要求】[\s\S]*先声明内容由 AI 生成/);
+ assert.match(seen.find(p=>p.includes('你只扮演「心理学」')),/【此前群聊消息】/);
+ assert.ok(systems.length>0&&systems.every(system=>/以下内容由 AI 生成，可能存在错误或遗漏/.test(system)&&/先筛选细分学科/.test(system)));
 });
