@@ -762,6 +762,9 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
 #pending-status { display:block; }
 #pending-status .model-reasoning { margin:4px 0; }
 .model-reasoning pre { max-height:340px; overflow:auto; margin:4px 0; padding:12px 16px; border-left:2px solid var(--rule); white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }
+.branch-reasoning:empty { display:none; }
+.branch-reasoning .model-reasoning { margin:0 0 8px; }
+.branch-reasoning summary { padding:4px 0; }
 
 /* Discussion content tools reuse the learning workspace's quiet action row. */
 .discussion-tools { display:flex; align-items:center; gap:8px; margin-inline-start:auto; }

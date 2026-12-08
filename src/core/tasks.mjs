@@ -32,6 +32,12 @@ export class TaskStore {
   list() { return [...this.tasks.values()].sort((a,b)=>b.updatedAt-a.updatedAt).map(t=>this.snapshot(t)); }
   update(t,patch={},event) {
     Object.assign(t,patch,{updatedAt:Date.now()});
+    if(event?.reasoningReset){
+      if(t.reasoning)delete t.reasoning[event.reasoningReset];
+      this.flush(t);
+      for(const fn of this.live.get(t.id)?.listeners||[])fn(event);
+      return;
+    }
     if(event?.reasoningDelta){
       const role=event.role||'answer';
       t.reasoning??={};

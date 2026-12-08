@@ -780,13 +780,20 @@ async function executeDiscussion(t,ctx) {
   const stage=(role,patch)=>{stages[role]={...stages[role],...patch};const status=(stages[role].name||'视角')+'（'+stages[role].position+'/'+roles.length+'）：'+(patch.status||'正在发言');mergeDiscussion(id,{stages});ctx.emit({stages,phase:'role',role,status},{progress:status,stages});};
   const ask=async(prompt,role)=>{
     ctx.check();if(fatal)throw fatal;
-    let raw='',lastPreview=0;
-    const run=ctx.track(runAgent({prompt,cwd:ROOT,images:role?t.input.images:[],onReasoning:(text,kind)=>ctx.emit({reasoningDelta:text,reasoningKind:kind,role:role||'moderator'}),onStatus:status=>{if(role)stage(role,{status});else ctx.emit({phase:'map',status},{progress:status});},onDelta:delta=>{
+    let raw='',lastPreview=0,lastReasoningSave=0;
+    const speaker=role||'moderator';
+    ctx.emit({reasoningReset:speaker});
+    mergeDiscussion(id,current=>{const reasoning={...current.reasoning};delete reasoning[speaker];return {...current,reasoning};});
+    const persistReasoning=()=>mergeDiscussion(id,current=>({...current,reasoning:{...current.reasoning,...t.reasoning}}));
+    const run=ctx.track(runAgent({prompt,cwd:ROOT,images:role?t.input.images:[],onReasoning:(text,kind)=>{
+      ctx.emit({reasoningDelta:text,reasoningKind:kind,role:speaker});
+      if(Date.now()-lastReasoningSave>250){lastReasoningSave=Date.now();persistReasoning();}
+    },onStatus:status=>{if(role)stage(role,{status});else ctx.emit({phase:'map',status},{progress:status});},onDelta:delta=>{
       t.timings.firstDeltaMs??=Date.now()-t.startedAt;
       raw+=delta;const preview=partialField(raw,role?'claim':'point');
       if(preview){t.timings.firstReadableMs??=Date.now()-t.startedAt;if(role&&Date.now()-lastPreview>200){lastPreview=Date.now();stage(role,{preview:preview.slice(0,240),status:'正在写发言'});}}
     }}));
-    runs.add(run);const r=await run.done;runs.delete(run);
+    runs.add(run);const r=await run.done;runs.delete(run);persistReasoning();
     ctx.check();
     if(r.error){const e=failed(r);if([400,401,403,404].includes(r.httpStatus)||['no_provider','credentials_unavailable'].includes(r.error)){fatal=e;for(const other of runs)other.kill();}throw e;}
     return r;
@@ -796,7 +803,7 @@ async function executeDiscussion(t,ctx) {
       ctx.check();
       const old=arr(d.statements).find(s=>s.id===role.id&&(!s.absent||s.passed));
       if(old){stage(role.id,{name:role.name,status:'已保存',done:true,queued:false});ctx.emit({statement:old});continue;}
-      stage(role.id,{name:role.name,status:'等待模型响应',queued:false});
+      stage(role.id,{name:role.name,status:'等待模型响应',queued:false,startedAt:Date.now()});
       try {
         let statement;
         for(let attempt=0;attempt<2&&!statement;attempt++){
@@ -820,8 +827,8 @@ async function executeDiscussion(t,ctx) {
     d=readJson(discussionFile(id));
     const present=discussionVoices(mode,arr(d.statements)).filter(s=>!s.absent);
     if(narrative&&present.length){
-      mergeDiscussion(id,{map:null,status:'completed',note:'',error:null});
-      return {id,map:null,note:''};
+      mergeDiscussion(id,current=>({...current,map:null,status:'completed',note:'',error:null,reasoning:{...current.reasoning,...t.reasoning}}));
+      return {id,map:null,note:'',reasoning:t.reasoning};
     }
     if(!present.length)throw new Error('没有有效发言，讨论尚未完成。');
     let map=d.map?moderatedMap(mode,d.map,present):null;
@@ -834,9 +841,9 @@ async function executeDiscussion(t,ctx) {
       }
       if(!map)throw new Error('发言已经保存，主持人整理尚未完成；可以继续。');
     }
-    mergeDiscussion(id,{map,status:'completed',note:'',error:null,reasoning:{...d.reasoning,...t.reasoning}});return {id,map,note:'',reasoning:t.reasoning};
+    mergeDiscussion(id,current=>({...current,map,status:'completed',note:'',error:null,reasoning:{...current.reasoning,...t.reasoning}}));return {id,map,note:'',reasoning:t.reasoning};
   }catch(e){
-    mergeDiscussion(id,{status:t.status==='running'?'failed':t.status,note:e.message,error:{message:e.message,httpStatus:e.httpStatus},reasoning:{...d.reasoning,...t.reasoning}});throw e;
+    mergeDiscussion(id,current=>({...current,status:t.status==='running'?'failed':t.status,note:e.message,error:{message:e.message,httpStatus:e.httpStatus},reasoning:{...current.reasoning,...t.reasoning}}));throw e;
   }
 }
 
@@ -1180,9 +1187,17 @@ async function executeGroupFollowup(t,ctx){
     updateGroupRound(id,t.id,patch);
     ctx.emit({round});
   };
-  const request=async prompt=>{
+  const request=async(prompt,role)=>{
     ctx.check();
-    const result=await ctx.track(runAgent({cwd:ROOT,prompt})).done;
+    let lastSave=0;
+    ctx.emit({reasoningReset:role,roundId:t.id});
+    const reasoning={...round.reasoning};delete reasoning[role];publish({reasoning});
+    const persistReasoning=()=>publish({reasoning:{...round.reasoning,...t.reasoning}});
+    const result=await ctx.track(runAgent({cwd:ROOT,prompt,onReasoning:(text,kind)=>{
+      ctx.emit({reasoningDelta:text,reasoningKind:kind,role,roundId:t.id});
+      if(Date.now()-lastSave>250){lastSave=Date.now();persistReasoning();}
+    }})).done;
+    persistReasoning();
     ctx.check();
     if(result.error)throw failed(result);
     return parseModelObject(result.text);
@@ -1201,13 +1216,13 @@ async function executeGroupFollowup(t,ctx){
       if(!names.has(roleId))continue;
       if(round.statements.some(item=>item.id===roleId))continue;
       const role=arr(d.roles).find(item=>item.id===roleId)||MODES[d.mode].roles.find(item=>item.id===roleId)||{id:roleId,name:names.get(roleId),care:'只回应当前追问',method:'承接对话并给出实质分析',ignore:'避免重复已有观点'};
-      publish({speaker:role.name});
+      publish({speaker:role.name,speakerRole:roleId,speakerStartedAt:Date.now()});
       const narrative=role.id===crossNarrator.id;
       const guide=narrative?readPrompt('cross-guidance'):role.disciplineId?readPrompt(role.disciplineId):d.mode==='levels'?arr(d.selectedDisciplineIds).map(id=>readPrompt(id)).join('\n\n'):'';
       const crossGuide=d.mode==='cross'&&!narrative?readPrompt('cross-guidance'):'';
       const allowPass=!!crossGuide&&round.statements.some(statement=>!statement.absent);
       const prompt=rolePrompt(d.mode,role,frozen,round.statements,d.mode==='cross'?'independent':'dialogue',guide,crossGuide,allowPass);
-      const statement=asStatement(role,await request(d.mode==='cross'?prompt:readPrompt('role-guidance')+'\n'+prompt),allowPass);
+      const statement=asStatement(role,await request(d.mode==='cross'?prompt:readPrompt('role-guidance')+'\n'+prompt,roleId),allowPass);
       if(!statement)throw Error(role.name+'暂时没有给出完整回答。');
       const statements=[...round.statements,statement];
       mergeDiscussion(id,current=>({...current,
@@ -1216,20 +1231,20 @@ async function executeGroupFollowup(t,ctx){
       publish({statements});
     }
     if(ids.includes(crossNarrator.id)){
-      publish({map:null,status:'completed',speaker:''});
+      publish({map:null,status:'completed',speaker:'',speakerRole:''});
       return {round};
     }
-    publish({speaker:'主持人'});
+    publish({speaker:'主持人',speakerRole:'moderator',speakerStartedAt:Date.now()});
     const mode=d.mode;
     const moderatorGuide=mode==='cross'?readPrompt('cross-guidance'):readPrompt('moderator-guidance');
     const present=discussionVoices(mode,round.statements).filter(statement=>!statement.absent);
-    const raw=await request(moderatorGuide+'\n【本轮追问】\n'+question+'\n'+mapPrompt(mode,present,mode==='cross'?'independent':'dialogue'));
+    const raw=await request(moderatorGuide+'\n【本轮追问】\n'+question+'\n'+mapPrompt(mode,present,mode==='cross'?'independent':'dialogue'),'moderator');
     if(!raw)throw Error('主持人还没整理完，可以继续这一轮。');
     const map=moderatedMap(mode,raw,present);
-    publish({map,status:'completed',speaker:''});
+    publish({map,status:'completed',speaker:'',speakerRole:''});
     return {round};
   }catch(error){
-    publish({status:t.status==='running'?'failed':t.status,speaker:'',note:safeError(error)});
+    publish({status:t.status==='running'?'failed':t.status,speaker:'',speakerRole:'',note:safeError(error)});
     throw error;
   }
 }

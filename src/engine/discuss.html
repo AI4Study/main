@@ -394,26 +394,38 @@ __SOURCES_SCRIPT__
   }
 
   // ---------- 画发言和地图 ----------
-  function branchShell(name,content,id='',role='',pending=false) {
+  function replaceMessages(host,html){
+    const open=new Set([...host.querySelectorAll('.branch-reasoning details[open]')].map(el=>el.parentElement.dataset.reasoningKey));
+    host.innerHTML=html;
+    for(const el of host.querySelectorAll('.branch-reasoning details'))if(open.has(el.parentElement.dataset.reasoningKey)){el.open=true;ThinkingStatus.followReasoning(el);}
+  }
+  function syncSpeakerReasoning(prefix,role,item){
+    const message=document.getElementById(prefix+role),host=message?.querySelector('.branch-reasoning');if(!host)return;
+    const clock=host.querySelector('[data-thinking]');
+    const state=message.dataset.generating==='true'?{started:Number(clock?.dataset.thinking)||Date.now(),phase:clock?.dataset.thinkingPhase||'正在思考并组织语言'}:undefined;
+    ThinkingStatus.update(host,item,null,state);
+  }
+  function branchShell(name,content,id='',role='',pending=false,reasoning=null,state=null) {
     const tone=name==='主持人'?0:Array.from(name||'').reduce((sum,char)=>sum+char.codePointAt(0),0)%3;
-    return '<article class="branch-message" data-avatar-tone="'+tone+'"'+(id?' id="'+esc(id)+'"':'')+(role?' data-role="'+esc(role)+'"':'')+'><span class="branch-avatar" aria-hidden="true">'+esc(Array.from(name||'学')[0])+'</span><div class="branch-message-main">'+'<span class="branch-nickname">'+esc(name)+'</span>'+(pending?'<p class="branch-thinking" role="status">正在思考并组织语言</p>':'')+(content?'<div class="branch-bubble">'+content+'</div>':'')+'</div></article>';
+    const thinking=ThinkingStatus.reasoningHTML(reasoning,null,pending?(state||{started:Date.now(),phase:'正在等待模型响应'}):undefined);
+    return '<article class="branch-message" data-avatar-tone="'+tone+'"'+(id?' id="'+esc(id)+'"':'')+(role?' data-role="'+esc(role)+'"':'')+(pending?' data-generating="true"':'')+'><span class="branch-avatar" aria-hidden="true">'+esc(Array.from(name||'学')[0])+'</span><div class="branch-message-main">'+'<span class="branch-nickname">'+esc(name)+'</span><div class="branch-reasoning" data-reasoning-key="'+esc(id||role)+'">'+thinking+'</div>'+(content?'<div class="branch-bubble">'+content+'</div>':'')+'</div></article>';
   }
   function branchUserMessage(text) {
     return '<article class="branch-message user"><div class="branch-message-main"><div class="branch-bubble"><p>'+esc(text)+'</p></div></div><span class="branch-avatar branch-user-avatar" aria-hidden="true">我</span></article>';
   }
-  function branchCard(s,prefix='s-') {
+  function branchCard(s,prefix='s-',reasoning=saved.reasoning) {
     if(s.absent||mode==='cross'&&s.id==='practice')return '';
     const field=(name,index,value)=>'<span data-evidence id="'+esc(prefix+s.id)+'-'+name+'-'+index+'">'+StudyMath.inline(value)+'</span>';
     const claim=SourceUI.dialogueText(s.claim),scope=SourceUI.dialogueText(s.scope);
-    if(s.id==='cross-answer')return branchShell(s.name,'<div class="md claim">'+StudyMath.markdown(claim)+'</div>',prefix+s.id,s.id);
+    if(s.id==='cross-answer')return branchShell(s.name,'<div class="md claim">'+StudyMath.markdown(claim)+'</div>',prefix+s.id,s.id,false,reasoning?.[s.id]);
     const evidence=arr(s.evidence).map((value,index)=>{
       const text=SourceUI.dialogueText(value);
       return text.trim()?'<p>'+field('evidence',index,text)+'</p>':'';
     }).join('');
-    return branchShell(s.name,'<p class="claim">'+field('claim',0,claim)+'</p>'+evidence+(scope.trim()?'<p class="branch-scope"><strong>适用条件</strong>：'+field('scope',0,scope)+'</p>':''),prefix+s.id,s.id);
+    return branchShell(s.name,'<p class="claim">'+field('claim',0,claim)+'</p>'+evidence+(scope.trim()?'<p class="branch-scope"><strong>适用条件</strong>：'+field('scope',0,scope)+'</p>':''),prefix+s.id,s.id,false,reasoning?.[s.id]);
   }
   function showStatements(list) {
-    $('grid').innerHTML=arr(list).map(statement=>branchCard(statement)).join('');
+    replaceMessages($('grid'),arr(list).map(statement=>branchCard(statement)).join(''));
     locateSource();
     renderBranchFollowups();
     quickList();
@@ -436,23 +448,25 @@ __SOURCES_SCRIPT__
       '<div class="perspective-claim"><span class="relation-type">'+title+'</span><p>'+esc(SourceUI.dialogueText(point.point))+'</p>'+
       '<button type="button" class="linkish branch-map-follow" data-map-follow>就这条追问</button></div></li>';
   }
-  function moderatorMessage(map,prefix,statements){
+  function moderatorMessage(map,prefix,statements,reasoning=saved.reasoning){
     const recap=map.recap?'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(map.recap))+'</div>':'';
     const content=(mode==='cross'||mode==='levels'?recap:'')+mapContent(map,prefix,statements);
-    return branchShell('主持人',content,prefix+'moderator','moderator');
+    return branchShell('主持人',content,prefix+'moderator','moderator',false,reasoning?.moderator);
   }
   function showMap(map) {
     saved.map=map||null;
     const container=$('map');
-    container.hidden=!map;
-    container.innerHTML=map?moderatorMessage(map,'s-',arr(window.__statements)):'';
+    const partial=!map&&saved.reasoning?.moderator?.text;
+    container.hidden=!map&&!partial;
+    replaceMessages(container,map?moderatorMessage(map,'s-',arr(window.__statements)):partial?branchShell('主持人','','s-moderator','moderator',false,saved.reasoning.moderator):'');
     quickList();
   }
   function showPendingModerator(){
     const container=$('map');
     if(container.querySelector('[data-pending-moderator]'))return;
     container.hidden=false;
-    container.innerHTML=branchShell('主持人','','moderator-pending','',true);
+    saved.moderatorStartedAt??=Date.now();
+    replaceMessages(container,branchShell('主持人','','s-moderator','moderator',true,saved.reasoning?.moderator,{started:saved.moderatorStartedAt,phase:'主持人正在整理讨论'}));
     const article=container.querySelector('.branch-message');
     if(article)article.dataset.pendingModerator='';
     article?.scrollIntoView({block:'nearest'});
@@ -460,8 +474,7 @@ __SOURCES_SCRIPT__
   function clearPendingModerator(){
     const container=$('map');
     if(!container.querySelector('[data-pending-moderator]'))return;
-    container.innerHTML='';
-    container.hidden=true;
+    showMap(null);
   }
   function mapContent(map,prefix='s-',statements=[]) {
     const cross=mode==='cross';
@@ -851,16 +864,16 @@ __SOURCES_SCRIPT__
       else groups.push({question:item.question,replies:[item]});
       return groups;
     },[]);
-    box.innerHTML=legacy.map(group=>branchUserMessage(group.question)+group.replies.map(item=>
+    replaceMessages(box,legacy.map(group=>branchUserMessage(group.question)+group.replies.map(item=>
       branchShell(statements.find(s=>s.id===item.role)?.name||item.role,'<div class="md">'+StudyMath.markdown(SourceUI.dialogueText(item.text))+'</div>','f-'+item.id,item.role)).join('')).join('')+
       arr(saved.rounds).map(round=>{
         const prefix='r-'+round.id+'-';
         const busy=round.status==='running';
-        return branchUserMessage(round.question)+arr(round.statements).map(item=>branchCard(item,prefix)).join('')+
-          (round.map?'<section class="branch-round-map">'+moderatorMessage(round.map,prefix,round.statements)+'</section>':'')+
-          (busy?branchShell(round.speaker||'群聊','',prefix+'pending','',true):'')+
+        return branchUserMessage(round.question)+arr(round.statements).map(item=>branchCard(item,prefix,round.reasoning)).join('')+
+          (round.map?'<section class="branch-round-map">'+moderatorMessage(round.map,prefix,round.statements,round.reasoning)+'</section>':'')+
+          (busy&&round.speakerRole&&!arr(round.statements).some(item=>item.id===round.speakerRole)?branchShell(round.speaker||'群聊','',prefix+round.speakerRole,round.speakerRole,true,round.reasoning?.[round.speakerRole],{started:round.speakerStartedAt,phase:round.speakerRole==='moderator'?'主持人正在整理讨论':'正在思考并组织语言'}):'')+
           (['failed','cancelled','interrupted'].includes(round.status)?'<p class="branch-round-retry">'+esc(round.note||'这轮尚未完成。')+' <button type="button" class="chat-text-button" data-group-resume="'+esc(round.id)+'">继续生成</button></p>':'');
-      }).join('');
+      }).join(''));
     const select=$('branch-follow-role'),previous=select.value;
     select.closest('label').hidden=statements.some(statement=>statement.id==='cross-answer');
     select.replaceChildren(new Option(mode==='branches'?'全体学科':'全体成员','__all__'),...statements.map(statement=>new Option(statement.name,statement.id)));
@@ -888,7 +901,13 @@ __SOURCES_SCRIPT__
       const r=await response;
       if(!r.ok||!r.body)throw Error((await r.json().catch(()=>({}))).message||'追问暂时未发送。');
       const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
-      let buffer='';
+      let buffer='';const reasoning={};
+      const updateRoundReasoning=role=>{
+        const round=arr(saved.rounds).find(item=>item.id===groupWatching);if(!round)return;
+        round.reasoning={...round.reasoning};
+        if(reasoning[role])round.reasoning[role]=reasoning[role];else delete round.reasoning[role];
+        syncSpeakerReasoning('r-'+round.id+'-',role,reasoning[role]);
+      };
       while(true){
         const {value,done}=await reader.read();
         if(done)break;
@@ -900,8 +919,11 @@ __SOURCES_SCRIPT__
           if(!line.trim())continue;
           const event=JSON.parse(line);
           if(event.taskId)groupWatching=event.taskId;
+          if(event.reasoningReset){delete reasoning[event.reasoningReset];updateRoundReasoning(event.reasoningReset);}
+          if(event.reasoning)for(const [role,item] of Object.entries(event.reasoning)){reasoning[role]=item;updateRoundReasoning(role);}
+          if(event.reasoningDelta){const role=event.role,old=reasoning[role]||{text:''};reasoning[role]={text:(old.text+event.reasoningDelta).slice(0,30000),kind:event.reasoningKind||'reasoning'};updateRoundReasoning(role);}
           if(event.round){
-            const round=event.round;
+            const round={...event.round,reasoning:{...event.round.reasoning,...reasoning}};
             const nearBottom=window.scrollY+innerHeight>=document.documentElement.scrollHeight-100;
             const rounds=arr(saved.rounds).slice(),index=rounds.findIndex(item=>item.id===round.id);
             if(index<0)rounds.push(round);else rounds[index]=round;
@@ -998,7 +1020,7 @@ __SOURCES_SCRIPT__
     renderDiscussionSources();
     showStatements(saved.statements);
     showMap(saved.map);
-    if(saved.reasoning){const host=document.createElement('div');host.id='discussion-reasoning';for(const [role,item] of Object.entries(saved.reasoning)){const wrap=document.createElement('div');wrap.innerHTML=ThinkingStatus.reasoningHTML(item);const details=wrap.firstElementChild;if(details){details.dataset.role=role;details.querySelector('summary').append(' · '+(role==='moderator'?'主持人':saved.roles?.find(r=>r.id===role)?.name||role));host.append(details);}}$('status').after(host);}
+
   } else {
     window.__statements = [];
   }
@@ -1008,22 +1030,16 @@ __SOURCES_SCRIPT__
     ThinkingStatus.start($('status'),startedAt);
     $('stop').onclick=async()=>{if(taskId)await fetch('/api/tasks/'+taskId+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});};
     const statements=arr(saved.statements).slice();
-    const previews={},reasoning={};
-    let reasoningHost=$('discussion-reasoning');
-    if(!reasoningHost){reasoningHost=document.createElement('div');reasoningHost.id='discussion-reasoning';$('status').after(reasoningHost);}
-    reasoningHost.replaceChildren();
-    const showReasoning=(role,item)=>{
-      let details=[...reasoningHost.children].find(el=>el.dataset.role===role);
-      if(!details){const wrap=document.createElement('div');wrap.innerHTML=ThinkingStatus.reasoningHTML(item);details=wrap.firstElementChild;if(!details)return;details.dataset.role=role;const name=role==='moderator'?'主持人':saved.roles?.find(r=>r.id===role)?.name||role;details.querySelector('summary').append(' · '+name);reasoningHost.append(details);}
-      else ThinkingStatus.updateReasoningText(details,item);
-    };
+    const previews={...saved.stages};
+    saved.reasoning??={};
+    const reasoning=saved.reasoning;
     function renderStages(stages){
-      $('grid').querySelectorAll('[data-pending-role]').forEach(article=>article.remove());
+      let html=statements.map(statement=>branchCard(statement)).join('');
       for(const [id,st] of Object.entries(stages))if((mode!=='cross'||id!=='practice')&&!statements.some(s=>s.id===id)){
-        if(st.queued||st.done||st.failed)continue;
-        const wrapper=document.createElement('div');wrapper.innerHTML=branchShell(st.name||id,'','','',true);
-        const article=wrapper.firstElementChild;article.dataset.pendingRole=id;$('grid').append(article);
+        if(st.queued)continue;
+        html+=branchShell(st.name||id,'','s-'+id,id,!st.failed&&!st.done,reasoning[id],{started:st.startedAt||startedAt,phase:st.status||'正在等待模型响应'});
       }
+      replaceMessages($('grid'),html);
     }
     try {
       const r=await response;if(!r.ok||!r.body){const j=await r.json().catch(()=>({}));throw Error(j.message||'无法读取讨论进度');}
@@ -1046,11 +1062,12 @@ __SOURCES_SCRIPT__
               document.dispatchEvent(new Event('chat-history-changed'));
             }
           }
-          if(o.reasoning)for(const [role,item] of Object.entries(o.reasoning)){reasoning[role]=item;showReasoning(role,item);}
-          if(o.reasoningDelta){const role=o.role||'answer',old=reasoning[role]||{text:''};reasoning[role]={text:(old.text+o.reasoningDelta).slice(0,30000),kind:o.reasoningKind||'reasoning'};showReasoning(role,reasoning[role]);}
+          if(o.reasoningReset){delete reasoning[o.reasoningReset];syncSpeakerReasoning('s-',o.reasoningReset,null);}
+          if(o.reasoning)for(const [role,item] of Object.entries(o.reasoning)){reasoning[role]=item;syncSpeakerReasoning('s-',role,item);}
+          if(o.reasoningDelta){const role=o.role||'answer',old=reasoning[role]||{text:''};reasoning[role]={text:(old.text+o.reasoningDelta).slice(0,30000),kind:o.reasoningKind||'reasoning'};syncSpeakerReasoning('s-',role,reasoning[role]);}
           if(o.status)ThinkingStatus.start($('status'),startedAt,o.phase==='map'?'主持人正在整理讨论':o.status);
           if(o.phase==='map'&&!o.done)showPendingModerator();
-          if(o.stages){Object.assign(previews,o.stages);renderStages(previews);}
+          if(o.stages){Object.assign(previews,o.stages);saved.stages=previews;renderStages(previews);}
           if(o.statement){
             const i=statements.findIndex(s=>s.id===o.statement.id);
             if(i>=0)statements[i]=o.statement;else statements.push(o.statement);
@@ -1078,7 +1095,7 @@ __SOURCES_SCRIPT__
       selectedFiles=window.FileUI?.selection()||[];
     }catch(e){$('status').textContent=e.message;return;}
     epoch++;currentId='';taskId='';discussionRunning=true;saved.question=question;saved.mode=mode;saved.temporary=isTemporary();saved.interaction=mode==='cross'?'independent':'dialogue';followups=[];
-    for(const key of ['id','statements','followups','rounds','summary','accepted','integrations','map','note','taskId','sources','sourceContext','summaryRevision','summaryStale'])delete saved[key];
+    for(const key of ['id','statements','followups','rounds','summary','accepted','integrations','map','note','taskId','sources','sourceContext','summaryRevision','summaryStale','reasoning','moderatorStartedAt','stages'])delete saved[key];
     window.__statements=[];document.querySelector('main.page').dataset.sourceRecord='';$('grid').innerHTML='';$('map').hidden=true;$('map').innerHTML='';$('branch-followups').hidden=true;$('branch-follow').hidden=true;
     quickCtx=null;quickSessions=new Map();hideQuick();quickList();
     watchDiscussion(fetch('/api/discuss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,mode,workspaceId:saved.temporary?'':window.ProjectUI?.workspaceId,temporary:saved.temporary,files:selectedFiles,material:$('material').value.trim(),materialIds:[...$('inherited-materials').querySelectorAll('[data-project-material]:checked')].map(x=>x.dataset.projectMaterial),origin:origin?.slug?origin:null})}),epoch,Date.now(),selectedFiles);
