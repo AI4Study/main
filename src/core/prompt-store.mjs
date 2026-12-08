@@ -1,6 +1,7 @@
 import fs from 'node:fs';import path from 'node:path';
 import {DISCIPLINE_PROMPTS} from './disciplines.mjs';
 export const PROMPTS=[
+ {id:'response-presentation',name:'正文与公式排版',description:'统一 Markdown 段落、独立公式与符号说明，保留调用方的输出协议'},
  {id:'guided-tutor',name:'循序渐进教学',description:'主线、学习分支与复述的教学规则；提示、重试、揭晓和换目标均在这里修改，输出协议由程序管理'},
  {id:'answer-spec',name:'普通图解讲解与复述',description:'未开启循序渐进模式的图解和复述输出约定；循序渐进模式请修改“循序渐进教学”'},
  {id:'topic-spec',name:'学习主题开题',description:'标题、底稿与起步问题'},

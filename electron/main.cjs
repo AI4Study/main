@@ -19,6 +19,12 @@ async function importFolder(){const result=await dialog.showOpenDialog(BrowserWi
 async function storageWait(operation){let timer;try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('系统安全存储暂时无法读取，请检查 macOS 钥匙串授权后重新连接')),15000);})]);}finally{clearTimeout(timer);}}
 async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData');if(process.argv.includes('--window-smoke')&&(!process.env.VIBE_STUDIO_DATA||process.platform!=='win32'))throw Error('窗口检查必须使用Windows隔离目录');const {ProviderVault}=await import('../src/core/credentials.mjs');const {PromptStore}=await import('../src/core/prompt-store.mjs');const {desktopHTTP,desktopHome}=await import('../src/desktop/http.mjs');const {startLearningEngine}=await import('../src/engine/serve.mjs');
  provider=new ProviderVault(root,{description:'系统加密存储（safeStorage）',encrypt:key=>{if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend()==='basic_text'))throw new Error('系统安全存储不可用，密钥未保存');return safeStorage.encryptString(key).toString('base64');},decrypt:encrypted=>safeStorage.decryptString(Buffer.from(encrypted,'base64')),encryptAsync:async key=>{if(!await storageWait(safeStorage.isAsyncEncryptionAvailable()))throw Error('系统安全存储不可用，密钥未保存');return (await storageWait(safeStorage.encryptStringAsync(key))).toString('base64');},decryptAsync:async encrypted=>(await storageWait(safeStorage.decryptStringAsync(Buffer.from(encrypted,'base64')))).result});prompts=new PromptStore(root);
+ if(process.argv.includes('--evaluate-learning')){
+  if(!process.env.VIBE_STUDIO_DATA)throw Error('学习评估必须使用隔离的数据目录');
+  const {evaluateLearning}=await import('../src/desktop/evaluate-learning.mjs');
+  const result=await evaluateLearning({config:await provider.configAsync(),root:path.join(root,'evaluation'),fetcher:(url,options)=>net.fetch(url,options),onProgress:message=>process.stdout.write(message+'\n')});
+  process.stdout.write(JSON.stringify(result)+'\n');app.exit(0);return;
+ }
  if(process.argv.includes('--compare-modes')){
   if(!process.env.VIBE_STUDIO_DATA)throw Error('对照测试必须使用隔离的数据目录');
   const {compareModes}=await import('../src/desktop/compare-modes.mjs');
@@ -64,7 +70,7 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
   const report=await require('./window-smoke.cjs')(main,nativeTheme,root);process.stdout.write(JSON.stringify(report)+'\n');quitting=true;workspaceFolders.close();await engine.close();app.exit(0);
  }
 }
-if(!app.requestSingleInstanceLock())app.quit();else{app.on('second-instance',()=>showMain());app.whenReady().then(boot).catch(e=>{if(process.argv.includes('--compare-modes')||process.argv.includes('--window-smoke'))process.stderr.write(e.message+'\n');else dialog.showErrorBox('启动失败',e.message);app.exit(1);});app.on('activate',()=>{if(!quitting)showMain();});app.on('window-all-closed',()=>{});app.on('before-quit',event=>{if(!engine)return;event.preventDefault();if(quitting)return;quitting=true;workspaceFolders?.close();finishQuit(engine,globalShortcut,app);});}
+if(!app.requestSingleInstanceLock())app.quit();else{app.on('second-instance',()=>showMain());app.whenReady().then(boot).catch(e=>{if(process.argv.includes('--compare-modes')||process.argv.includes('--evaluate-learning')||process.argv.includes('--window-smoke'))process.stderr.write(e.message+'\n');else dialog.showErrorBox('启动失败',e.message);app.exit(1);});app.on('activate',()=>{if(!quitting)showMain();});app.on('window-all-closed',()=>{});app.on('before-quit',event=>{if(!engine)return;event.preventDefault();if(quitting)return;quitting=true;workspaceFolders?.close();finishQuit(engine,globalShortcut,app);});}
 
 // The local Mac installer requests a graceful exit before replacing the app bundle.
 if(process.platform==='darwin')process.on('SIGTERM',()=>app.quit());

@@ -45,7 +45,7 @@ const messageText=message=>message.content.filter(block=>block.type==='text').ma
 export const providerRoute=config=>config.protocol==='responses'?RESPONSES:CHAT;
 
 export function withModelProvider(config,options,run) {
-  return configuredRequest.run({config,fetcher:options.fetcher??fetch,onStatus:options.onStatus??(()=>{}),images:options.images??[]},run);
+  return configuredRequest.run({config,fetcher:options.fetcher??fetch,onStatus:options.onStatus??(()=>{}),onReasoning:options.onReasoning??(()=>{}),images:options.images??[]},run);
 }
 
 export async function attachLlm(context,fibers=null) {
@@ -106,7 +106,7 @@ class StudioAdapter extends LlmAdapter {
   }
 
   async *stream(options) {
-    const {config,fetcher,onStatus,images}=configuredRequest.getStore();
+    const {config,fetcher,onStatus,onReasoning,images}=configuredRequest.getStore();
     const requestImages=options.purpose==='compaction'?[]:images;
     const {protocol,body}=wireBody(options,requestImages);
     onStatus('正在连接模型服务');
@@ -117,7 +117,7 @@ class StudioAdapter extends LlmAdapter {
     if(!response.ok)throw providerFailure(response.status,requestImages);
     onStatus('服务已响应，等待正文');
     const streaming=(response.headers.get('content-type')||'').includes('text/event-stream');
-    let ended=!streaming,finish={kind:'stop'},length=0,thinking=false;
+    let ended=!streaming,finish={kind:'stop'},length=0,thinking=false,reasoningLength=0;
     const packets=streaming?sseData(response.body):[await response.json()];
     for await(const packet of packets){
       if(packet==='[DONE]'){ended=true;break;}
@@ -132,9 +132,24 @@ class StudioAdapter extends LlmAdapter {
         thinking=true;
         onStatus('正在思考并组织语言');
       }
+      const reason=streaming
+        ? (protocol==='responses' ? /^(?:response\.reasoning_text|response\.reasoning_summary_text)\.delta$/.test(data.type||'')?data.delta:'' : choice?.delta?.reasoning_content)
+        : choice?.message?.reasoning_content;
+      if(typeof reason==='string'&&reason&&reasoningLength<30000){
+        const text=reason.slice(0,30000-reasoningLength);reasoningLength+=text.length;
+        onReasoning(text,data.type==='response.reasoning_summary_text.delta'?'summary':'reasoning');
+      }
+      if(!streaming&&protocol==='responses')for(const item of data.output||[]){
+        if(item.type!=='reasoning')continue;
+        for(const block of [...(item.content||[]),...(item.summary||[])]){
+          if(!['reasoning_text','summary_text'].includes(block.type)||typeof block.text!=='string'||reasoningLength>=30000)continue;
+          const text=block.text.slice(0,30000-reasoningLength);reasoningLength+=text.length;
+          onReasoning(text,block.type==='summary_text'?'summary':'reasoning');
+        }
+      }
       const delta=streaming
         ? protocol==='responses' ? (data.type==='response.output_text.delta'?data.delta:'') : choice?.delta?.content
-        : choice?.message?.content??data.output?.flatMap(item=>item.content||[]).map(block=>block.text||'').join('');
+        : choice?.message?.content??data.output?.filter(item=>item.type!=='reasoning').flatMap(item=>item.content||[]).map(block=>block.text||'').join('');
       if(typeof delta==='string'&&delta){
         if(!length)onStatus('正在接收正文');
         length+=delta.length;
@@ -152,7 +167,7 @@ class StudioAdapter extends LlmAdapter {
 
 let sharedLlm;
 export async function complete(config,{
-  system,user,history=[],signal,onDelta=()=>{},onStatus=()=>{},onUsage=()=>{},fast=false,images=[],
+  system,user,history=[],signal,onDelta=()=>{},onStatus=()=>{},onReasoning=()=>{},onUsage=()=>{},fast=false,images=[],
 },fetcher=fetch){
   if(!config.apiKey||!config.model)throw Error('请先在设置中填写模型名称和API密钥');
   if(!Array.isArray(images)||images.length>6||images.some(i=>!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(i.url)||i.url.length>8e6))throw Error('图片输入无效或过大');
@@ -169,7 +184,7 @@ export async function complete(config,{
       messages:[...history,{role:'user',content:[textBlock(user)]}],
       signal:signal?AbortSignal.any([signal,timeout]):timeout,
     };
-    await withModelProvider(config,{fetcher,onStatus,images},async()=>{
+    await withModelProvider(config,{fetcher,onStatus,onReasoning,images},async()=>{
       for await(const chunk of llm.stream(options)){
         assembler.push(chunk);
         if(chunk.type==='text-delta')onDelta(chunk.text);

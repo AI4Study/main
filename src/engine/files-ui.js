@@ -206,7 +206,7 @@
   $('.file-preview').innerHTML=`<h3>${esc(d.name)}</h3><p>${esc(fileLabel(d))}${parsed?' · '+esc(parsed.tool):''}${parsed?.pageCount?' · '+parsed.pageCount+' 页':''}${d.relativePath?' · '+esc(d.relativePath):''}</p><a href="${base}&name=original" download>下载原文件</a> ${d.opaque?'':'<button data-parse="'+id+'">重新解析</button>'}${d.error?'<p class="file-error">'+esc(d.error)+'</p>':''}`+
   (parsed?`<div class="file-warnings">${parsed.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')}</div><label class="file-range">搜索范围（来源编号，如 1,3-5；留空搜索整份）<input id="file-unit-range" value="${esc((selected[id]?.units||[]).join(','))}" placeholder="全部"></label><p>${parsed.pageCount?'可以直接问“第 350 页的图表示什么？”。':''}回答下方会标注本次实际读取的来源。</p>`+
    (d.ext==='pdf'?'<label class="file-range">PDF 视觉预览页（最多 8 页）<input id="file-pdf-pages" placeholder="例如 4-6"></label><button data-pages="'+id+'">生成这些页的预览</button>':'')+
-   (parsed.images.length?'<button data-ocr="'+id+'">模型识图 / OCR</button><div class="file-images">'+parsed.images.map(im=>'<figure><img loading="lazy" src="'+base+'&name='+im.name+'" alt="'+esc(im.label)+'"><figcaption>'+esc(im.label)+'</figcaption></figure>').join('')+'</div>':'')+
+   ((d.ext==='pdf'||parsed.images.length)?'<button data-ocr="'+id+'">逐页识图 / OCR（所选范围或预览页）</button>'+(d.ext==='pdf'&&parsed.pageCount<=120?'<button data-read-all="'+id+'">逐页读整份 PDF（'+parsed.pageCount+' 页，最多 '+parsed.pageCount+' 次模型请求）</button>':d.ext==='pdf'?'<p>整份超过 120 页，请用上方来源范围分批识图；每页完成后保存，下次可跳过已读页。</p>':'')+'<div class="file-images">'+parsed.images.map(im=>'<figure><img loading="lazy" src="'+base+'&name='+im.name+'" alt="'+esc(im.label)+'"><figcaption>'+esc(im.label)+'</figcaption></figure>').join('')+'</div>':'')+
    '<div class="file-extracted"></div><button type="button" data-more-units>再显示 20 条来源</button>':d.opaque?'<p>原文件可下载。模型只能看到文件名，无法读取这个格式的内容。</p>':'<p>解析完成后，这里会显示按来源组织的文字与图片。</p>');
   shownUnits=0;
   if(parsed)appendUnits();
@@ -312,9 +312,9 @@
    if(Object.hasOwn(b.dataset,'moreUnits'))appendUnits();
    if(b.dataset.preview)await preview(b.dataset.preview);
    if(b.dataset.remove){await call(route(b.dataset.remove),{},'DELETE');delete selected[b.dataset.remove];persist();if(detailId===b.dataset.remove){detailId='';$('.file-preview').innerHTML='<p>文件已移入可恢复的已删除文件夹。</p>';}await reloadAfterChange();}
-   for(const [key,action] of [['parse','parse'],['pages','parse'],['ocr','ocr']])if(b.dataset[key]){
+   for(const [key,action] of [['parse','parse'],['pages','parse'],['ocr','ocr'],['readAll','ocr']])if(b.dataset[key]){
     const pages=key==='pages'?range($('#file-pdf-pages').value):[];if(key==='pages'&&(!pages.length||pages.length>8))throw Error('请选择 1–8 个 PDF 页码');
-    b.disabled=true;await call(route(b.dataset[key],action),{pages,units:selected[b.dataset[key]]?.units||[]});if(action==='ocr'&&window.ThinkingStatus)ThinkingStatus.start($('.file-message'));
+    b.disabled=true;await call(route(b.dataset[key],action),{pages,readAll:key==='readAll',units:selected[b.dataset[key]]?.units||[]});if(action==='ocr'&&window.ThinkingStatus)ThinkingStatus.start($('.file-message'));
     else message(action==='ocr'?'已提交识图任务。':'已提交本机解析任务。');
     await refresh();b.disabled=false;
    }

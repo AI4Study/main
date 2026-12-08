@@ -67,7 +67,7 @@ window.VibeUI = {
     const form = document.getElementById('provider-form');
     const controller = window.VibeConnection.mount({
       form, fields:{baseUrl:'base',model:'model',apiKey:'key',protocol:'protocol',reasoningEffort:'reasoning',timeoutSeconds:'timeout'},
-      saveButton:document.getElementById('provider-save'), connectButton:document.getElementById('provider-test'), clearButton:document.getElementById('provider-clear'), note:document.getElementById('provider-note')
+      saveButton:document.getElementById('provider-save'), connectButton:document.getElementById('provider-test'), clearButton:document.getElementById('provider-clear'), note:document.getElementById('provider-note'), onSaved:close
     });
     await controller.load();
     try{const {mountPromptEditor}=await import('/prompt-editor.js');mountPromptEditor(overlay.querySelector('.settings-dialog'));}

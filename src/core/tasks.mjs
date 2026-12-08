@@ -32,6 +32,16 @@ export class TaskStore {
   list() { return [...this.tasks.values()].sort((a,b)=>b.updatedAt-a.updatedAt).map(t=>this.snapshot(t)); }
   update(t,patch={},event) {
     Object.assign(t,patch,{updatedAt:Date.now()});
+    if(event?.reasoningDelta){
+      const role=event.role||'answer';
+      t.reasoning??={};
+      const item=t.reasoning[role]??={text:'',kind:event.reasoningKind==='summary'?'summary':'reasoning'};
+      item.text=(item.text+event.reasoningDelta).slice(0,30000);
+      const l=this.live.get(t.id);
+      if(l&&!l.timer)l.timer=setTimeout(()=>{l.timer=null;this.flush(t);},200);
+      for(const fn of l?.listeners||[])fn(event);
+      return;
+    }
     if(event?.delta) {
       t.text+=event.delta;
       t.timings.firstDeltaMs ??= Date.now()-t.startedAt;
@@ -76,6 +86,7 @@ export class TaskStore {
     const send=o=>{if(!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(o)+'\n');};
     send({taskId:t.id,id:t.meta.discussionId,sources:t.meta.qa?.sources});
     if(t.text)send({delta:t.text});
+    if(t.reasoning)send({reasoning:t.reasoning});
     for(const e of t.events)if(!e.done&&!e.error)send(e);
     const l=this.live.get(t.id);
     if(l){l.listeners.add(send);res.on('close',()=>l.listeners.delete(send));await l.done;l.listeners.delete(send);}

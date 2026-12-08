@@ -155,6 +155,7 @@ select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cur
 .answer-actions .linkish { min-height:32px; }
 .guide-next { margin: 4px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .guide-next h2 { margin: 0 0 8px; font: 400 15.5px/1.75 var(--f-body); color: var(--ink); }
+.guide-choice-description { display:block; margin-top:4px; font-size:13px; line-height:1.65; color:var(--ink-2); font-weight:400; }
 .guide-next #guide-current { margin: -2px 0 8px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
 .guide-options { display: grid; gap: 4px; }
 .guide-choice, .guide-other { display: flex; align-items: flex-start; gap: 9px; min-height: 36px; padding: 7px 10px; border-radius: 8px; font-size: 15.5px; line-height: 1.55; overflow-wrap: anywhere; color: var(--ink); }
@@ -1303,6 +1304,15 @@ __SOURCES_SCRIPT__
           // 每来一小段就重画，一帧最多画一次
           if (!p.frame) p.frame = requestAnimationFrame(() => { p.frame = 0; if (S.pending === p) renderPending(); });
         },
+        onReasoning:item=>{
+          p.reasoning=item;
+          const host=$('pending-status');
+          if(host){
+            let details=host.querySelector('.model-reasoning');
+            if(!details){host.insertAdjacentHTML('beforeend',ThinkingStatus.reasoningHTML(item));}
+            else details.querySelector('pre').textContent=item.text;
+          }
+        },
         onStatus: (status, reset) => {
           p.status=status;
           LearningStatus.start($('pending-status')?.querySelector('[data-thinking]'),p.started,status);
@@ -1310,7 +1320,7 @@ __SOURCES_SCRIPT__
         },
       });
       const objs = parseObjects(r.text);
-      Object.assign(p,{sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideBridge:r.guideBridge,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
+      Object.assign(p,{reasoning:r.reasoning||p.reasoning,sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideBridge:r.guideBridge,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
       await settle(p, r.blocks || toBlocks(objs, objs.length ? '' : r.text));
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
@@ -1338,7 +1348,7 @@ __SOURCES_SCRIPT__
     S.pending = null;
     S.guideDraft = null;
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideBridge:p.guideBridge,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
+    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, reasoning:p.reasoning, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideBridge:p.guideBridge,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
     if (firstInThread && p.retention) qa.retention = p.retention;
     if(p.replacing){
@@ -1394,15 +1404,15 @@ __SOURCES_SCRIPT__
   function learningChoices(qa) {
     const options = arr(qa.guideOptions).filter(option => option?.label && option?.prompt);
     return options.length ? options : [
-      {label:'继续学',prompt:'请继续下一步',action:'next'},
-      {label:'给我提示',prompt:'请给我一点提示',action:'hint'},
-      {label:'直接讲清楚',prompt:'请直接讲清这个问题'},
+      {label:'用一个具体例子继续理解刚才的结论',description:'沿用本轮的概念和条件，算一遍或比较一个相近情境，看看结论怎样使用。',prompt:'请接着上一条回答的结论和条件，用一个具体例子继续讲解。',action:'next'},
+      {label:'先给一条可用的提示，让我自己试一试',description:'针对刚才最关键的一步给提示，暂时保留答案，等我尝试后再核对。',prompt:'请针对上一条回答的关键步骤给一条提示，让我先尝试，不要先给答案。',action:'hint'},
+      {label:'把刚才关键的一步完整展开讲清楚',description:'补上推导中省略的步骤、术语与适用条件，直接说明，不再让我猜。',prompt:'请把上一条回答最关键的一步完整讲清楚，补上步骤与条件。'},
     ];
   }
   function guidedOptionsHTML(qa) {
     const draft = S.guideDraft?.qa === qa.id ? S.guideDraft : null;
-    const radio = (value,label) => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+esc(label)+'</span></label>';
-    const choices = learningChoices(qa).map((option,index)=>radio(String(index),option.label)).join('');
+    const radio = (value,label,description='') => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+esc(label)+(description?'<small class="guide-choice-description">'+esc(description)+'</small>':'')+'</span></label>';
+    const choices = learningChoices(qa).map((option,index)=>radio(String(index),option.label,option.description)).join('');
     const bridge = str(qa.guideBridge);
     return '<form class="guide-next" id="guided-tools" data-guide-qa="'+esc(qa.id)+'" aria-labelledby="guide-next-title">' +
       '<h2 id="guide-next-title">'+esc(bridge || '接下来怎么学？')+'</h2>' +
@@ -1458,7 +1468,7 @@ __SOURCES_SCRIPT__
     const side = blocks.length && !qa.generating ? '<button type="button" class="linkish" data-side-question>侧边追问</button>' : '';
     const actions=(offline||copy||retry||drawing||side)?'<div class="answer-actions">'+copy+redo+retry+drawing+side+offline+'</div>':'';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
-      '<div class="a">' + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
+      '<div class="a">' + ThinkingStatus.reasoningHTML(qa.reasoning) + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
@@ -1611,7 +1621,7 @@ __SOURCES_SCRIPT__
   }
   // 正在回答：写完的块照常画，最后一块边收边画；文字后面跟一个闪烁的光标
   function pendingInner() {
-    return pendingBody() + '<div class="status" id="pending-status">'+LearningStatus.markup(S.pending.started,S.pending.status)+'</div>';
+    return pendingBody() + '<div class="status" id="pending-status">'+LearningStatus.markup(S.pending.started,S.pending.status)+ThinkingStatus.reasoningHTML(S.pending.reasoning)+'</div>';
   }
   function pendingBody() {
     const { objs, tail } = scan(S.pending.text);
@@ -3055,7 +3065,7 @@ __SOURCES_SCRIPT__
       let taskId=opts.taskId||'';
       const cancel=()=>{if(taskId)fetch('/api/tasks/'+taskId+'/cancel',body('POST',{})).catch(()=>{});};
       opts.signal?.addEventListener('abort',cancel,{once:true});
-      let text = '';
+      let text = '', reasoning={text:'',kind:'reasoning'};
       let end = null;
       let r;
       try {
@@ -3077,6 +3087,8 @@ __SOURCES_SCRIPT__
             let m;
             try { m = JSON.parse(line); } catch { continue; }
             if(m.taskId){taskId=m.taskId;opts.onTask?.(taskId,m.sources);if(aborted())cancel();continue;}
+            if(m.reasoning?.answer){reasoning={...m.reasoning.answer};opts.onReasoning?.(reasoning);continue;}
+            if(m.reasoningDelta){reasoning={text:(reasoning.text+m.reasoningDelta).slice(0,30000),kind:m.reasoningKind||'reasoning'};opts.onReasoning?.(reasoning);continue;}
             if (typeof m.delta === 'string') {
               text += m.delta;
               if (opts.onText) opts.onText({ text, delta: m.delta });
@@ -3090,7 +3102,7 @@ __SOURCES_SCRIPT__
       if (!end) throw fail('upstream_error', { text });
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
       opts.signal?.removeEventListener('abort',cancel);
-      return { text: end.text || text,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideBridge:end.guideBridge,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
+      return { text: end.text || text,reasoning:end.reasoning||reasoning,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideBridge:end.guideBridge,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
     }
     return { db, sample, files };
   }
