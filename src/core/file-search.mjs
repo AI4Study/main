@@ -6,19 +6,34 @@ function tokenize(value){
     .filter(word=>word.isWordLike).map(word=>word.segment);
 }
 
-export function pdfPagesFromQuestion(question){
-  const pages=new Set();
-  const text=String(question||'').normalize('NFKC');
-  for(const match of text.matchAll(/(?:第\s*)?(\d{1,7})(?:\s*页)?\s*(?:[-–—~～至到]\s*(?:第\s*)?(\d{1,7}))?\s*页|\b(?:page|pp?)\.?\s*(\d{1,7})(?:\s*[-–—~]\s*(\d{1,7}))?/giu)){
-    if(match[1]&&!/^第/.test(match[0])&&(/(?:共|有|这份|这本|一个)\s*$/.test(text.slice(0,match.index))||/^的/.test(text.slice(match.index+match[0].length))))continue;
-    const start=Number(match[1]||match[3]);
-    const end=Number(match[2]||match[4]||start);
-    if(!start||end<start)continue;
-    for(let page=start;page<=end&&pages.size<120;page++)pages.add(page);
-    if(pages.size===120)break;
-  }
-  return pages;
+const ordinal='(?:\\d{1,7}|[零〇一二两三四五六七八九十百千万]{1,12})';
+function pageNumber(value){
+ if(/^\d+$/.test(value))return Number(value);
+ const digits={零:0,〇:0,一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9},powers={十:10,百:100,千:1000,万:10000};
+ let total=0,section=0,number=0;
+ for(const c of value){if(Object.hasOwn(digits,c))number=digits[c];else if(powers[c]===10000){section+=number;total+=(section||1)*10000;section=number=0;}else if(powers[c]){section+=(number||1)*powers[c];number=0;}else return 0;}
+ return total+section+number;
 }
+function requestedUnits(question,format){
+ const pages=new Set(),text=String(question||'').normalize('NFKC');
+ const marker=/(?:\bPDF\b|\b(?:PPTX?|ODP)\b|幻灯片|slides?)/giu;
+ const kind=value=>/pdf/i.test(value)?'pdf':'presentation';
+ const pattern=new RegExp('(?:第\\s*)?('+ordinal+')(?:\\s*页)?\\s*(?:[-–—~～至到]\\s*(?:第\\s*)?('+ordinal+'))?\\s*(页|张(?:幻灯片)?)|\\b(page|pp?|slides?)\\.?\\s*('+ordinal+')(?:\\s*[-–—~]\\s*('+ordinal+'))?|幻灯片\\s*('+ordinal+')(?:\\s*[-–—~～至到]\\s*('+ordinal+'))?','giu');
+ for(const match of text.matchAll(pattern)){
+  if(match[1]&&!/^第/.test(match[0])&&(/(?:共|有|这份|这本|一个)\s*$/.test(text.slice(0,match.index))||/^的/.test(text.slice(match.index+match[0].length))))continue;
+  let target=match[3]?.includes('张')||/^slide/i.test(match[4]||'')||match[7]?'presentation':'';
+  const following=text.slice(match.index+match[0].length).match(/^\s*(?:[（(]|in\s+)?(PDF|PPTX?|ODP|幻灯片|slides?)(?=\b|[）)\s，。；、]|$)/i);
+  if(!target&&following)target=kind(following[1]);
+  if(!target){const previous=[...text.slice(0,match.index).matchAll(marker)].at(-1);if(previous)target=kind(previous[0]);}
+  if(target&&target!==format)continue;
+  const start=pageNumber(match[1]||match[5]||match[7]),end=pageNumber(match[2]||match[6]||match[8]||String(start));
+  if(!start||end<start)continue;
+  for(let n=start;n<=end&&pages.size<120;n++)pages.add(n);
+  if(pages.size===120)break;
+ }
+ return pages;
+}
+export function pdfPagesFromQuestion(question){return requestedUnits(question,'pdf');}
 
 export function createFileIndex(units){
   const index=new MiniSearch({fields:['text','label'],tokenize});
@@ -57,16 +72,8 @@ export function rankFileUnits(units,fullIndex,query,requested){
 }
 
 export function fileUnitsFromQuestion(question,format){
-  if(format==='pdf')return pdfPagesFromQuestion(question);
-  const units=new Set();
-  if(!['pptx','odp'].includes(format))return units;
-  const text=String(question||'').normalize('NFKC');
-  const pattern=/(?:第\s*(\d{1,7})(?:\s*[-–—~～至到]\s*(\d{1,7}))?\s*(?:张|页)(?:幻灯片)?|(?:幻灯片|slides?)\s*(\d{1,7})(?:\s*[-–—~～至到]\s*(\d{1,7}))?)/giu;
-  for(const match of text.matchAll(pattern)){
-    const start=Number(match[1]||match[3]),end=Number(match[2]||match[4]||start);
-    for(let n=start;n>0&&n<=end&&units.size<120;n++)units.add(n);
-  }
-  return units;
+ if(format==='pdf')return pdfPagesFromQuestion(question);
+ return ['pptx','ppt','odp'].includes(format)?requestedUnits(question,'presentation'):new Set();
 }
 
 function coverageOrder(units){

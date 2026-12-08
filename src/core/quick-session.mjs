@@ -30,12 +30,13 @@ export function quickPrompt(question,history=[],context='') {
 }
 
 // Carrying is explicit and never triggers another model request. Deterministic IDs make retries safe.
-export function carryQuick(root,input,{temporary=false}={}) {
+export function carryQuick(root,input,{temporary=false,serverTurns=false}={}) {
   const transfer=String(input.transferId||'');
   if(!ID.test(transfer))throw Error('缺少有效的保存编号');
   if(!['main','branch','temporary'].includes(input.mode))throw Error('请选择主对话、学习树或临时分支');
   if(!Array.isArray(input.turns)||!input.turns.length||input.turns.length>24)throw Error('可保存1至24轮讲解');
-  const turns=input.turns.map(t=>({question:String(t?.question||'').trim().slice(0,2000),blocks:quickBlocks(t?.blocks)}));
+  const turns=input.turns.map(t=>({question:String(t?.question||'').trim().slice(0,2000),blocks:quickBlocks(t?.blocks),
+    ...(serverTurns&&t.audit?{audit:t.audit}:{}),...(serverTurns&&t.reasoning?.text?{reasoning:t.reasoning}:{})}));
   if(turns.some(t=>!t.question||!t.blocks.length))throw Error('讲解内容不完整，尚未保存');
   let slug=String(input.slug||'');const created=!slug;
   if(created)slug=temporary?'tempchat-'+createHash('sha256').update(transfer).digest('hex').slice(0,32):'quick-'+transfer;
@@ -65,7 +66,7 @@ export function carryQuick(root,input,{temporary=false}={}) {
   turns.forEach((turn,i)=>{
     const id='quick-'+transfer+'-'+i;
     if(existing.some(q=>q.id===id))return;
-    write(path.join(qaDir,id+'.json'),{id,q:turn.question,blocks:turn.blocks,at:new Date(now+i).toISOString(),quickTransfer:transfer,
+    write(path.join(qaDir,id+'.json'),{id,q:turn.question,blocks:turn.blocks,...(turn.audit?{audit:turn.audit}:{}),...(turn.reasoning?{reasoning:turn.reasoning}:{}),at:new Date(now+i).toISOString(),quickTransfer:transfer,
       ...(thread?{thread,retention:input.mode==='temporary'?'temporary':'kept',origin:{quick:true,quote:turns[0].question,sourceQa:source?.id||'',sourceThread,...discussionOrigin}}:{})});
   });
   return {slug,thread,qa:'quick-'+transfer+'-0'};

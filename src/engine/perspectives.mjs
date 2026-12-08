@@ -166,7 +166,7 @@ export function rolePrompt(mode, role, frozen, previous=[],interaction=MODES[mod
   ].filter(Boolean).join('\n\n');
   const dialogue=interaction==='dialogue',branch=usesDisciplineRoles(mode);
   const exchange=dialogue ? branch?'【本场交互规则】这是同一群聊中的依次发言。可以阅读此前消息，自然承接、补充或纠正一个具体观点，再给出本学科的新贡献；不要重复复述，不为对立而编造异议。':'【本场交互规则】依次发言，可阅读下面已经完成的发言。先明确承接、澄清或质疑其中一个具体观点，再给出本视角的新贡献；不要重复复述整段。前人的说法是同一模型的产物，不能当作新的事实证据。可以同意，不为对立而编造异议。' : '【本场交互规则】本视角独立作答，未提供其他视角的发言。不要猜测、虚构或回应别人说过什么；保留自己的问题、证据和判断。';
-  const prior=dialogue&&previous.length?(branch?'【此前群聊消息】\n':'【此前发言（模型产物，不是独立核验的资料）】\n')+JSON.stringify(previous):dialogue?'你是首个发言者，先提出清楚的问题框架和可供后续讨论的主张。':'';
+  const prior=dialogue&&previous.length?(branch?'【此前群聊消息】\n':'【此前发言（模型产物，不是独立核验的资料）】\n')+JSON.stringify(previous,(key,value)=>['audit','reasoning'].includes(key)?undefined:value):dialogue?'你是首个发言者，先提出清楚的问题框架和可供后续讨论的主张。':'';
   const levels=mode==='levels'&&role.disciplineId
     ? '【发言组织】按你的学科身份直接回答。需要分段时，只用文档中与问题相关的学科分支名称组织内容；通用的原理、机制、应用等分类留给主持人总结。'
     : '';
@@ -244,7 +244,7 @@ ${JSON.stringify(summarySources(d.sources))}
 ${map}
 
 【地图的支撑原句与角色索引】
-${JSON.stringify(d.map||{})}`;
+${JSON.stringify(d.map||{},(key,value)=>['audit','reasoning'].includes(key)?undefined:value)}`;
 }
 
 export function parseObject(text) {
