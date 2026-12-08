@@ -2,7 +2,7 @@
 
 一问生枝是一款开源 AI 学习桌面应用。想把一个概念学懂，用「延伸」一步步追问；想了解一个问题在不同学科中怎么解释，用「分枝」看各方发言。两种模式都可以上传资料，在原对话里接着问。
 
-当前源码为 **1.3.1 数值审计调试版**：在同伴整合更新的基础上，为数值类学习问答加入独立审计和本机计算器复算，发现错误最多修正一次，核验不全时明确标注待核查。[数值审计范围与额外请求说明](docs/NUMERICAL-AUDIT.md) · [1.3.0 整合与 Agent 能力边界](docs/LEARNING-v1.3.md)。下方下载链接仍指向已发布的公测版。
+当前源码为 **1.3.2 API 地址修复调试版**：修复只填 API 根域名时重复拼接斜杠的问题，保留数值审计、同伴整合更新及已有学习功能。[1.3.2 修复范围](docs/releases/v1.3.2.md) · [数值审计说明](docs/NUMERICAL-AUDIT.md) · [1.3.0 整合与 Agent 能力边界](docs/LEARNING-v1.3.md)。下方下载链接仍指向已发布的公测版。
 
 本文包括运行环境、依赖配置、启动方式和操作流程。AI 技术的使用方式、主要应用环节与实际效果见 [AI 使用说明](AI_USAGE.md)。
 
@@ -82,19 +82,19 @@ Mac 版目前也尚未完成 **Apple Developer ID 发行签名与公证**；构�
 
 | 服务商／站点 | API Key 申请入口 | 填进一问生枝的 API URL | URL 官方依据 |
 | --- | --- | --- | --- |
-| DeepSeek（当前 1.3.1 填写值） | [DeepSeek 开放平台](https://platform.deepseek.com/)，进入 API keys／密钥管理；[密钥页面](https://platform.deepseek.com/api_keys) | `https://api.deepseek.com/chat/completions` | [首次调用 API](https://api-docs.deepseek.com/zh-cn/) 中 OpenAI 格式的完整请求端点；官方基础地址为 `https://api.deepseek.com`。 |
+| DeepSeek（1.3.2 起可直接填根地址） | [DeepSeek 开放平台](https://platform.deepseek.com/)，进入 API keys／密钥管理；[密钥页面](https://platform.deepseek.com/api_keys) | `https://api.deepseek.com` | [首次调用 API](https://api-docs.deepseek.com/zh-cn/) 中的 **base_url (OpenAI)**。 |
 | Kimi 中国站 | [Kimi 开放平台](https://platform.kimi.com/)，进入控制台的 API Key 管理；[密钥页面](https://platform.kimi.com/console/api-keys) | `https://api.moonshot.cn/v1` | [官方 API 常见问题](https://www.kimi.com/help/kimi-api/api-troubleshooting) 中的“国内开放平台 base_url”。 |
 | Kimi 国际站 | [Kimi 国际开放平台](https://platform.kimi.ai/)，在对应站点创建 Key | `https://api.moonshot.ai/v1` | 同一官方说明中的“境外开放平台 base_url”。 |
 
 **DeepSeek 示例：**打开开放平台并注册／登录 → 进入 API keys／密钥管理 → 新建 Key 并按页面提示保存 → 在官方“首次调用 API”文档中查看 `base_url (OpenAI)` 和 cURL 调用地址 → 将上表的填写值与自己的 Key 填入一问生枝。无需照着文档安装 Python 或运行示例代码，本应用已经负责发送请求。模型从加载出的列表选择，避免照抄旧教程里已变更的名称。
 
-**1.3.1 地址兼容说明：**DeepSeek 官方基础地址是 `https://api.deepseek.com`，这与官方文档一致。但当前软件只填根域名时存在重复斜杠的拼接问题，所以本教程在软件中推荐填写上表的**完整请求端点**。应用能识别该完整地址，不会重复追加 `/chat/completions`，也能据此取得模型列表。Kimi 保持上表的带 `/v1` 基础地址即可。
+**版本兼容说明：**1.3.2 已修复根地址的重复斜杠问题，可直接填写 `https://api.deepseek.com`。完整端点 `https://api.deepseek.com/chat/completions` 仍然兼容，已有配置不必改写。仍在使用 1.3.1 的用户，可先用这个完整端点避开旧问题，或升级到修复版。Kimi 保持上表的带 `/v1` 基础地址即可。
 
 **Kimi 示例：**打开与你账号地区对应的开放平台并注册／登录 → 在控制台创建 Key → 在官方 [快速开始示例](https://platform.kimi.com/docs/guide/kimi-k3-quickstart) 搜索 `base_url`，或按上表选择对应区域 URL → 在应用里选择账号可用的模型。Kimi 的 `/v1` 是基础地址的一部分，不要漏掉。
 
 Kimi 中国站与国际站的 Key、账号和余额相互独立，不能混用；Kimi 网页会员、Kimi Code 和通用 API 开放平台也不是同一套权限／Key。本教程使用的是**通用 API 开放平台 Key**，不要把 Kimi Code Key 填入这里的通用端点。详见 [Kimi 官方排错说明](https://www.kimi.com/help/kimi-api/api-troubleshooting)。
 
-其他服务商也按同样方法：进入官方开放平台 → 创建 Key → 打开官方 API 文档 → 找到 OpenAI 兼容示例中的基础地址。文档中的 `https://…/chat/completions` 是完整请求端点；带 `/v1` 等前缀的基础地址可由本应用补上请求路径，只有根域名时可按上面的兼容说明填写官方完整端点。不要手工把路径重复追加两遍。只复制地址本身，不带引号、中文逗号或句号。
+其他服务商也按同样方法：进入官方开放平台 → 创建 Key → 打开官方 API 文档 → 找到 OpenAI 兼容示例中的基础地址。1.3.2 可为根地址或带 `/v1` 等前缀的基础地址补上正确请求路径，也能识别已填的完整端点。不要手工把路径重复追加两遍。只复制地址本身，不带引号、中文逗号或句号。
 
 ### 第三步：在一问生枝中连接
 
