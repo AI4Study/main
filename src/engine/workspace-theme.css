@@ -756,3 +756,7 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
 .model-reasoning { margin:10px 0 18px; color:var(--ink-2); font-size:13px; }
 .model-reasoning summary { cursor:pointer; padding:8px 0; min-height:36px; }
 .model-reasoning pre { max-height:340px; overflow:auto; margin:4px 0; padding:12px 16px; border-left:2px solid var(--rule); white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }
+.numerical-audit { margin:16px 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:13px; line-height:1.7; color:var(--ink-2); }
+.numerical-audit summary { cursor:pointer; font-weight:600; }
+.numerical-audit.audit-warning { border-color:#b88a3d; }
+.numerical-audit code { overflow-wrap:anywhere; }

@@ -21,8 +21,9 @@ async function boot(){root=process.env.VIBE_STUDIO_DATA||app.getPath('userData')
  provider=new ProviderVault(root,{description:'系统加密存储（safeStorage）',encrypt:key=>{if(!safeStorage.isEncryptionAvailable()||(process.platform==='linux'&&safeStorage.getSelectedStorageBackend()==='basic_text'))throw new Error('系统安全存储不可用，密钥未保存');return safeStorage.encryptString(key).toString('base64');},decrypt:encrypted=>safeStorage.decryptString(Buffer.from(encrypted,'base64')),encryptAsync:async key=>{if(!await storageWait(safeStorage.isAsyncEncryptionAvailable()))throw Error('系统安全存储不可用，密钥未保存');return (await storageWait(safeStorage.encryptStringAsync(key))).toString('base64');},decryptAsync:async encrypted=>(await storageWait(safeStorage.decryptStringAsync(Buffer.from(encrypted,'base64')))).result});prompts=new PromptStore(root);
  if(process.argv.includes('--evaluate-learning')){
   if(!process.env.VIBE_STUDIO_DATA)throw Error('学习评估必须使用隔离的数据目录');
-  const {evaluateLearning}=await import('../src/desktop/evaluate-learning.mjs');
-  const result=await evaluateLearning({config:await provider.configAsync(),root:path.join(root,'evaluation'),fetcher:(url,options)=>net.fetch(url,options),onProgress:message=>process.stdout.write(message+'\n')});
+  const {evaluateLearning,evaluateNumericalAudit}=await import('../src/desktop/evaluate-learning.mjs');
+  const evaluate=process.argv.includes('--audit-numerics')?evaluateNumericalAudit:evaluateLearning;
+  const result=await evaluate({config:await provider.configAsync(),root:path.join(root,'evaluation'),fetcher:(url,options)=>net.fetch(url,options),onProgress:message=>process.stdout.write(message+'\n')});
   process.stdout.write(JSON.stringify(result)+'\n');app.exit(0);return;
  }
  if(process.argv.includes('--compare-modes')){

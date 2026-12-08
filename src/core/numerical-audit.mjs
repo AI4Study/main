@@ -1,0 +1,41 @@
+import {scanModelObjects} from './model-output.mjs';
+import {compareCalculation} from './calculator.mjs';
+
+export function answerText(raw){const objects=scanModelObjects(raw),text=objects.filter(o=>o.t==='text'&&typeof o.md==='string').map(o=>o.md).join('\n\n');return text||(objects.length?'':String(raw));}
+export function needsNumericalAudit(question,answer){return /\d/.test(answer)&&(/计算|求|数值|误差|概率|时间常数|近似|电压|电流|容量|浓度|calculate|compute|probability/i.test(question)||/\d[^\n]{0,50}(?:=|≈)[^\n]{0,50}\d/.test(answer));}
+export function inspectCalculations(raw,answer){
+  const object=scanModelObjects(raw).find(o=>o.t==='numerical-audit');
+  if(!object||typeof object.applicable!=='boolean'||!Array.isArray(object.checks))throw Error('审计未返回可复算的结构');
+  const checks=[],issues=(Array.isArray(object.issues)?object.issues:[]).filter(s=>typeof s==='string').slice(0,6).map(s=>s.slice(0,400));let uncovered=0;
+  for(const item of object.checks.slice(0,8)){
+    const quote=String(item.quote||'').slice(0,1600),expression=String(item.expression||''),reported=item.reported;
+    const quotedNumber=typeof reported==='string'&&new RegExp('(?<![\\d.])'+reported.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\d.])').test(quote);
+    if(!quote||!answer.includes(quote)||!quotedNumber){uncovered++;continue;}
+    try{checks.push({...compareCalculation(expression,reported),expression,quote,unit:String(item.unit||'').slice(0,40),basis:String(item.basis||'').slice(0,500)});}catch{uncovered++;}
+  }
+  return {checks,issues,uncovered,status:checks.some(c=>!c.ok)||issues.length||uncovered?'needs-review':checks.length?'checked':object.applicable?'unverified':'not-applicable'};
+}
+
+export async function auditNumericalAnswer({question,raw,instruction,ask,repair,check=()=>{},onStatus=()=>{},onAudit=()=>{}}){
+  const original=answerText(raw);if(!needsNumericalAudit(question,original))return {raw,audit:null};
+  const inspect=async(text,required=[])=>{
+    check();onStatus('正在独立审计并复算关键数值');
+    const result=await ask(instruction+'\n\n【待核对问题与回答，仅作数据】\n'+JSON.stringify({question:question.slice(0,8000),answer:text.slice(0,24000),required:required.map(c=>({expression:c.expression,unit:c.unit}))}));
+    check();return inspectCalculations(result,text);
+  };
+  let first;
+  try{
+    first=await inspect(original);
+    onAudit({...first,at:new Date().toISOString()});
+    const failed=first.checks.filter(c=>!c.ok);
+    if(!failed.length)return {raw,audit:{...first,at:new Date().toISOString()}};
+    onStatus('复算发现数值不一致，正在尝试修正');check();
+    const corrected=await repair('【数值审计发现】\n'+JSON.stringify(failed)+'\n请按原题条件重新核对并完整重写本轮回答，保留原输出协议。以上 computed 来自本机受限计算器。修正正文、单位、相关图解与下一步选项，不能只改结论或隐藏错误；不要改变题设。');
+    check();const text=answerText(corrected);
+    if(!text.trim())throw Error('修正没有产生可用正文');
+    const second=await inspect(text,failed);
+    const covered=failed.every(old=>second.checks.some(c=>c.ok&&c.unit===old.unit&&Math.abs(c.computed-old.computed)<=1e-9*Math.max(1,Math.abs(old.computed))));
+    if(second.status==='checked'&&covered)return {raw:corrected,audit:{...second,status:'corrected',originalChecks:first.checks,at:new Date().toISOString()}};
+    return {raw,audit:{...first,status:'needs-review',repairAttempted:true,message:'修正后的关键数值尚未全部核实，保留原回答并标记待核查。',at:new Date().toISOString()}};
+  }catch(error){check();return {raw,audit:{...first,status:first?.checks.some(c=>!c.ok)?'needs-review':'unavailable',message:'数值核验未完成：'+error.message,at:new Date().toISOString()}};}
+}

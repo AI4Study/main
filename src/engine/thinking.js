@@ -35,7 +35,15 @@
     const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     return '<details class="model-reasoning"><summary>'+(item.kind==='summary'?'展开思考摘要（接口返回）':'展开思考（接口返回）')+'</summary><pre>'+esc(item.text)+'</pre></details>';
   }
-  window.ThinkingStatus = {start,stop,markup,reasoningHTML};
+  function auditHTML(audit){
+    if(!audit||audit.status==='not-applicable')return '';
+    const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const labels={checked:'已复算所列数值',corrected:'已修正并复算所列数值','needs-review':'数值待核查',unavailable:'数值核验未完成',unverified:'尚无可复算的数值依据'};
+    const checks=audit.checks||[],old=audit.originalChecks||[];
+    const rows=items=>items.map(c=>'<li>'+esc(c.quote)+'<br><code>'+esc(c.expression)+'</code> = '+esc(c.computed)+' '+esc(c.unit)+'；回答写 '+esc(c.reported)+' '+(c.ok?'（在所示精度内一致）':'（不一致）')+'<br>'+esc(c.basis)+'</li>').join('');
+    return '<details class="numerical-audit '+(['needs-review','unavailable','unverified'].includes(audit.status)?'audit-warning':'')+'"><summary>'+esc(labels[audit.status]||'数值核验记录')+' · '+checks.length+' 项</summary><p>使用当前模型独立提取算式，由本机计算器复算。仅覆盖下面列出的数值，不保证题设、公式或整篇回答都正确。</p>'+(audit.message?'<p>'+esc(audit.message)+'</p>':'')+'<ul>'+rows(checks)+'</ul>'+((audit.issues||[]).length?'<p>'+audit.issues.map(esc).join('<br>')+'</p>':'')+(audit.uncovered?'<p>另有 '+esc(audit.uncovered)+' 项未获得可用的原句或算式。</p>':'')+(old.length?'<details><summary>查看修正前的数值记录</summary><ul>'+rows(old)+'</ul></details>':'')+'</details>';
+  }
+  window.ThinkingStatus = {start,stop,markup,reasoningHTML,auditHTML};
   setInterval(() => {
     if (document.hidden) return;
     const now = Date.now();
