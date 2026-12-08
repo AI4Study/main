@@ -416,6 +416,7 @@ __SOURCES_SCRIPT__
     $('grid').innerHTML=arr(list).map(statement=>branchCard(statement)).join('');
     locateSource();
     renderBranchFollowups();
+    quickList();
   }
   const nameOf = (id) => (arr(window.__statements).find((s) => s.id === id) || {}).name || id;
   const mapSections = [
@@ -441,9 +442,11 @@ __SOURCES_SCRIPT__
     return branchShell('主持人',content,prefix+'moderator','moderator');
   }
   function showMap(map) {
+    saved.map=map||null;
     const container=$('map');
     container.hidden=!map;
     container.innerHTML=map?moderatorMessage(map,'s-',arr(window.__statements)):'';
+    quickList();
   }
   function showPendingModerator(){
     const container=$('map');
@@ -611,7 +614,7 @@ __SOURCES_SCRIPT__
     for (const ctx of quickSessions.values()) select.add(new Option((ctx.busy?'生成中 · ':'')+ctx.text.slice(0,48),ctx.id));
     if (quickCtx) select.value=quickCtx.id;
     select.hidden=quickSessions.size<2;
-    $('open-quick-sessions').disabled=!quickSessions.size;
+    $('open-quick-sessions').disabled=discussionRunning||!quickSessions.size&&!arr(window.__statements).some(s=>!s.absent)&&!saved.map;
     $('open-quick-sessions').setAttribute('aria-expanded',String(!$('quick').hidden));
   }
   function hideQuick(restoreFocus=false) {
@@ -633,8 +636,11 @@ __SOURCES_SCRIPT__
   }
   $('quick-x').onclick=()=>hideQuick(true);
   $('open-quick-sessions').onclick=()=>{
-    if ($('quick').hidden) openQuick(quickCtx || quickSessions.values().next().value);
-    else hideQuick(true);
+    if(!$('quick').hidden){hideQuick(true);return;}
+    const ctx=quickCtx||quickSessions.values().next().value;
+    if(ctx){openQuick(ctx);return;}
+    const role=saved.map?.recap?'moderator':arr(window.__statements).findLast(s=>!s.absent)?.id;
+    if(role)quickFor(role);
   };
   $('quick-sessions').onchange=()=>openQuick(quickSessions.get($('quick-sessions').value));
   $('quick').addEventListener('keydown',event=>{

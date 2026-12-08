@@ -274,8 +274,8 @@ async function handle(req, res) {
     if (req.method === 'POST' && parts[1] === 'artifacts' && parts[2] === 'accept') return acceptArtifact(req, res);
     if (parts[1]==='discuss' && parts[2]==='quick-sessions' && ['GET','DELETE','PATCH'].includes(req.method)) return discussionQuickAPI(req,res,url.searchParams);
     if(req.method==='GET'&&parts[1]==='discuss'&&parts[2]==='export'){
-      const d=getDiscussion(url.searchParams.get('id'));if(!d)return json(res,404,{message:'找不到这场讨论。'});
-      try{const result=discussionDownload(d,discussionQuickSessions(d.id),url.searchParams.get('format'));return download(res,result.name,result.data,result.mime);}catch(e){return json(res,400,{message:safeError(e)});}
+      const id=url.searchParams.get('id'),d=getDiscussion(id);if(!d)return json(res,404,{message:'找不到这场讨论。'});
+      try{const result=discussionDownload({...d,id},discussionQuickSessions(id),url.searchParams.get('format'));return download(res,result.name,result.data,result.mime);}catch(e){return json(res,400,{message:safeError(e)});}
     }
     if (req.method === 'POST' && parts[1] === 'quicklearn' && parts[2] === 'carry') {
       const body=await readBody(req,res);if(body===undefined)return;
