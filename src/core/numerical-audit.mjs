@@ -37,7 +37,7 @@ export async function auditNumericalAnswer({question,raw,instruction,ask,repair,
     const failed=first.checks.filter(c=>!c.ok);
     if(!failed.length)return {raw,audit:{...first,at:new Date().toISOString()}};
     onStatus('复算发现数值不一致，正在尝试修正');check();
-    const corrected=await repair('【数值审计发现】\n'+JSON.stringify(failed)+'\n请按原题条件重新核对并完整重写本轮回答，保留原输出协议。以上 computed 来自本机受限计算器。修正正文、单位、相关图解与下一步选项，不能只改结论或隐藏错误；不要改变题设。');
+    const corrected=await repair('【数值审计发现】\n'+JSON.stringify(first.checks)+'\n请按原题条件重新核对并完整重写本轮回答，保留原输出协议。以上 computed 全部来自本机受限计算器：ok=false 的项目须修正，ok=true 的项目保留已核实的数值，不要凭估计重算或替换。直接使用 computed 的数值并按需要舍入；单位变换必须保持等值。修正正文、单位、相关图解与下一步选项，不能只改结论或隐藏错误；不要改变题设。');
     check();const text=answerText(corrected);
     if(!text.trim())throw Error('修正没有产生可用正文');
     const second=await inspect(text,failed);
