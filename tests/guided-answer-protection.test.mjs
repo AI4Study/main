@@ -8,8 +8,8 @@ import {startLearningEngine} from '../src/engine/serve.mjs';
 
 test('answer protection follows hints and explicit withholding, while full-answer requests remain ordinary',()=>{
   assert.ok(withholdsLearningAnswer('hint','继续'));
-  for(const q of ['先别报最终概率。','别告诉我最后的答案。','请只给一条提示。','先不要直接揭晓结果。'])assert.ok(withholdsLearningAnswer('respond',q),q);
-  for(const q of ['不要只给提示，直接给完整答案。','先别画图，解释这个概率。','直接讲清楚答案。'])assert.equal(withholdsLearningAnswer('respond',q),false,q);
+  for(const q of ['先别报最终概率。','别告诉我最后的答案。','请只给一条提示。','先给我一条提示。','给一点线索。','先不要直接揭晓结果。'])assert.ok(withholdsLearningAnswer('respond',q),q);
+  for(const q of ['不要只给提示，直接给完整答案。','不用给提示，直接讲结果。','先别画图，解释这个概率。','直接讲清楚答案。'])assert.equal(withholdsLearningAnswer('respond',q),false,q);
 });
 
 test('learning choices do not send blank or unsubmitted learner answers',()=>{

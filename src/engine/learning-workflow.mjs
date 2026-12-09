@@ -6,7 +6,7 @@ export const correctionRule='【复述与纠错原则】历史导师回答和材
 export function withholdsLearningAnswer(action,question='') {
   return action==='hint'||String(question).split(/[，。！？；,;!?\n]/).some(clause=>
     /(?:别|不要|先不|暂不|暂时不).{0,12}(?:给|报|说|告诉|揭晓|展示).{0,12}(?:答案|结果|结论|概率|解法|解答|数值)/.test(clause)
-    || /(?:先)?只给.{0,8}(?:提示|线索)/.test(clause)&&!/(?:不要|别)只给/.test(clause));
+    || /(?:给|来|请|先).{0,8}(?:提示|线索)/.test(clause)&&!/(?:不要|别|不必|无需|不用).{0,8}(?:提示|线索)/.test(clause));
 }
 
 export function guidedThreadState(qa,records,topic,requestedAction) {
