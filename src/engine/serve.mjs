@@ -43,7 +43,7 @@ import {reviewDiscussionAnswer} from './discussion-review.mjs';
 import {readDocument} from '../core/document-reading.mjs';
 import {discussionVoice} from '../core/discussion-source.mjs';
 import {discussionDownload} from './discussion-export.mjs';
-import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
+import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual, withholdsLearningAnswer} from './learning-workflow.mjs';
 import {interactiveBlock,recoverInteractiveBlocks} from '../core/interactive-blocks.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
@@ -1696,6 +1696,7 @@ function resolvedQAOrigin(qa, byId) {
 }
 function repairedQAFigures(qa){
   if(!qa)return qa;
+  if(qa.guideGoal&&withholdsLearningAnswer(qa.guideAction,qa.q)){const {reasoning,...rest}=qa;qa=rest;}
   const repair=blocks=>Array.isArray(blocks)?blocks.map(block=>{
     if(block?.t!=='view'||!['draw','steps'].includes(block.kind))return block;
     const svg=repairSVGDefs(block.svg);
@@ -1917,6 +1918,8 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
 async function executeLearning(t,ctx) {
   const dir=projectDir(t.meta.slug);if(!dir)throw new Error('学习项目已不存在');
   let raw='',lastSave=0,audit=null;
+  const withholdReasoning=t.input.guided&&withholdsLearningAnswer(t.input.qa.guideAction,t.input.qa.q);
+  let withholdingNotice=false;
   const persist=(final=false,interrupted=false)=>{
     if(!projectDir(t.meta.slug))return;
     const {qa,guided,regenerate} = t.input;
@@ -1948,7 +1951,10 @@ async function executeLearning(t,ctx) {
   };
   try {
     const prompt=t.input.prompt;
-    const run=ctx.track(runAgent({prompt:prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,history:t.input.history,images:t.input.images,onReasoning:(text,kind)=>ctx.emit({reasoningDelta:text,reasoningKind:kind}),onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
+    const run=ctx.track(runAgent({prompt:prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,history:t.input.history,images:t.input.images,onReasoning:(text,kind)=>{
+      if(!withholdReasoning){ctx.emit({reasoningDelta:text,reasoningKind:kind});return;}
+      if(!withholdingNotice){withholdingNotice=true;const status='正在准备提示，暂不展开思考以免提前透露答案';ctx.emit({status},{progress:status});}
+    },onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
       raw+=delta;ctx.emit({delta});
       if(partialField(raw,'md'))t.timings.firstReadableMs??=Date.now()-t.startedAt;
       if(Date.now()-lastSave>500){persist();lastSave=Date.now();}
