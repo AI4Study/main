@@ -38,7 +38,7 @@ window.VibeUI = {
       ${firstUse ? '<p>开始学习前，请先配置模型 API：填写 服务商提供的接口地址和 API Key，再从列出的模型里选择，然后点击「连接模型」。</p>' : ''}
       <details class="settings-section provider-settings" ${!cfg.keySet || firstUse ? 'open' : ''}><summary>模型 API 配置</summary>
       <form id="provider-form">
-        <div class="field"><label for="base">接口地址 URL</label><input id="base" type="url" required value="${esc(cfg.baseUrl)}" placeholder="https://api.openai.com/v1"><p>填写 服务商提供的接口地址，例如 https://api.openai.com/v1。</p></div>
+        <div class="field"><label for="base">接口地址 URL</label><input id="base" type="url" required value="${esc(cfg.baseUrl)}" placeholder="https://api.deepseek.com"><p>填写服务商提供的接口地址，例如 DeepSeek：https://api.deepseek.com；Kimi：https://api.moonshot.cn/v1。</p></div>
         <div class="field"><label for="model">模型</label><select id="model" required><option value="">填写地址和密钥后自动列出</option></select><p>填写地址和密钥后自动获取，在这里选择。</p></div>
         <div class="field"><label for="key">API Key ${cfg.keySet ? '· 已保存' : ''}</label><input id="key" type="password" autocomplete="off" placeholder="${cfg.keySet ? '留空保留当前密钥' : '输入密钥'}"></div>
         <details class="settings-subsection"><summary>高级设置</summary>

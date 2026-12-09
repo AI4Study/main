@@ -17,6 +17,7 @@
     const list=k=>Array.isArray(v[k])&&v[k].some(x=>x&&typeof x==='object');
     switch(v.kind){
       case 'draw':return !!svg(v.svg);
+      case 'html':return typeof v.html==='string'&&!!v.html.trim()&&v.html.length<=120000;
       case 'steps':return !!svg(v.svg)||list('steps');
       case 'tree':return !!v.root?.name;
       case 'web':return !!v.center?.name&&list('links');

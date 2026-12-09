@@ -14,7 +14,7 @@ export class ProviderVault {
   raw() {
     try { return JSON.parse(fs.readFileSync(this.file, 'utf8')); }
     catch (e) {
-      if (e.code === 'ENOENT') return { baseUrl: 'https://api.openai.com/v1', model: '', protocol: 'chat' };
+      if (e.code === 'ENOENT') return { baseUrl: '', model: '', protocol: 'chat' };
       throw new Error('模型设置无法读取，请检查本机数据目录');
     }
   }

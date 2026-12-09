@@ -748,6 +748,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <script src="/_vendor/purify.min.js"></script>
 <script src="/_vendor/katex/katex.min.js"></script>
 <script src="/math.js"></script>
+<script src="/interactive-page.js"></script>
 <script type="application/json" id="topic-data">__TOPIC_JSON__</script>
 <script type="application/json" id="spec-data">__SPEC_JSON__</script>
 <script type="application/json" id="discussion-links-data">__DISCUSSIONS_JSON__</script>
@@ -966,6 +967,7 @@ __SOURCES_SCRIPT__
       const svg = Diagram.svg(v.svg);
       return svg ? '<div class="dw">' + svg + '</div>' : Diagram.fallback(v,live);
     },
+    html(v) { return InteractivePage.render(v); },
     formula(v) {
       const tex = StudyMath.formula(String(v.tex || ''), true, String(v.tex || ''));
       return '<div class="fm">' + tex + '</div>' +

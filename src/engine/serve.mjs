@@ -44,6 +44,7 @@ import {readDocument} from '../core/document-reading.mjs';
 import {discussionVoice} from '../core/discussion-source.mjs';
 import {discussionDownload} from './discussion-export.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, structuredVisual} from './learning-workflow.mjs';
+import {interactiveBlock,recoverInteractiveBlocks} from '../core/interactive-blocks.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 let ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(HERE, 'data');
@@ -211,7 +212,7 @@ async function handle(req, res) {
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
-  if(['/files-ui.js','/files-ui.css','/learning-map.js','/workspace-theme.css','/chat-history.js','/math.js','/thinking.js','/prompt-editor.js','/projects.js'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
+  if(['/files-ui.js','/files-ui.css','/learning-map.js','/workspace-theme.css','/chat-history.js','/math.js','/thinking.js','/prompt-editor.js','/projects.js','/interactive-page.js'].includes(url.pathname)&&req.method==='GET'){const css=url.pathname.endsWith('.css');res.writeHead(200,{'Content-Type':css?'text/css':'text/javascript; charset=utf-8','Cache-Control':'no-store'});return fs.createReadStream(path.join(HERE,url.pathname.slice(1))).pipe(res);}
   if (url.pathname === '/shell.js' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     const script = fs.readFileSync(path.join(HERE,'shell.js'),'utf8');
@@ -1042,10 +1043,15 @@ function chatVisual(object){
   return {...visual,xLabel:short(object.xLabel,65),yLabel:short(object.yLabel,65),note:short(object.note,220),
     ...(scenarios.length?{scenarios,parameter:short(object.parameter,60)}:{points})};
 }
-function toBlocks(text,{learning=false,allowPlain=true,guided=false,objects=scanObjects(text)}={}) {
+function toBlocks(text,{learning=false,allowPlain=true,guided=false,question='',objects=scanObjects(text)}={}) {
   const out = [];
   let hasVisual = false;
   for (const o of objects) {
+    if(learning&&o.t==='view'&&o.kind==='html'){
+      const page=allowPlain&&interactiveBlock(o);
+      if(page&&!hasVisual){out.push(page);hasVisual=true;}
+      continue;
+    }
     if (guided && o.t === 'visual' && !hasVisual) {
       const diagram = structuredVisual(o);
       if (diagram) { out.push(diagram); hasVisual = true; }
@@ -1074,6 +1080,10 @@ function toBlocks(text,{learning=false,allowPlain=true,guided=false,objects=scan
     }
   }
   if (!out.length && allowPlain && str(text) && (!learning || (!objects.length && !text.trim().startsWith('{')))) out.push({ t: 'text', md: String(text).trim().slice(0, 20000) });
+  if(learning&&allowPlain){
+    const source=out.length?out:[{t:'text',md:String(text)}],recovered=recoverInteractiveBlocks(source,question);
+    if(recovered.some(b=>b.kind==='html'))return recovered.slice(0,32);
+  }
   return out.slice(0, 32);
 }
 
@@ -1692,7 +1702,7 @@ function repairedQAFigures(qa){
     const steps=Array.isArray(block.steps)?block.steps.map(step=>step?.svg?{...step,svg:repairSVGDefs(step.svg)}:step):block.steps;
     return {...block,...(svg!==undefined?{svg}:{}),...(steps?{steps}:{})};
   }):blocks;
-  return {...qa,blocks:repair(qa.blocks),...(Array.isArray(qa.extra)?{
+  return {...qa,blocks:repair(recoverInteractiveBlocks(qa.blocks,qa.q)),...(Array.isArray(qa.extra)?{
     extra:qa.extra.map(item=>item?{...item,blocks:repair(item.blocks)}:item),
   }:{})};
 }
@@ -1912,7 +1922,7 @@ async function executeLearning(t,ctx) {
     const {qa,guided,regenerate} = t.input;
     if(regenerate&&(!final||interrupted))return;
     const objects = scanObjects(raw);
-    const blocks = toBlocks(raw,{learning:true,guided,objects,allowPlain:final});
+    const blocks = toBlocks(raw,{learning:true,guided,question:qa.q,objects,allowPlain:final});
     if (!blocks.length && !(interrupted && t.input.persistEmpty)) return;
     const file = guideQAFile(dir,qa.id);
     const old = readJson(file) || {};
@@ -2013,7 +2023,7 @@ async function requestGuideDiagram(req,res,dir) {
 
 async function exportLearningDemo(dir,answers){
   if(answers.some(qa=>[...arr(qa.blocks),...arr(qa.extra).flatMap(item=>arr(item?.blocks))]
-    .some(block=>block?.kind==='steps'||(block?.kind==='chart'&&arr(block.scenarios).length>1))))return null;
+    .some(block=>block?.kind==='html'||block?.kind==='steps'||(block?.kind==='chart'&&arr(block.scenarios).length>1))))return null;
   const excerpt=answers.slice(0,8).map(qa=>'问：'+short(qa.q,240)+'\n答：'+short(answer(qa),700)).join('\n\n');
   const prompt='【VibeLearning 导出互动网页】只从这些已经完成的问答中，选择一个适合分步演示的知识点。'
     +'每一步展示一个可见的变化，正好够理解因果、几何、对照或过程。没有值得演示的内容时输出 {}。'

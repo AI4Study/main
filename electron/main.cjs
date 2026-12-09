@@ -5,11 +5,13 @@ if(process.platform==='win32')app.setAppUserModelId('org.vibelearning.studio');
 let engine,provider,prompts,main,tray,root,closeWindow,workspaceFolders,quitting=false;const windows=new Set();
 const {windowBounds}=require('./window-layout.cjs');
 const {windowChrome,removeWindowsMenu,windowShortcut}=require('./window-chrome.cjs');
+const {guardSubframeNavigation}=require('./navigation.cjs');
 const {createWindowClose,finishQuit}=require('./shutdown.cjs');
 const iconPath=path.join(__dirname,'../assets/icon.png');
 function validSender(event){return engine&&event.senderFrame===event.sender.mainFrame&&windows.has(BrowserWindow.fromWebContents(event.sender))&&new URL(event.senderFrame.url).origin===engine.origin;}
 function createWindow(route='/',kind='main'){const w=new BrowserWindow({...windowBounds(kind,screen.getPrimaryDisplay().workAreaSize),title:'一问生枝 公测版',show:false,...windowChrome(process.platform,nativeTheme.shouldUseDarkColors),icon:iconPath,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
  removeWindowsMenu(w,process.platform);
+ w.webContents.on('will-frame-navigate',guardSubframeNavigation);
  if(process.platform==='win32')w.webContents.on('before-input-event',(event,input)=>{
   if(windowShortcut(input,{menu:()=>Menu.getApplicationMenu()?.popup({window:w}),zoom:direction=>w.webContents.setZoomFactor(Math.min(3,Math.max(.5,w.webContents.getZoomFactor()+direction*.25))),resetZoom:()=>w.webContents.setZoomFactor(1),reload:()=>w.reload(),home:()=>showMain('/'),fullscreen:()=>w.setFullScreen(!w.isFullScreen())}))event.preventDefault();
  });
