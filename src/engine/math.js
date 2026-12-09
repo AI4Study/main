@@ -35,6 +35,7 @@
     if (tex) return { type: name, raw: match[0], tex, display };
   }
   function render(token) {
+    if(token.incomplete)return '<span class="math-fallback" title="公式缺少结尾分隔符，已保留收到的原文"><span class="math-warning">公式不完整 · </span><code class="math-source">'+escape(token.raw.trim())+'</code></span>';
     return formula(token.tex, token.display, token.raw);
   }
   let parser = null;
@@ -60,10 +61,22 @@
       {
         name: 'studyDisplayMath', level: 'block',
         start: source => {
-          const match = /(?:^|\n) {0,3}(?:\$\$|\\\[|\\begin\{)/.exec(source);
-          return match ? match.index + Number(match[0].startsWith('\n')) : -1;
+          // Marked calls start() with the first character removed. Matching ^
+          // here would misread the $$ inside an opening backtick as a block.
+          const match = /\n {0,3}(?:\$\$|\\\[|\\begin\{)/.exec(source);
+          return match ? match.index + 1 : -1;
         },
-        tokenizer: source => token(source, 'studyDisplayMath', true, blockPattern),
+        tokenizer(source) {
+          const complete=token(source,'studyDisplayMath',true,blockPattern);
+          if(complete)return complete;
+          // Do not silently treat a truncated formula as prose or invent its
+          // missing content. Keep the next prose paragraph independently parsed.
+          const opener=/^ {0,3}(?:\$\$|\\\[)[\t ]*(?:\n|$)/.exec(source);
+          if(!opener)return;
+          const rest=source.slice(opener[0].length),end=rest.search(/\n[\t ]*\n/);
+          const raw=opener[0]+(end<0?rest:rest.slice(0,end));
+          return {type:'studyDisplayMath',raw,incomplete:true};
+        },
         renderer: render,
       },
       {

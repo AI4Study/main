@@ -279,11 +279,13 @@ export function parseObject(text) {
 }
 
 const cut = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : '');
-const lines = (v) => (Array.isArray(v) ? v.map((x) => cut(x, 300)).filter(Boolean).slice(0, 6) : []);
+// These fields now carry full Markdown answers rather than short card labels.
+// Small legacy caps could cut through TeX delimiters before saving or auditing.
+const lines = (v) => (Array.isArray(v) ? v.map((x) => cut(x, 4000)).filter(Boolean).slice(0, 6) : []);
 
 export function asStatement(role, obj,allowPass=false) {
   if(allowPass&&obj?.pass===true)return {id:role.id,name:role.name,absent:true,passed:true};
-  const claim = cut(obj?.claim, role.id===crossNarrator.id?10000:750);
+  const claim = cut(obj?.claim, 20000);
   if (!claim) return null;
   return {
     id: role.id,
@@ -291,15 +293,15 @@ export function asStatement(role, obj,allowPass=false) {
     claim,
     premises: lines(obj.premises),
     evidence: lines(obj.evidence),
-    scope: cut(obj.scope, 300),
-    uncertainty: cut(obj.uncertainty, 300),
+    scope: cut(obj.scope, 4000),
+    uncertainty: cut(obj.uncertainty, 4000),
   };
 }
 
 export function asMap(obj, ids, statements=[]) {
  const ok=new Set(ids),byId=new Map(statements.map(s=>[s.id,s]));
  const items=v=>(Array.isArray(v)?v:[]).map(it=>{
-  const point=cut(it?.point,400);if(!point)return null;
+  const point=cut(it?.point,4000);if(!point)return null;
   let refs=[];
   if(Array.isArray(it.refs))for(const ref of it.refs){
    const s=byId.get(ref.role),field=ref.field,index=Number(ref.index)||0;
@@ -326,11 +328,11 @@ export function moderatedMap(mode,value,statements=[]){
   const result=asMap(value,speakers.map(statement=>statement.id),speakers);
   if(mode==='cross'){
     const known=[...result.consensus,...(result.conflict||[]),...result.premise,...result.evidence,...result.terms,...result.open].map(item=>item.point).filter(point=>!point.includes('落地视角')).slice(0,3);
-    const recap=cut(value?.recap,900)||known.join('\n\n')||speakers.map(statement=>'**'+statement.name+'**：'+cut(statement.claim,150)).join('\n\n');
+    const recap=cut(value?.recap,20000)||known.join('\n\n')||speakers.map(statement=>'**'+statement.name+'**：'+cut(statement.claim,150)).join('\n\n');
     if(recap)result.recap=recap;
   }
   if(mode==='levels'){
-    const recap=cut(value?.recap,600);
+    const recap=cut(value?.recap,20000);
     if(recap)result.recap=recap;
   }
   return result;

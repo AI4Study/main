@@ -269,7 +269,7 @@ body.chat-sidebar-collapsed .chat-sidebar :is(.chat-new,.mode,.navitem,.set) { j
   color:var(--answer-emphasis);
   font-weight:700;
 }
-.branch-bubble > .claim { white-space:pre-line; }
+.branch-bubble > .claim { white-space:normal; }
 :is(.qa .a, .side-answer, .study-offline .qa, .branch-bubble) .md :is(h2, h3, h4) {
   color:var(--answer-emphasis);
 }
