@@ -5,11 +5,12 @@ import {asMap,crossNarrator} from './perspectives.mjs';
 import path from 'node:path';
 import {standaloneHTML,stripUnsafeSVG} from './standalone.mjs';
 import {readTree,zipFiles} from './zip.mjs';
+import {recoverInteractiveBlocks} from '../core/interactive-blocks.mjs';
 const arr=x=>Array.isArray(x)?x:[],text=x=>typeof x==='string'?x:'',read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
 const id=(prefix,value)=>prefix+'-'+Buffer.from(String(value)).toString('hex');
 const mdEsc=s=>String(s??'').replace(/[\\`*_[\]<>]/g,'\\$&').replace(/\s+/g,' ');
 export function exportBlocks(qa){
- return arr(qa.blocks).filter(b=>b&&typeof b==='object').map(b=>{
+ return arr(recoverInteractiveBlocks(qa.blocks,qa.q)).filter(b=>b&&typeof b==='object').map(b=>{
   if(b.t==='view'&&['draw','steps'].includes(b.kind))return {...b,svg:stripUnsafeSVG(b.svg),...(b.kind==='steps'?{steps:arr(b.steps).map(s=>({...s,svg:stripUnsafeSVG(s?.svg)}))}:{})};
   return b;
  });
@@ -50,7 +51,7 @@ export function answerHTML(qa, root) {
 
 function offlineAnswer(qa,store,question=qa.q) {
   const extra = arr(qa.extra).flatMap(item => arr(item?.blocks));
-  const blocks = exportBlocks({blocks:[...arr(qa.blocks),...extra]});
+  const blocks = exportBlocks({...qa,blocks:[...arr(qa.blocks),...extra]});
   const sources = structuredClone(arr(qa.sources));
   embedSourcePreviews(sources,store);
   return {id:id('q',qa.id),q:question,blocks,sources,knowledge:qa.knowledge,offline:true};
@@ -145,6 +146,11 @@ export function markdownExport(snapshot,structure='outline'){
   for(const b of it.blocks){
    if(b.t==='text'||b.t==='fold'){lines.push(b.title?'#### '+b.title:'',text(b.md),'');continue;}
    if(b.t!=='view')continue;
+   if(b.kind==='html'){
+    const fname='figures/interactive'+(++n)+'.html';
+    figs.push({name:fname,data:Buffer.from(standaloneHTML({title:b.title||'互动演示',groups:[{items:[{blocks:[b]}]}]}))});
+    lines.push('[打开互动演示：'+mdEsc(b.title||'互动网页')+']('+fname+')','');continue;
+   }
    const figure=(svg,title)=>{if(!svg){lines.push('> 图解未能显示：'+mdEsc(title||b.title||b.alt||'图数据缺失或格式无效'),'');return;}const fname='figures/f'+(++n)+'.svg';figs.push({name:fname,data:Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n'+svg)});lines.push('!['+mdEsc(title||b.alt||b.title||'图')+']('+fname+')','');};
    if(b.kind==='steps'){
     if(b.svg)figure(b.svg,b.title);else if(!arr(b.steps).length)figure('',b.title);

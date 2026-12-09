@@ -2,9 +2,9 @@
 
 一问生枝是一款开源 AI 学习桌面应用。想把一个概念学懂，用「延伸」一步步追问；想了解一个问题在不同学科中怎么解释，用「分枝」看各方发言。两种模式都可以上传资料，在原对话里接着问。
 
-当前公测版为 **1.3.4**：统一延伸与分枝的思考展示、计算复核、附件追问、地图公式和导出，修复混合 PDF／PPT 页码识别及窄屏长公式溢出。[本版更新](docs/releases/v1.3.4.md) · [测试题与验证范围](docs/QA-v1.3.4.md)。
+当前已发布 **2.0 正式版**：内置规则直接接入、模式目录隔离、生成中文字选择、项目ZIP导入和公式显示修复。[2.0更新](docs/releases/v2.0.0.md)。本分支另修复延伸互动展示与教学动作，见[延伸展示核查](docs/EXTENSION-DISPLAY.md)。
 
-本文对应 **1.3.4**，包括运行环境、依赖配置、启动方式和操作流程。开发过程中如何使用 AI 编程工具、涉及哪些开发环节及实际效果，见 [AI 辅助开发使用说明](AI_USAGE.md)。
+本文基于 **2.0** 主框架，包括运行环境、依赖配置、启动方式和操作流程。开发过程中如何使用 AI 编程工具、涉及哪些开发环节及实际效果，见 [AI 辅助开发使用说明](AI_USAGE.md)。
 
 ## 运行环境与依赖配置
 
@@ -29,14 +29,14 @@
 
 ## 下载安装
 
-当前版本：[一问生枝 v1.3.4 公测版](https://github.com/AI4Study/main/releases/tag/v1.3.4)，支持 Windows x64 和 Apple 芯片 Mac。下载前核对文件名中的版本与架构；安装包无需另装开发环境。页面同时提供校验文件与源码。
+当前已发布版本：[一问生枝 2.0 正式版](https://github.com/AI4Study/main/releases/tag/v2.0.0)，支持 Windows x64 和 Apple 芯片 Mac。下载前核对文件名中的版本与架构；安装包无需另装开发环境。页面同时提供校验文件与源码。
 
-Mac 与 Windows 安装包由相同的 `v1.3.4` 源码标签分别构建，构建进度见 [GitHub Actions](https://github.com/AI4Study/main/actions)，下载文件见发布页 Assets。若希望自行开发，按下文“从源码运行”启动 main 主框架。
+Mac 与 Windows 安装包由相同的 `v2.0.0` 源码标签分别构建，构建进度见 [GitHub Actions](https://github.com/AI4Study/main/actions)，下载文件见发布页 Assets。若希望自行开发，按下文“从源码运行”启动 main 主框架。
 
 | 系统 | 安装方式 |
 | --- | --- |
-| Windows x64 | [下载安装版](https://github.com/AI4Study/main/releases/download/v1.3.4/Yiwen-Shengzhi-Setup-1.3.4-public-beta-x64.exe)，可选择安装位置。也可下载[免安装版](https://github.com/AI4Study/main/releases/download/v1.3.4/Yiwen-Shengzhi-Portable-1.3.4-public-beta-x64.exe)直接运行。 |
-| Apple 芯片 Mac | [下载 DMG](https://github.com/AI4Study/main/releases/download/v1.3.4/Yiwen-Shengzhi-1.3.4-public-beta-mac-arm64.dmg)，打开后将「一问生枝」拖入「应用程序」。 |
+| Windows x64 | [下载安装版](https://github.com/AI4Study/main/releases/download/v2.0.0/Yiwen-Shengzhi-Setup-2.0.0-public-beta-x64.exe)，可选择安装位置。也可下载[免安装版](https://github.com/AI4Study/main/releases/download/v2.0.0/Yiwen-Shengzhi-Portable-2.0.0-public-beta-x64.exe)直接运行。 |
+| Apple 芯片 Mac | [下载 DMG](https://github.com/AI4Study/main/releases/download/v2.0.0/Yiwen-Shengzhi-2.0.0-public-beta-mac-arm64.dmg)，打开后将「一问生枝」拖入「应用程序」。 |
 
 ### Windows：首次运行出现“Windows 已保护你的电脑”
 

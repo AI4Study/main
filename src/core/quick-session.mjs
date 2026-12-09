@@ -4,11 +4,13 @@ import {createHash} from 'node:crypto';
 import {sanitizeSVG} from './svg.mjs';
 import {writeJsonAtomic as write} from './json-storage.mjs';
 import {discussionVoice} from './discussion-source.mjs';
+import {interactiveBlock} from './interactive-blocks.mjs';
 
 const ID=/^[A-Za-z0-9_-]{1,80}$/;
 export function quickBlocks(value) {
   return (Array.isArray(value)?value:[]).slice(0,16).flatMap(b=>{
     if(b?.t==='text'&&typeof b.md==='string'&&b.md.trim())return [{t:'text',md:b.md.slice(0,20000)}];
+    if(b?.t==='view'&&b.kind==='html'){const page=interactiveBlock(b);return page?[page]:[];}
     if(b?.t!=='view'||!['draw','steps'].includes(b.kind))return [];
     const svg=sanitizeSVG(b.svg);if(!svg)return [];
     return [{t:'view',kind:b.kind,title:String(b.title||'').slice(0,120),alt:String(b.alt||'').slice(0,400),svg,

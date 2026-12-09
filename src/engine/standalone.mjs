@@ -122,6 +122,7 @@ const SCRIPT = `
     let inner = '';
     try {
       if (b.kind === 'draw') inner = draw(b);
+      else if (b.kind === 'html') inner = InteractivePage.render(b);
       else if (b.kind === 'steps') inner = steps(b);
       else if (b.kind === 'chart') inner = Diagram.chart(b);
       else if (b.kind === 'photo') {inner=Diagram.photo(b);if(!inner)return '';}
@@ -235,7 +236,7 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
   const date = generatedAt || new Date().toLocaleDateString('zh-CN');
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-    "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\">\n" +
+    "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'self' about:; object-src 'none'; base-uri 'none'; form-action 'none'\">\n" +
     '<title>' + escapeHtml(title || '学习页') + '</title>\n<style>' + STYLE + math.fonts + fs.readFileSync(path.join(HERE,'workspace-theme.css'),'utf8') + '</style>\n</head>\n<body class="study-offline">\n<div class="wrap">\n' +
     '<header class="top"><h1>' + escapeHtml(title || '学习页') + '</h1>' +
     (subtitle ? '<p>' + escapeHtml(subtitle) + '</p>' : '') +
@@ -247,6 +248,7 @@ export function standaloneHTML({ title, subtitle = '', groups = [], generatedAt 
     '<script>' + read('purify.min.js') + '</script>\n' +
     '<script>' + math.script + '</script>\n' +
     '<script>' + fs.readFileSync(path.join(HERE,'diagram.js'),'utf8') + '</script>\n' +
+    '<script>' + fs.readFileSync(path.join(HERE,'interactive-page.js'),'utf8') + '</script>\n' +
     '<script>' + fs.readFileSync(path.join(HERE,'sources.js'),'utf8') + '</script>\n' +
     '<script>' + SCRIPT + '</script>\n</body>\n</html>\n';
 }
