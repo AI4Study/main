@@ -1,5 +1,4 @@
 import test from 'node:test';
-import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -41,7 +40,6 @@ test('quick conversation streams before completion, follows history, and carries
   let release;const gate=new Promise(resolve=>{release=resolve;});
   let gated=true;
   const engine=await startLearningEngine({root,port:0,provider:{config:()=>cfg,public:()=>({keySet:true})},readPrompt:id=>prompts.read(id),homePage:desktopHome,onRequest:desktopHTTP(prompts,root),fetcher:async(_url,options)=>{
-    if(isPlanPrompt(JSON.parse(options.body).messages.at(-1).content))return planResponse();
     requests.push(JSON.parse(options.body));
     const first='data: '+JSON.stringify({choices:[{delta:{content:JSON.stringify(blocks[0])+'\n'}}]})+'\n\n';
     return new Response(new ReadableStream({async start(c){c.enqueue(new TextEncoder().encode(first));if(gated)await gate;c.enqueue(new TextEncoder().encode('data: '+JSON.stringify({choices:[{delta:{content:JSON.stringify(blocks[1])+'\n'}}]})+'\n\ndata: [DONE]\n\n'));c.close();}}),{headers:{'Content-Type':'text/event-stream'}});

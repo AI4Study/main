@@ -423,23 +423,27 @@
       feedback.setAttribute('role','status');
       feedback.hidden = true;
       toolsMenu.closest('.chat-utility').after(feedback);
-      const button = node('button','navitem','导入学习项目');
-      button.type = 'button';
-      button.addEventListener('click',async () => {
-        feedback.hidden = true;
-        button.disabled = true;
-        toolsMenu.previousElementSibling.focus();
-        try {
-          const result = await window.desktop.invoke('import');
-          if (!result.ok) throw new Error(result.error);
-        } catch (error) {
-          feedback.hidden = false;
-          feedback.textContent = '导入学习项目失败：'+error.message;
-        } finally {
-          button.disabled = false;
-        }
-      });
-      toolsMenu.append(button);
+      const addImport = (label,method) => {
+        const button = node('button','navitem',label);
+        button.type = 'button';
+        button.addEventListener('click',async () => {
+          feedback.hidden = true;
+          button.disabled = true;
+          toolsMenu.previousElementSibling.focus();
+          try {
+            const result = await window.desktop.invoke(method);
+            if (!result.ok) throw new Error(result.error);
+          } catch (error) {
+            feedback.hidden = false;
+            feedback.textContent = '导入学习项目失败：'+error.message;
+          } finally {
+            button.disabled = false;
+          }
+        });
+        toolsMenu.append(button);
+      };
+      addImport('导入学习项目 ZIP','import');
+      addImport('导入项目文件夹','importFolder');
     }
     newLink.addEventListener('click',event=>{
       if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;

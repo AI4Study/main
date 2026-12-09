@@ -1,9 +1,8 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import {startLearningEngine} from '../src/engine/serve.mjs';import {PromptStore} from '../src/core/prompt-store.mjs';import {desktopHTTP,desktopHome} from '../src/desktop/http.mjs';
 const blocks=[{t:'text',md:'这是一条可验证的解释。'},{t:'view',kind:'steps',title:'反馈过程',alt:'两步图',steps:[{md:'记录行为'},{md:'影响推荐'}],svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200"><g data-step="1"><text x="20" y="50">记录行为</text></g><g data-step="2"><text x="300" y="50">影响推荐</text></g></svg>'}];
-test('updated engine integrates desktop, roles, materials, temporary retention and exports',async t=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'vibe-engine-'));const prompts=new PromptStore(root);const requests=[];const provider={config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic-test-key',protocol:'chat'}),public:()=>({baseUrl:'https://fake.test/v1',model:'fake',keySet:true}),save:()=>provider.public()};const data=path.join(root,'data');await fs.mkdir(path.join(data,'sample','data','qa'),{recursive:true});await fs.writeFile(path.join(data,'sample','topic.json'),JSON.stringify({schema:2,slug:'sample',title:'测试主题',createdAt:new Date().toISOString(),order:'concrete'}));await fs.writeFile(path.join(data,'sample','data','qa','q1.json'),JSON.stringify({id:'q1',q:'主问题',at:new Date().toISOString(),blocks}));await fs.writeFile(path.join(data,'sample','data','qa','temp.json'),JSON.stringify({id:'temp',q:'临时内容不要导出',thread:'t1',retention:'temporary',anchor:{qa:'q1',text:'解释'},blocks:[{t:'text',md:'temporary-only-marker'}]}));
-const engine=await startLearningEngine({root:data,port:0,token:'test-token',provider,readPrompt:id=>prompts.read(id),homePage:desktopHome,onRequest:desktopHTTP(prompts,data),fetcher:async(_url,opt)=>{const body=JSON.parse(opt.body);const prompt=body.messages?.[1]?.content||body.input;if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});if(isPlanPrompt(prompt))return Response.json({choices:[{message:{content:planReply(['交叉一 核心定位','交叉三 根据交叉价值调整回答'])}}]});requests.push(prompt);let text;if(prompt.includes('你只扮演「'))text=JSON.stringify({claim:'独立陈述-'+requests.length,premises:['共同材料'],evidence:['材料'],scope:'边界',uncertainty:'待检验'});else if(prompt.includes('你是整理者'))text=JSON.stringify({agreement:true,consensus:[{point:'确实一致',ids:['humanities','science','practice']}],premise:[],evidence:[],terms:[],open:[]});else text=blocks.map(b=>JSON.stringify(b)).join('\n');return new Response(JSON.stringify({choices:[{message:{content:text}}]}),{headers:{'content-type':'application/json'}});}});t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
+test('updated engine integrates desktop, roles, materials, temporary retention and exports',async t=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'vibe-engine-'));const prompts=new PromptStore(root);const requests=[],systems=[];const provider={config:()=>({baseUrl:'https://fake.test/v1',model:'fake',apiKey:'synthetic-test-key',protocol:'chat'}),public:()=>({baseUrl:'https://fake.test/v1',model:'fake',keySet:true}),save:()=>provider.public()};const data=path.join(root,'data');await fs.mkdir(path.join(data,'sample','data','qa'),{recursive:true});await fs.writeFile(path.join(data,'sample','topic.json'),JSON.stringify({schema:2,slug:'sample',title:'测试主题',createdAt:new Date().toISOString(),order:'concrete'}));await fs.writeFile(path.join(data,'sample','data','qa','q1.json'),JSON.stringify({id:'q1',q:'主问题',at:new Date().toISOString(),blocks}));await fs.writeFile(path.join(data,'sample','data','qa','temp.json'),JSON.stringify({id:'temp',q:'临时内容不要导出',thread:'t1',retention:'temporary',anchor:{qa:'q1',text:'解释'},blocks:[{t:'text',md:'temporary-only-marker'}]}));
+const engine=await startLearningEngine({root:data,port:0,token:'test-token',provider,readPrompt:id=>prompts.read(id),homePage:desktopHome,onRequest:desktopHTTP(prompts,data),fetcher:async(_url,opt)=>{const body=JSON.parse(opt.body);const prompt=body.messages?.[1]?.content||body.input;systems.push(body.messages?.[0]?.content||'');if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});requests.push(prompt);let text;if(prompt.includes('你只扮演「'))text=JSON.stringify({claim:'独立陈述-'+requests.length,premises:['共同材料'],evidence:['材料'],scope:'边界',uncertainty:'待检验'});else if(prompt.includes('你是整理者'))text=JSON.stringify({agreement:true,consensus:[{point:'确实一致',ids:['humanities','science','practice']}],premise:[],evidence:[],terms:[],open:[]});else text=blocks.map(b=>JSON.stringify(b)).join('\n');return new Response(JSON.stringify({choices:[{message:{content:text}}]}),{headers:{'content-type':'application/json'}});}});t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
 const get=(url,headers={})=>fetch(engine.origin+url,{headers:{'X-Vibe-Token':'test-token',...headers}});const post=(url,body)=>fetch(engine.origin+url,{method:'POST',headers:{'X-Vibe-Token':'test-token',Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
 await t.test('private desktop server rejects missing token and cross origin',async()=>{assert.equal((await fetch(engine.origin)).status,403);assert.equal((await fetch(engine.origin+'/api/provider',{method:'POST',headers:{'X-Vibe-Token':'test-token',Origin:'https://evil.test','Content-Type':'application/json'},body:'{}'})).status,403);});
 await t.test('workbench modes switch around one main composer with attachments',async()=>{
@@ -29,24 +28,23 @@ await t.test('workbench modes switch around one main composer with attachments',
   const pub=await (await get('/api/provider')).text();
   assert.ok(!pub.includes('synthetic-test-key'));
 });
-await t.test('roles, moderator and follow-ups use the editable built-in rules selected before each generation',async()=>{
+await t.test('roles, moderator and follow-ups carry the editable built-in rules',async()=>{
   const rules=(await (await get('/api/desktop/prompts')).json()).data;
   const builtIn=rules.find(rule=>rule.id==='learning-summary');
-  assert.match(builtIn.content,/## 交叉一 核心定位[\s\S]*允许交叉程度有限/);
+  assert.match(builtIn.content,/# 学习与摘要规则/);
   const start=requests.length;
   const res=await post('/api/discuss',{question:'测试问题',mode:'cross',material:'共同材料'});
   const rows=(await res.text()).trim().split('\n').map(JSON.parse),result=rows.find(r=>r.done);
   assert.ok(result,JSON.stringify(rows));assert.equal(result.map.recap,'确实一致');
-  assert.deepEqual(rows.flatMap(row=>row.statement?[row.statement.name]:[]),['文科视角','理科视角']);
+  assert.deepEqual(rows.flatMap(row=>row.statement?[row.statement.name]:[]).sort(),['文科视角','理科视角']);
   assert.equal(requests.length-start,3);
-  for(const prompt of requests.slice(start))assert.match(prompt,/【本轮固定要求】[\s\S]*### 交叉一 核心定位/);
   for(const prompt of requests.slice(start,start+2))assert.match(prompt,/测试问题[\s\S]*共同材料/);
-  assert.equal((await post('/api/desktop/prompts',{id:'learning-summary',content:builtIn.content.replace('## 交叉二 寻找潜在联系','CUSTOM-CROSS-RULE\n\n## 交叉二 寻找潜在联系')})).status,200);
+  assert.equal((await post('/api/desktop/prompts',{id:'learning-summary',content:builtIn.content+'\nCUSTOM-CROSS-RULE\n'})).status,200);
   const follow=(await (await post('/api/discuss/follow',{id:result.id,question:'从这个核心问题继续'})).text()).trim().split('\n').map(JSON.parse).at(-1);
   assert.equal(follow.round.status,'completed');assert.equal(follow.round.map.recap,'确实一致');
   assert.deepEqual(follow.round.statements.map(statement=>statement.name),['文科视角','理科视角']);
-  assert.match(requests.at(-3),/CUSTOM-CROSS-RULE[\s\S]*独立陈述-[\s\S]*从这个核心问题继续/);
-  assert.match(requests.at(-1),/CUSTOM-CROSS-RULE[\s\S]*从这个核心问题继续[\s\S]*放入 conflict/);
+  assert.match(systems.at(-1),/CUSTOM-CROSS-RULE/);
+  assert.match(requests.at(-1),/从这个核心问题继续[\s\S]*放入 conflict/);
   assert.equal((await post('/api/desktop/prompts',{id:'learning-summary',content:null})).status,200);
   assert.equal(prompts.read('learning-summary'),builtIn.content);
 });

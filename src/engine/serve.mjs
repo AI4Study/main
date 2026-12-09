@@ -15,8 +15,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {createHash} from 'node:crypto';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels, setPromptReader } from './render.mjs';
-import { MODES, rolesFor, usesDisciplineRoles, explicitDisciplineIds, disciplineSelectionPrompt, scienceBranches, scienceBranchPrompt, scienceBranchRoles, generalDiscussionRole, crossNarrator, rolePrompt, mapPrompt, summaryPrompt, summarySources, discussionVoices, moderatedMap, parseObject as parseModelObject, asStatement } from './perspectives.mjs';
-import { PLAN_PRESETS, parseLearningSummary, findSections, planPrompt, normalizePlan, planBlock } from './learning-summary.mjs';
+import { MODES, rolesFor, usesDisciplineRoles, explicitDisciplineIds, disciplineSelectionPrompt, followupPerspectivePrompt, followupAdditions, scienceBranches, scienceBranchPrompt, scienceBranchRoles, generalDiscussionRole, crossNarrator, rolePrompt, mapPrompt, summaryPrompt, summarySources, discussionVoices, moderatedMap, parseObject as parseModelObject, asStatement } from './perspectives.mjs';
 import { zipFiles, readTree } from './zip.mjs';
 import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
 import {repairSVGDefs} from '../core/svg.mjs';
@@ -58,7 +57,7 @@ const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
-const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'perspectives.mjs', 'learning-summary.mjs', 'map-organization.mjs', 'zip.mjs', 'standalone.mjs', 'learning-workflow.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+const CODE = String(Math.max(...['serve.mjs', 'render.mjs', 'perspectives.mjs', 'map-organization.mjs', 'zip.mjs', 'standalone.mjs', 'learning-workflow.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -148,25 +147,9 @@ export async function startLearningEngine(options = {}) {
 function readPrompt(name) {
   return desktopHooks.readPrompt?.(name) ?? promptStore.read(name);
 }
-// 生成前先读内置《学习与摘要规则》：模型按目录筛选章节并固定本轮要求，再把选中原文和固定要求交给生成步骤。
-let summaryCache = { text: null, sections: [] };
-function summarySections() {
-  const text = readPrompt('learning-summary');
-  if (summaryCache.text !== text) summaryCache = { text, sections: parseLearningSummary(text) };
-  return summaryCache.sections;
-}
+// 学科筛选、细分方向筛选和追问时新增视角的判断，都带上内置《学习与摘要规则》。
 function selectionRules() {
-  return findSections(summarySections(), ['视角二 学科与视角选择'])[0]?.text || '';
-}
-async function planTurn(ctx, { scene, question, context = '', preset = 'learn', max = 5, cwd = ROOT }) {
-  const sections = summarySections();
-  ctx.emit({ status: '正在筛选本轮要求' }, { progress: '正在筛选本轮要求' });
-  const result = await ctx.track(runAgent({ prompt: planPrompt(sections, { scene, question, context, max }), cwd, fast: true, timeoutSeconds: 60 })).done;
-  ctx.check();
-  return normalizePlan(result.error ? null : parseModelObject(result.text), sections, { ...PLAN_PRESETS[preset], max });
-}
-function planRecord(plan) {
-  return plan?.planned ? { requirements: plan.requirements, connection: plan.connection, sections: plan.sections.map(section => section.title) } : undefined;
+  return readPrompt('learning-summary');
 }
 // 生命周期由 Electron 主进程或 scripts/dev-server.mjs 管理。
 
@@ -779,8 +762,8 @@ async function executeDiscussion(t,ctx) {
   const narrative=roles.some(role=>role.id===crossNarrator.id);
   const interaction=t.input.interaction||MODES[mode].interaction;
   if(legacyLevels&&!roles.length)roles=MODES.levels.roles;
-  const branchTargets=()=>routed&&!d.statements?.length?roles.filter(role=>role.disciplineId&&!role.scienceBranch&&(role.disciplineId==='discipline-medicine'||(mode==='levels'&&roles.length===1))):[];
-  if(routed&&(!roles.length||branchTargets().length)){
+  const needsBranchRoles=()=>routed&&!d.statements?.length&&roles.some(role=>role.disciplineId&&!role.scienceBranch&&(role.disciplineId==='discipline-medicine'||(mode==='levels'&&roles.length===1)));
+  if(routed&&(!roles.length||needsBranchRoles())){
     async function route(prompt,status){
       ctx.emit({phase:'routing',status});
       const result=await ctx.track(runAgent({cwd:ROOT,fast:true,prompt})).done;
@@ -796,26 +779,15 @@ async function executeDiscussion(t,ctx) {
         roles=Array.isArray(selected)?rolesFor(mode,d.question,selected):rolesFor(mode,d.question);
         if(!roles.length)roles=[generalDiscussionRole];
       }
-      for(const role of branchTargets()){
-        const branches=scienceBranches(role,readPrompt(role.disciplineId));
-        if(!branches.length)continue;
-        const plan=await route(scienceBranchPrompt(role,branches,d.question,materials,selectionRules()),role.disciplineId==='discipline-medicine'?'正在筛选医科细分学科':'正在梳理'+role.name+'内部的相关分支');
-        roles=roles.flatMap(item=>item===role?scienceBranchRoles(role,branches,plan?.branchIds,d.question):[item]);
-      }
+      roles=await refineBranchRoles(mode,roles,{question:d.question,materials,route});
       d=mergeDiscussion(id,{roles});
     }catch(error){
       mergeDiscussion(id,{status:t.status==='running'?'failed':t.status,note:safeError(error)});
       throw error;
     }
   }
-  let speakerPlan=null;
-  const planForSpeakers=async()=>{
-    if(speakerPlan)return speakerPlan;
-    speakerPlan=await planTurn(ctx,{scene:'分枝讨论·'+MODES[mode].name+'：学科或视角发言。发言者：'+roles.map(role=>role.name).join('、')+'。'+(interaction==='dialogue'?'依次发言，可以回应前文。':'各自独立作答。'),question:d.question,context:t.input.routingMaterials,preset:'speaker'});
-    mergeDiscussion(id,{requirements:planRecord(speakerPlan)});
-    return speakerPlan;
-  };
-  const stages=Object.fromEntries(roles.map((role,index)=>[role.id,{name:role.name,position:index+1,queued:true,status:'等待前一视角发言'}])),runs=new Set();let fatal=null;
+  const parallel=interaction==='independent';
+  const stages=Object.fromEntries(roles.map((role,index)=>[role.id,{name:role.name,position:index+1,queued:!parallel,status:parallel?'等待模型响应':'等待前一视角发言'}])),runs=new Set();let fatal=null;
   const stage=(role,patch)=>{stages[role]={...stages[role],...patch};const status=(stages[role].name||'视角')+'（'+stages[role].position+'/'+roles.length+'）：'+(patch.status||'正在发言');mergeDiscussion(id,{stages});ctx.emit({stages,phase:'role',role,status},{progress:status,stages});};
   const ask=async(prompt,role)=>{
     ctx.check();if(fatal)throw fatal;
@@ -839,22 +811,22 @@ async function executeDiscussion(t,ctx) {
     return r;
   };
   try {
-    for(const [index,role] of roles.entries()){
+    const roleOrder=new Map(roles.map((role,index)=>[role.id,index]));
+    const speak=async(role,index)=>{
       ctx.check();
-      const old=arr(d.statements).find(s=>s.id===role.id&&(!s.absent||s.passed));
-      if(old){stage(role.id,{name:role.name,status:'已保存',done:true,queued:false});ctx.emit({statement:old});continue;}
+      const old=arr(getDiscussion(id)?.statements).find(s=>s.id===role.id&&(!s.absent||s.passed));
+      if(old){stage(role.id,{name:role.name,status:'已保存',done:true,queued:false});ctx.emit({statement:old});return;}
       stage(role.id,{name:role.name,status:'等待模型响应',queued:false,startedAt:Date.now()});
       try {
         let statement;
         for(let attempt=0;attempt<2&&!statement;attempt++){
-          const latest=getDiscussion(id),prior=roles.slice(0,index).flatMap(previous=>arr(latest?.statements).filter(s=>s.id===previous.id&&!s.absent));
+          const latest=getDiscussion(id),prior=parallel?[]:roles.slice(0,index).flatMap(previous=>arr(latest?.statements).filter(s=>s.id===previous.id&&!s.absent));
           const allowPass=mode==='cross'&&!narrative&&prior.length>0;
-          const prompt=rolePrompt(mode,role,frozen,prior,interaction,allowPass);
-          const teaching=planBlock(await planForSpeakers())+'\n'+prompt+reviewInstruction(d.question);
-          const r=await ask(teaching,role.id);
+          const prompt=rolePrompt(mode,role,frozen,prior,interaction,allowPass)+reviewInstruction(d.question);
+          const r=await ask(prompt,role.id);
           statement=asStatement(role,parseModelObject(r.text),allowPass);
           if(statement&&!statement.absent){
-            const reviewed=await reviewSpeaker(ctx,{question:d.question,prompt:teaching,raw:r.text,images:t.input.images,
+            const reviewed=await reviewSpeaker(ctx,{question:d.question,prompt,raw:r.text,images:t.input.images,
               valid:value=>!!asStatement(role,value,allowPass),view:value=>asStatement(role,value,allowPass),onStatus:status=>stage(role.id,{status}),onAudit:audit=>{
                 mergeDiscussion(id,current=>({...current,audits:{...current.audits,[role.id]:audit}}));ctx.emit({audit,role:role.id});
               }});
@@ -862,11 +834,17 @@ async function executeDiscussion(t,ctx) {
           }
         }
         if(!statement)throw new Error(role.name+'没有返回完整发言；可重试这个未完成阶段。');
-        const latest=mergeDiscussion(id,current=>({...current,statements:[...arr(current.statements).filter(s=>s.id!==role.id),statement]}));
+        const latest=mergeDiscussion(id,current=>({...current,statements:[...arr(current.statements).filter(s=>s.id!==role.id),statement].sort((a,b)=>roleOrder.get(a.id)-roleOrder.get(b.id))}));
         if(!statement.absent)await saveContext(()=>roleSession(contextFor(id),latest,role.id));
         stage(role.id,{name:role.name,status:'已保存',done:true,preview:statement.claim?.slice(0,240)||''});ctx.emit({statement});
       }catch(e){stage(role.id,{name:role.name,status:e.message,failed:true});throw e;}
-    }
+    };
+    // 独立作答的视角互不可见，并行生成、各自流式展示；依次发言的视角要读前文，保持串行。
+    if(parallel){
+      const results=await Promise.allSettled(roles.map((role,index)=>speak(role,index)));
+      const rejected=results.find(result=>result.status==='rejected');
+      if(rejected)throw rejected.reason;
+    }else for(const [index,role] of roles.entries())await speak(role,index);
     ctx.check();if(fatal)throw fatal;
     d=readJson(discussionFile(id));
     const present=discussionVoices(mode,arr(d.statements)).filter(s=>!s.absent);
@@ -879,9 +857,7 @@ async function executeDiscussion(t,ctx) {
     if(!map){
       ctx.emit({phase:'map',status:'主持人正在整理共识与分歧'},{progress:'主持人正在整理共识与分歧'});
       for(let attempt=0;attempt<2&&!map;attempt++){
-        const plan=await planTurn(ctx,{scene:'分枝讨论·'+MODES[mode].name+'：主持人整理各视角的观点关系。',question:d.question,context:present.map(statement=>statement.name+'：'+statement.claim).join('\n').slice(0,1500),preset:'moderator'});
-        mergeDiscussion(id,{moderatorRequirements:planRecord(plan)});
-        const prompt=planBlock(plan)+'\n【题目】\n'+d.question+'\n'+mapPrompt(mode,present,interaction)+reviewInstruction(d.question);
+        const prompt='【题目】\n'+d.question+'\n'+mapPrompt(mode,present,interaction)+reviewInstruction(d.question);
         const r=await ask(prompt);
         if(parseModelObject(r.text)){
           const reviewed=await reviewSpeaker(ctx,{question:d.question,prompt,raw:r.text,view:value=>moderatedMap(mode,value,present),valid:value=>value&&(typeof value.recap==='string'||['consensus','open','premise','evidence','terms'].some(key=>Array.isArray(value[key]))),
@@ -964,12 +940,12 @@ function treeOf(dir,raw=qasOf(dir)) {
     out.push({
       id: p.id,
       parent: p.parent,
-      title: !p.id ? str(topic.title) || '开头' : h?.anchor ? short(h.anchor.text, 60) : h?.retell ? '复述：' + short(byId.get(h.retell.qa)?.q, 40) : h?.origin ? short(h.origin.quote, 60) : '备注',
+      title: !p.id ? str(topic.title) || '开头' : h?.anchor?.whole ? short(src?.q || h.anchor.text, 60) : h?.anchor ? short(h.anchor.text, 60) : h?.retell ? '复述：' + short(byId.get(h.retell.qa)?.q, 40) : h?.origin ? short(h.origin.quote, 60) : '备注',
       retention: !p.id ? 'kept' : (h?.retention === 'temporary' ? 'temporary' : 'kept'),
       kind: !p.id ? 'main' : h?.retell ? 'retell' : h?.origin ? 'branch' : 'note',
       count: p.qas.length,
       at: p.at,
-      quote: h?.anchor?.text || h?.origin?.quote || '',
+      quote: h?.anchor?.whole ? '' : h?.anchor?.text || h?.origin?.quote || '',
       source: src ? { qa: src.id, q: src.q } : null,
     });
   }
@@ -1157,6 +1133,26 @@ function carryDiscussionQuick(body) {
 
 // ---------- 讲一个点（探讨页的侧边小工具） ----------
 
+// 发言还在生成、尚未保存时，选中其中一段文字也能开侧边追问：来源先用选中的文字。
+function pendingVoice(d, role, quote) {
+  if (role === 'moderator') return { id: 'moderator', name: '主持人', claim: quote, evidence: [] };
+  const round = arr(d?.rounds).find(item => item.speakerRole === role);
+  const known = arr(d?.roles).some(item => item.id === role) || d?.stages?.[role] || round;
+  return known ? { id: role, name: d?.stages?.[role]?.name || round?.speaker || arr(d?.roles).find(item => item.id === role)?.name || role, claim: quote, evidence: [] } : null;
+}
+
+// 顶部菜单打开的侧边追问没有选中片段：把整场探讨（问题、各视角发言、主持人总结）一次给全。
+function discussionContext(d) {
+  const lines = ['【本场探讨】', '问题：' + (d?.question || '')];
+  for (const [index, frame] of [d, ...arr(d?.rounds)].entries()) {
+    if (index) lines.push('【追问】' + (frame.question || ''));
+    for (const s of arr(frame.statements).filter(item => !item.absent)) lines.push(s.name + '：' + s.claim + (arr(s.evidence).length ? '\n依据：' + arr(s.evidence).join('；') : ''));
+  }
+  const moderator = discussionVoice(d, 'moderator');
+  if (moderator?.claim) lines.push('主持人：' + moderator.claim);
+  return lines.join('\n').slice(0, 18000);
+}
+
 async function quickLearn(req, res) {
   const body = await readBody(req, res);
   if (body === undefined) return;
@@ -1168,7 +1164,8 @@ async function quickLearn(req, res) {
   if (body.discussionId || body.sessionId) {
     discussion = getDiscussion(body.discussionId);
     const selection = String(body.selection || '').trim().slice(0,800);
-    if (!discussion || !ID.test(body.sessionId || '') || !discussionVoice(discussion,body.role,selection) || !selection) {
+    // 没有选中片段（顶部菜单打开的侧边追问）：整场探讨作上下文
+    if (!discussion || !ID.test(body.sessionId || '') || !(discussionVoice(discussion,body.role,selection)||pendingVoice(discussion,body.role,selection))) {
       return json(res,400,{error:'session',message:'讲解的讨论来源不完整。'});
     }
     session = discussionQuickSessions(body.discussionId).find(item => item.id===body.sessionId);
@@ -1185,8 +1182,8 @@ async function quickLearn(req, res) {
     learningHistory(await learningSession(contextFor(body.slug),body.slug,qasOf(dir),{thread})),
   ].filter(Boolean).join('\n\n') : '';
   let attachments;try{attachments=await attachmentContext(body.files||[],question);}catch(e){return json(res,400,{error:'files',message:safeError(e)});}
-  const selection = session && discussionVoice(discussion,session.role,session.text);
-  const roleContext = selection ? '【角色原发言】\n'+selection.name+'：'+selection.claim+'\n依据：'+arr(selection.evidence).join('；')+'\n【选中原文】\n'+session.text : '';
+  const selection = session && (discussionVoice(discussion,session.role,session.text)||pendingVoice(discussion,session.role,session.text));
+  const roleContext = !session ? '' : session.text ? '【角色原发言】\n'+selection.name+'：'+selection.claim+'\n依据：'+arr(selection.evidence).join('；')+'\n【选中原文】\n'+session.text : discussionContext(discussion);
   if(session){
     const latest=discussionQuickSessions(body.discussionId).find(item=>item.id===session.id);
     if(tasks.live.has(latest?.pendingTask) || (latest?.turns.length||0)!==session.turns.length){
@@ -1195,9 +1192,7 @@ async function quickLearn(req, res) {
   }
   const url = session ? '/discuss/'+encodeURIComponent(body.discussionId)+'/#quick='+encodeURIComponent(session.id) : (dir ? '/'+encodeURIComponent(body.slug)+'/' : '/');
   const t=createTask('quick',{
-    promptHead:quickPrompt(history,[context,roleContext].filter(Boolean).join('\n\n'))+'\n'+attachments.text+reviewInstruction(question),
-    promptTail:'【当前问题】\n'+question,
-    plan:{scene:session?'分枝讨论的侧边追问：学习者选中某段发言继续问。':'快速讲解：只解决学习者此刻的一个问题。',question,context:[context,roleContext].filter(Boolean).join('\n\n').slice(0,1500),preset:'quick'},
+    prompt:[quickPrompt(history,[context,roleContext].filter(Boolean).join('\n\n'))+'\n'+attachments.text+reviewInstruction(question),'【当前问题】\n'+question].join('\n\n'),
     images:attachments.images,fast:body.fast!==false,question,
     ...(session ? {quickDiscussion:body.discussionId,quickSession:session.id} : {}),
   },{title:question,slug:dir ? body.slug : '',...(session ? {discussionId:body.discussionId} : {}),url});
@@ -1211,6 +1206,42 @@ function updateGroupRound(id,roundId,patch) {
   mergeDiscussion(id,current=>({...current,rounds:arr(current.rounds).map(round=>round.id===roundId?{...round,...patch}:round)}));
 }
 
+// 学科需要细分时，先从学科文档的目录行里筛出与问题相关的分支：医科总是筛，高低维只选中一个学科时筛。
+async function refineBranchRoles(mode, roles, { question, materials, route }) {
+  for (const role of roles.filter(item => item.disciplineId && !item.scienceBranch && (item.disciplineId === 'discipline-medicine' || (mode === 'levels' && roles.length === 1)))) {
+    const branches = scienceBranches(role, readPrompt(role.disciplineId));
+    if (!branches.length) continue;
+    const plan = await route(scienceBranchPrompt(role, branches, question, materials, selectionRules()), role.disciplineId === 'discipline-medicine' ? '正在筛选医科细分学科' : '正在梳理' + role.name + '内部的相关分支');
+    roles = roles.flatMap(item => item === role ? scienceBranchRoles(role, branches, plan?.branchIds, question) : [item]);
+  }
+  return roles;
+}
+// 向全体追问时新增视角：每轮最多 FOLLOWUP_ADD_MAX 个，整场最多 FOLLOWUP_ROLE_MAX 个；判断失败就按没有新增继续本轮。
+const FOLLOWUP_ADD_MAX = 2, FOLLOWUP_ROLE_MAX = 6;
+async function followupRoles(ctx, d, { question, known, materials, prefix }) {
+  const mode = d.mode;
+  const none = { roles: [], onlyNew: false, direct: '' };
+  const room = Math.min(FOLLOWUP_ADD_MAX, FOLLOWUP_ROLE_MAX - arr(d.roles).length);
+  if (room <= 0) return none;
+  const route = async (prompt, status) => {
+    ctx.emit({ phase: 'routing', status }, { progress: status });
+    const result = await ctx.track(runAgent({ cwd: ROOT, fast: true, prompt })).done;
+    return result.error ? null : parseModelObject(result.text);
+  };
+  const present = [...new Map([...arr(d.roles).map(role => [role.id, { id: role.id, name: role.name }]), ...known.map(item => [item.id, { id: item.id, name: item.name }])]).values()];
+  let roles = [], onlyNew = false, direct = '';
+  try {
+    const hints = promptStore.disciplineRoutingHints([d.question, question, materials].join('\n'));
+    const reply = await route(followupPerspectivePrompt(question, { mode, topic: d.question, present, materials, hints, rules: selectionRules(), max: room }), '正在判断是否需要新增视角');
+    const picked = followupAdditions(reply, { mode, taken: present.map(item => item.id), max: room, prefix });
+    roles = [...picked.disciplines.flatMap(disciplineId => rolesFor(mode, question, [disciplineId])), ...picked.adhoc];
+    if (roles.length) roles = await refineBranchRoles(mode, roles, { question, materials, route });
+    onlyNew = picked.onlyNew;
+    direct = roles.length ? '' : picked.direct;
+  } catch { return none; }
+  return { roles: roles.map(role => ({ ...role, joined: true })), onlyNew, direct };
+}
+
 async function groupFollowup(req,res){
   const body=await readBody(req,res);
   if(body===undefined)return;
@@ -1222,7 +1253,7 @@ async function groupFollowup(req,res){
   const ids=available.filter(statement=>!body.role||statement.id===body.role).map(statement=>statement.id);
   if(!ids.length)return json(res,400,{message:'这一轮还没有可回应的学科。'});
   const url='/discuss/'+id+'/';
-  const t=createTask('group-followup',{id,question,ids},{discussionId:id,title:question,url});
+  const t=createTask('group-followup',{id,question,ids,allowAdditions:!body.role&&usesDisciplineRoles(d.mode)},{discussionId:id,title:question,url});
   const round={id:t.id,question,statements:[],status:'running'};
   mergeDiscussion(id,current=>({...current,rounds:[...arr(current.rounds),round]}));
   launchTask(t);
@@ -1263,26 +1294,30 @@ async function executeGroupFollowup(t,ctx){
   const older=arr(d.followups).filter(item=>item.roundId!==round.id&&(d.mode!=='cross'||item.role!=='practice')).slice(-16)
     .map(item=>'学习者：'+item.question+'\n'+(names.get(item.role)||item.role)+'：'+item.text).join('\n').slice(-10000);
   const sources=arr(d.sources).flatMap(source=>arr(source.units).map(unit=>'【资料:'+unit.key+'】'+unit.text)).join('\n').slice(0,8000);
+  const routed=usesDisciplineRoles(d.mode)&&t.input.allowAdditions===true;
+  let added=arr(round.added),onlyNew=round.onlyNew===true,direct=str(round.direct);
+  if(routed&&round.decided!==true){
+    const decision=await followupRoles(ctx,d,{question,known,materials:[initial,sources].join('\n').slice(0,2200),prefix:'f'+t.id});
+    added=decision.roles;onlyNew=decision.onlyNew;direct=decision.direct;
+    publish({added,onlyNew,direct,decided:true});
+  }
+  const directReply=routed&&!!direct&&!added.length;
+  const existing=ids.filter(roleId=>names.has(roleId)).map(roleId=>arr(d.roles).find(item=>item.id===roleId)||MODES[d.mode].roles.find(item=>item.id===roleId)||{id:roleId,name:names.get(roleId),care:'只回应当前追问',method:'承接对话并给出实质分析',ignore:'避免重复已有观点'});
+  const speakers=directReply?[]:[...(onlyNew&&added.length?[]:existing),...added];
+  const additionNote=!routed||directReply?'':added.length?'【本轮新增视角】'+added.map(role=>role.name).join('、')+'。新加入的视角先回应本轮追问，再给出自己的实质贡献。':'【本轮没有新增视角】不要替内置学科目录之外的领域发言；如果学习者问的是「有没有更多视角」，直接说明现有视角已覆盖，或内置学科里没有更合适的。';
   const frozen=['【本场的问题】\n'+d.question,fileContext.text,'【最初的学科观点】\n'+initial,older?'【此前追问与回答】\n'+older:'',
-    sources?'【已提供材料】\n'+sources:'','【本轮追问】\n'+question,branchCitationRule].filter(Boolean).join('\n\n');
-  let speakerPlan=null;
-  const planForSpeakers=async()=>{
-    if(speakerPlan)return speakerPlan;
-    speakerPlan=await planTurn(ctx,{scene:'分枝讨论·'+MODES[d.mode].name+'：各视角回应本轮追问。发言者：'+ids.map(id=>names.get(id)).filter(Boolean).join('、')+'。',question,context:[d.question,initial].join('\n').slice(0,1500),preset:'speaker'});
-    publish({requirements:planRecord(speakerPlan)});
-    return speakerPlan;
-  };
+    sources?'【已提供材料】\n'+sources:'','【本轮追问】\n'+question,additionNote,branchCitationRule].filter(Boolean).join('\n\n');
   try{
     publish({status:'running',note:''});
-    for(const roleId of ids){
-      if(!names.has(roleId))continue;
+    for(const role of speakers){
+      const roleId=role.id;
       if(round.statements.some(item=>item.id===roleId))continue;
-      const role=arr(d.roles).find(item=>item.id===roleId)||MODES[d.mode].roles.find(item=>item.id===roleId)||{id:roleId,name:names.get(roleId),care:'只回应当前追问',method:'承接对话并给出实质分析',ignore:'避免重复已有观点'};
+      const joining=added.some(item=>item.id===roleId);
       publish({speaker:role.name,speakerRole:roleId,speakerStartedAt:Date.now(),speakerStatus:'',speakerPreview:''});
       const narrative=role.id===crossNarrator.id;
       const allowPass=d.mode==='cross'&&!narrative&&round.statements.some(statement=>!statement.absent);
       const prompt=rolePrompt(d.mode,role,frozen,round.statements,d.mode==='cross'?'independent':'dialogue',allowPass);
-      const teaching=planBlock(await planForSpeakers())+'\n'+prompt+reviewInstruction(question);
+      const teaching=prompt+reviewInstruction(question);
       const raw=await request(teaching,roleId);
       let statement=asStatement(role,parseModelObject(raw),allowPass);
       if(!statement)throw Error(role.name+'暂时没有给出完整回答。');
@@ -1291,8 +1326,10 @@ async function executeGroupFollowup(t,ctx){
           onStatus:status=>publish({speakerStatus:status}),onAudit:audit=>publish({audits:{...round.audits,[roleId]:audit}})});
         statement={...asStatement(role,parseModelObject(reviewed.raw),allowPass),...(reviewed.audit?{audit:reviewed.audit}:{})};
       }
-      const statements=[...round.statements,statement];
+      const saved=joining?{...statement,joinedRound:t.id}:statement;
+      const statements=[...round.statements,saved];
       mergeDiscussion(id,current=>({...current,
+        ...(joining?{roles:[...arr(current.roles),role],statements:[...arr(current.statements),saved]}:{}),
         followups:statement.absent?arr(current.followups):[...arr(current.followups),{id:t.id+'-'+roleId,roundId:t.id,role:roleId,question,text:[statement.claim,...statement.evidence,statement.scope].filter(Boolean).join('\n\n'),at:new Date().toISOString()}],
         rounds:arr(current.rounds).map(item=>item.id===t.id?{...round,statements}:item)}));
       publish({statements});
@@ -1301,12 +1338,14 @@ async function executeGroupFollowup(t,ctx){
       publish({map:null,status:'completed',speaker:'',speakerRole:''});
       return {round};
     }
+    if(directReply){
+      publish({map:{...moderatedMap(d.mode,{recap:direct},[]),recap:direct},status:'completed',speaker:'',speakerRole:''});
+      return {round};
+    }
     publish({speaker:'主持人',speakerRole:'moderator',speakerStartedAt:Date.now(),speakerStatus:'',speakerPreview:''});
     const mode=d.mode;
     const present=discussionVoices(mode,round.statements).filter(statement=>!statement.absent);
-    const plan=await planTurn(ctx,{scene:'分枝讨论·'+MODES[mode].name+'：主持人整理本轮追问的观点关系。',question,context:[d.question,present.map(statement=>statement.name+'：'+statement.claim).join('\n')].join('\n').slice(0,1500),preset:'moderator'});
-    publish({moderatorRequirements:planRecord(plan)});
-    const prompt=planBlock(plan)+'\n【本轮追问】\n'+question+'\n'+mapPrompt(mode,present,mode==='cross'?'independent':'dialogue')+reviewInstruction(question);
+    const prompt='【本轮追问】\n'+question+'\n'+mapPrompt(mode,present,mode==='cross'?'independent':'dialogue')+reviewInstruction(question);
     const raw=await request(prompt,'moderator');
     if(!parseModelObject(raw))throw Error('主持人还没整理完，可以继续这一轮。');
     const reviewed=await reviewSpeaker(ctx,{question,prompt,raw,view:value=>moderatedMap(mode,value,present),valid:value=>value&&(typeof value.recap==='string'||['consensus','open','premise','evidence','terms'].some(key=>Array.isArray(value[key]))),
@@ -1378,7 +1417,7 @@ async function followup(req, res) {
     narrative?'按题目需要决定篇幅，从所问内容自然展开。返回 Markdown 正文。':branch?'用该学科的立场直接回答，200 字以内，大白话。只说与本题有关的内容，不替别的学科下结论；引用资料用【资料:编号】，不要写“未独立核验”、模型身份或思考过程。不要 JSON，不要标题。':'用这个角色的立场回答，200 字以内，大白话。只说你这一视角会说的话，不替别的视角下结论；引用资料用【资料:编号】，自己的知识标【模型知识·未独立核验】。不要 JSON，不要标题。',
   ].filter(Boolean).join('\n\n');
   if(d.status==='running')return json(res,409,{error:'running',message:'等这场讨论完成后再追问。'});
-  const t=createTask('followup',{id,promptHead:prompt,promptTail:[tail,answerEmphasis,branch?branchCitationRule:citationRule].join('\n\n'),plan:{scene:'分枝讨论·'+(MODES[d.mode]?.name||d.mode)+'：'+s.name+'回应学习者的追问。',question,context:[d.question,s.claim].join('\n').slice(0,1200),preset:'speaker'},images:fileContext.images,role:roleId,question,context},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
+  const t=createTask('followup',{id,prompt:[prompt,tail,answerEmphasis,branch?branchCitationRule:citationRule].join('\n\n'),images:fileContext.images,role:roleId,question,context},{discussionId:id,title:question,url:'/discuss/'+id+'/'});
   launchTask(t);await tasks.live.get(t.id)?.done;
   return t.status==='completed'?json(res,200,t.result):json(res,502,t.error);
 
@@ -1421,7 +1460,7 @@ async function keepBranch(req, res) {
 async function branchSummary(req,res){
  const body=await readBody(req,res);if(body===undefined)return;
  try{const branch=branchInput(storageRoot(body.slug),body.slug,body.thread),prompt='整理这条学习分支的全部问答，供学习者预览后带回主线。\n'+correctionRule+'\n\n【全部问答】\n'+branch.transcript+'\n\n【来源快照】\n'+JSON.stringify(summarySources(branch.sources))+'\n只返回 Markdown 摘要，不返回 JSON。';
- const t=createTask('branch-summary',{branch,promptHead:'',promptTail:prompt,plan:{scene:'学习分支摘要：整理这条分支的全部问答，供学习者带回主线。',question:'整理这条学习分支',context:String(branch.transcript||'').slice(0,1500),preset:'summary'}},{slug:body.slug,title:'学习分支摘要',url:'/'+body.slug+'/#t='+body.thread});launchTask(t);await tasks.live.get(t.id)?.done;return t.status==='completed'?json(res,200,t.result):json(res,502,t.error);
+ const t=createTask('branch-summary',{branch,prompt},{slug:body.slug,title:'学习分支摘要',url:'/'+body.slug+'/#t='+body.thread});launchTask(t);await tasks.live.get(t.id)?.done;return t.status==='completed'?json(res,200,t.result):json(res,502,t.error);
  }catch(e){return json(res,e.status||400,{message:safeError(e)});}
 }
 async function discussionDraft(req,res,url){
@@ -1453,7 +1492,7 @@ async function discussSummary(req, res) {
   const promptRevision=createHash('sha256').update(prompt+'\n'+readPrompt('learning-summary')).digest('hex');
   if(str(d.summary)&&!body.regenerate&&d.summaryRevision===contentRevision(d)&&d.summaryPromptRevision===promptRevision)return json(res,200,{text:d.summary});
   if(d.status==='running')return json(res,409,{error:'running',message:'等这场讨论完成后再生成摘要。'});
-  const t=createTask('summary',{id,promptHead:'',promptTail:prompt,plan:{scene:'讨论摘要：把这场多视角探讨的结论带回学习页。',question:d.question,context:arr(d.statements).filter(statement=>!statement.absent).map(statement=>statement.name+'：'+statement.claim).join('\n').slice(0,1500),preset:'summary'},revision:contentRevision(d),promptRevision},{discussionId:id,title:'讨论摘要：'+d.question,url:'/discuss/'+id+'/'});
+  const t=createTask('summary',{id,prompt,revision:contentRevision(d),promptRevision},{discussionId:id,title:'讨论摘要：'+d.question,url:'/discuss/'+id+'/'});
   launchTask(t);await tasks.live.get(t.id)?.done;
   return t.status==='completed'?json(res,200,t.result):json(res,502,t.error);
 
@@ -1780,7 +1819,9 @@ const explanations={
 };
 function learningPrompt(topic,qa,records,body){
  const first=records.find(item=>(item.thread||'')===(qa.thread||'') && (item.anchor||item.origin||item.retell)) || qa;
- const quote=first.anchor?.text || first.origin?.quote;
+ // 整条回答作上下文的备注（顶部菜单打开的）：引用写全问答，不截取其中一段
+ const whole=first.anchor?.whole ? records.find(item=>item.id===first.anchor.qa) : null;
+ const quote=whole ? '问：'+whole.q+'\n答：'+answer(whole) : (first.anchor?.text || first.origin?.quote);
  const review=first.retell && records.find(item=>item.id===first.retell.qa);
  const order=explanations[ORDERS.includes(body.order)?body.order:topic?.order]||explanations.concrete;
  const text=[
@@ -1793,7 +1834,7 @@ function learningPrompt(topic,qa,records,body){
   answerEmphasis,
   topic?.guided ? '' : '【回答格式】\n'+readPrompt('answer-spec'),
   topic?.course ? str(body.courseContext).slice(0,10000) : '',
-  quote ? '【分支引用】\n'+String(quote).slice(0,1800) : '',
+  quote ? '【分支引用】\n'+String(quote).slice(0,whole?18000:1800) : '',
   review ? '【复述】请让学习者用自己的话讲解并核对要点。来源问答仅供对照。\n问：'+review.q+'\n答：'+answer(review).slice(0,10000) : '',
   body.card===true ? '这次回答显示在侧栏。篇幅适合窄栏，图中文字简洁。' : '',
  ].filter(Boolean).join('\n');
@@ -1860,7 +1901,7 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
   const busy=[...tasks.live.keys()].some(id=>{const task=tasks.tasks.get(id);return task.kind==='ask'&&task.meta.slug===slug&&(task.meta.qa?.thread||'')===(qa.thread||'');});
   if(busy&&regenerate)throw Object.assign(Error('请等当前回答结束。'),{status:409,code:'running'});
   if(original&&(guideQA(dir,qa.id)?.taskId||'')!==(original.taskId||''))throw Object.assign(Error('回答已更新，请重新选择。'),{status:409,code:'stale'});
-  const t=createTask('ask',{promptHead,promptTail,plan:learning?{scene:learning.scene,question:qa.q,context:learning.context,preset:topic?.guided?'guided':'learn'}:null,history,images:[...attachments.images,...previousSources.images],qa,guided:!!guidance,regenerate,baseTaskId:original?.taskId||'',outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug,qa,regenerate,title:qa.q,url:'/'+slug+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const t=createTask('ask',{prompt:[promptHead,promptTail].filter(Boolean).join('\n'),history,images:[...attachments.images,...previousSources.images],qa,guided:!!guidance,regenerate,baseTaskId:original?.taskId||'',outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug,qa,regenerate,title:qa.q,url:'/'+slug+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return t;
 }
 async function executeLearning(t,ctx) {
@@ -1896,9 +1937,7 @@ async function executeLearning(t,ctx) {
     return saved;
   };
   try {
-    const plan=t.input.plan?await planTurn(ctx,{...t.input.plan,cwd:dir}):null;
-    t.input.qa.requirements=planRecord(plan);
-    const prompt=[t.input.promptHead,planBlock(plan),t.input.promptTail].filter(Boolean).join('\n');
+    const prompt=t.input.prompt;
     const run=ctx.track(runAgent({prompt:prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,history:t.input.history,images:t.input.images,onReasoning:(text,kind)=>ctx.emit({reasoningDelta:text,reasoningKind:kind}),onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
       raw+=delta;ctx.emit({delta});
       if(partialField(raw,'md'))t.timings.firstReadableMs??=Date.now()-t.startedAt;
@@ -2086,9 +2125,8 @@ async function executeFileTask(t,ctx){
  }});
 }
 async function executeAuxiliary(t,ctx) {
-  const plan=t.input.plan?await planTurn(ctx,t.input.plan):null;
-  const prompt=[t.input.promptHead??t.input.prompt,planBlock(plan),t.input.promptTail].filter(Boolean).join('\n\n');
-  const run=ctx.track(runAgent({prompt,cwd:ROOT,images:t.input.images,fast:t.input.fast||false,onReasoning:(text,kind)=>{if(t.kind==='quick')ctx.emit({reasoningDelta:text,reasoningKind:kind});},onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{ctx.emit({delta});if(partialField(t.text,'md')||(!t.text.trim().startsWith('{')&&t.text.trim()))t.timings.firstReadableMs??=Date.now()-t.startedAt;}}));
+  const prompt=t.input.prompt;
+  const run=ctx.track(runAgent({prompt,cwd:ROOT,images:t.input.images,fast:t.input.fast||['summary','branch-summary'].includes(t.kind),onReasoning:(text,kind)=>{if(t.kind==='quick')ctx.emit({reasoningDelta:text,reasoningKind:kind});},onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{ctx.emit({delta});if(partialField(t.text,'md')||(!t.text.trim().startsWith('{')&&t.text.trim()))t.timings.firstReadableMs??=Date.now()-t.startedAt;}}));
   const r=await run.done;ctx.check();if(r.error)throw failed(r);
   const text=String(r.text||'').trim().slice(0,['summary','branch-summary'].includes(t.kind)?6000:4000);
   if(!text)throw new Error('模型没有返回正文');
@@ -2179,7 +2217,7 @@ function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoni
     if (!cfg) return { error: 'no_provider', message: '请先在模型设置中填写接口、模型和密钥。', text };
     try {
       text = await complete(timeoutSeconds?{...cfg,timeoutSeconds}:cfg, {
-        system: [SYSTEM, readPrompt('response-presentation'), MEDICAL_SAFETY].join('\n\n'), user: prompt, history, signal: ctrl.signal, onStatus, onReasoning, fast, images,
+        system: [SYSTEM, readPrompt('learning-summary'), readPrompt('response-presentation'), MEDICAL_SAFETY].join('\n\n'), user: prompt, history, signal: ctrl.signal, onStatus, onReasoning, fast, images,
         onDelta: delta => { text += delta; onDelta(delta); }
       }, desktopHooks.fetcher || fetch);
       return { text, model: cfg.model };

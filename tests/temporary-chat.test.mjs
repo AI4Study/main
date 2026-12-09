@@ -1,5 +1,4 @@
 import test from 'node:test';
-import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -22,7 +21,6 @@ test('temporary learning, discussion, side answers and uploads stay outside save
     root,port:0,provider,homePage:desktopHome,onRequest:desktopHTTP(prompts,root),
     fetcher:async (_url,options)=>{
       const prompt=JSON.parse(options.body).messages.at(-1).content;
-      if(isPlanPrompt(prompt))return planResponse();
       requests.push(prompt);
       const output=prompt.includes('你只扮演')
         ? {claim:'侧栏引用的原文',premises:['条件'],evidence:['证据'],scope:'范围'}

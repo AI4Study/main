@@ -1,4 +1,5 @@
 export const TECHNICAL_DISCIPLINE_CATEGORIES=['science','engineering'];
+export const HUMANITIES_DISCIPLINE_CATEGORIES=['humanities','business','medicine'];
 
 export const DISCIPLINE_PROMPTS=[
  {id:'discipline-humanities',name:'文科共同方法',category:'humanities',description:'未命中具体小学科时使用；概念、文本、历史语境、规范判断与证据边界'},

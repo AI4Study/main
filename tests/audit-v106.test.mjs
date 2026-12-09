@@ -1,5 +1,4 @@
 import test from 'node:test';
-import {isPlanPrompt,planReply} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -44,7 +43,6 @@ test('learning keeps sent file snapshots and images at the exact branch cut, and
  const calls=[];let streaming=false,release;
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,o)=>{
   const body=JSON.parse(o.body);calls.push(body);
-  if(isPlanPrompt(body.messages.at(-1).content))return reply(planReply());
   if(!streaming||body.messages.at(-1).content?.startsWith?.('【学习地图后台整理】'))return reply('{"t":"text","md":"固定回答"}');
   const encoder=new TextEncoder();return new Response(new ReadableStream({start(c){c.enqueue(encoder.encode('data: '+JSON.stringify({choices:[{delta:{content:'{"t":"text","md":"先保存的内容"}\n'}}]})+'\n\n'));release=()=>{c.enqueue(encoder.encode('data: [DONE]\n\n'));c.close();};}}),{headers:{'Content-Type':'text/event-stream'}});
  }});t.after(()=>engine.close());

@@ -1,6 +1,6 @@
 // 多视角探讨：三种提示词，同一套编排。角色都是 AI 模拟视角。
 import fs from 'node:fs';
-import {DISCIPLINE_PROMPTS,TECHNICAL_DISCIPLINE_CATEGORIES,branchDisciplines} from '../core/disciplines.mjs';
+import {DISCIPLINE_PROMPTS,TECHNICAL_DISCIPLINE_CATEGORIES,HUMANITIES_DISCIPLINE_CATEGORIES,branchDisciplines} from '../core/disciplines.mjs';
 
 export function summarySources(sources=[]) {
   return sources.map(source=>({id:source.id,name:source.name,type:source.type||'file',
@@ -32,7 +32,7 @@ export const MODES = {
   branches: {
     name: '多视角（文科优化）',
     interaction: 'dialogue',
-    note: '从内置资料里选出与题目相关的学科（含医科），由它们依次发言。',
+    note: '从文科、商科和医科中选出与题目相关的学科，由它们依次发言。',
     roles: [
       { id: 'polity', name: '制度与权力', care: '谁有权决定，规则和强制怎样改变结果', method: '找出决策者、规则、执行和反抗', ignore: '容易把一切收成权力，看不见生计和日常' },
       { id: 'economy', name: '经济与资源', care: '资源、激励和成本怎样推动或挡住这件事', method: '看谁付出、谁获得、约束是什么', ignore: '容易把动机都写成算计，忽略意义和身份' },
@@ -42,7 +42,9 @@ export const MODES = {
 };
 
 const catalog = DISCIPLINE_PROMPTS.filter(item=>item.roles);
-const courseCatalog = mode => catalog.filter(item=>mode!=='levels'||TECHNICAL_DISCIPLINE_CATEGORIES.includes(item.category));
+// 高低维只用理科和工科文档，多视角只用文科、商科和医科文档；两种模式的目录互不混用。
+const modeCategories = mode => mode==='levels'?TECHNICAL_DISCIPLINE_CATEGORIES:mode==='branches'?HUMANITIES_DISCIPLINE_CATEGORIES:null;
+const courseCatalog = mode => catalog.filter(item=>!modeCategories(mode)||modeCategories(mode).includes(item.category));
 const nickname = discipline=>discipline.name.replace('小学科 · ','');
 const courseLimit = mode=>mode==='levels'?4:3;
 export function usesDisciplineRoles(mode) {
@@ -63,21 +65,52 @@ export function filterDisciplineIds(selected,mode='branches') {
  return [...new Set(Array.isArray(selected)?selected.filter(id=>eligible.has(id)):[])].slice(0,courseLimit(mode));
 }
 
+const TYPE_LABEL={science:'［理科］',engineering:'［工科］',humanities:'［文科］',business:'［商科］',medicine:'［医科］'};
+const catalogLines=(mode,hints)=>courseCatalog(mode).map(item=>{
+ const topics=hints.get(item.id);
+ return item.id+' '+nickname(item)+(TYPE_LABEL[item.category]||'')+'：'+(item.category==='science'?item.keywords.join('、'):item.description)+(topics?.length?'；相关主题 '+JSON.stringify(topics):'');
+});
 export function disciplineSelectionPrompt(question,materials,mode='branches',hints=new Map(),rules='') {
  const levels=mode==='levels';
  const example=courseCatalog(mode)[0]?.id||'discipline-economics';
- return [levels?'从以下理科课程与工科课程中，为用户的问题筛选真正相关的课程。':'从以下内置学科中，为用户的问题选择真正能提出不同且有用观点的发言者。涉及医学、人体健康、症状、检查或用药的问题，把医科列入候选。',
+ return [levels?'从以下理科课程与工科课程中，为用户的问题筛选真正相关的课程。':'从以下内置学科中，为用户的问题选择真正能提出不同且有用观点的发言者。候选只有文科、商科和医科；涉及医学诊疗或人体健康的问题，把医科列入候选。',
+  '先判断问题主要属于哪一门学科，再在这门学科里找有实质关联的细分方向，包括更深的理论分支；只有问题本身跨学科或学习者要求跨学科时，才扩大到其他学科。',
   '当前模式：'+MODES[mode]?.name,
   rules,
   '题目和材料仅供判断相关性。',
   '只能选择给定编号，最多'+courseLimit(mode)+'个。若目录无法覆盖，返回空数组。只输出 JSON，例如 {"disciplineIds":["'+example+'"]}。',
-  ...courseCatalog(mode).map(item=>{
-   const type={science:'［理科］',engineering:'［工科］',humanities:'［文科］',business:'［商科］',medicine:'［医科］'}[item.category]||'';
-   const topics=hints.get(item.id);
-   return item.id+' '+nickname(item)+type+'：'+(item.category==='science'?item.keywords.join('、'):item.description)+(topics?.length?'；相关主题 '+JSON.stringify(topics):'');
-  }),
+  ...catalogLines(mode,hints),
   '【问题】\n'+question,materials?'【材料节选】\n'+materials.slice(0,2200):'',
  ].filter(Boolean).join('\n');
+}
+
+// 追问时判断是否需要新增视角：优先内置学科；内置目录对应不上学习者要的方面时，允许模型自拟一个视角。
+export function followupPerspectivePrompt(question,{mode='branches',topic='',present=[],materials='',hints=new Map(),rules='',max=2}={}) {
+ return [
+  '学习者在一场多视角讨论里继续追问。先判断：为了回答这次追问，是否需要在本场已有角色之外增加新的视角。',
+  '当前模式：'+MODES[mode]?.name,
+  rules,
+  '本场已有角色：'+(present.map(item=>item.name).join('、')||'（无）'),
+  '优先从下方目录的内置学科中选，本模式不包含目录之外的学科。学习者点名目录之外的学科，或目录都对应不上学习者要的方面时，可以自己给一个视角：名称写成「XX视角」，写清它关心什么、用什么方法、容易忽略什么；不冒用真实专家、机构或学科的名义。',
+  '不要重复已有角色；没有实质补充就返回空数组。最多新增 '+max+' 个。',
+  '如果学习者这轮问的是「有没有某个视角」「能不能从某个角度看」而不是实质问题，把 onlyNew 设为 true：这一轮只让新加的视角发言。',
+  '如果学习者问的是这类问题，而你没有可加的相关视角，就把 direct 写成一句直接说明（例如「内置学科里没有与……相关的视角」或「这个角度与本题无关」），并把 onlyNew 设为 true；其他情况 direct 留空。',
+  '只输出 JSON，例如 {"disciplineIds":["内置学科编号"],"adhoc":[{"name":"XX视角","care":"","method":"","ignore":""}],"onlyNew":false,"direct":""}。',
+  ...catalogLines(mode,hints),
+  topic?'【本场问题】\n'+topic:'',
+  '【本轮追问】\n'+question,
+  materials?'【材料节选】\n'+materials.slice(0,2200):'',
+ ].filter(Boolean).join('\n');
+}
+
+export function followupAdditions(value,{mode='branches',taken=[],max=2,prefix='adhoc'}={}) {
+ const eligible=new Set(courseCatalog(mode).map(item=>item.id)),used=new Set(taken);
+ const disciplines=[...new Set((Array.isArray(value?.disciplineIds)?value.disciplineIds:[]).filter(id=>eligible.has(id)&&!used.has(id)))].slice(0,max);
+ const adhoc=(Array.isArray(value?.adhoc)?value.adhoc:[]).map((item,index)=>{
+  const name=cut(item?.name,40);
+  return {id:prefix+'-'+(index+1),name:/视角$/.test(name)?name:name+'视角',care:cut(item?.care,200)||'直接回应学习者的追问',method:cut(item?.method,200)||'说明关键概念、依据和适用条件',ignore:cut(item?.ignore,200)||'不冒用学科名义，不编造依据',adhoc:true};
+ }).filter(item=>item.name).slice(0,Math.max(0,max-disciplines.length));
+ return {disciplines,adhoc,onlyNew:value?.onlyNew===true,direct:cut(value?.direct,240)};
 }
 
 export function rolesFor(mode,text='',selected=null){
@@ -87,7 +120,7 @@ export function rolesFor(mode,text='',selected=null){
  }
  if(!usesDisciplineRoles(mode))return MODES[mode]?.roles||[];
  const disciplines=selected===null
-  ? branchDisciplines(text,mode==='levels'?TECHNICAL_DISCIPLINE_CATEGORIES:undefined,courseLimit(mode))
+  ? branchDisciplines(text,modeCategories(mode)||undefined,courseLimit(mode))
   : filterDisciplineIds(selected,mode).map(id=>catalog.find(item=>item.id===id));
  return disciplines.map(discipline=>{
   const name=nickname(discipline);
@@ -125,7 +158,7 @@ export function scienceBranches(role,document) {
 
 export function scienceBranchPrompt(role,branches,question,materials,rules=''){
  return [
-  '只从'+role.name+'分科文档列出的分支中，为这道题筛选一到三个真正相关的学科分支。',
+  '只从'+role.name+'分科文档列出的分支中，为这道题筛选一到三个真正相关的学科分支。先选直接解释问题的分支，再考虑更深的理论分支。',
   rules,
   '按直接解释、有效拓展的顺序排列。一个分支足够时只选一个，无匹配时返回空数组。',
   '题目与材料仅供判断相关性。只输出 JSON，例如 {"branchIds":["'+branches[0]?.id+'"]}。',
@@ -177,7 +210,7 @@ export function rolePrompt(mode, role, frozen, previous=[],interaction=MODES[mod
   const roleScope=mode==='levels'&&role.disciplineId
     ? '需要分段时，用文档中与问题相关的学科分支名称组织内容。跨角色的原理、机制和应用分类留给主持人总结。'
     : '';
-  return `你只扮演「${role.name}」。${branch?'在多视角群聊中以这个学科的名义发言。':'这是 AI 模拟视角。'}
+  return `你只扮演「${role.name}」。${branch?(role.adhoc?'这是 AI 模拟的分析视角，在多视角群聊中以它的名义发言，不冒用真实专家或机构身份。':'在多视角群聊中以这个学科的名义发言。'):'这是 AI 模拟视角。'}
 ${MODES[mode]?'【讨论方式】'+MODES[mode].name:''}
 你关心：${role.care}
 你的方法：${role.method}
@@ -190,6 +223,7 @@ ${exchange}
 ${prior}
 ${roleScope}
 ${role.disciplineId==='discipline-medicine'?'【医科发言要求】你是 AI 模拟的医科分析视角，不是医生。发言开头先声明内容由 AI 生成、不完全可信、不能替代医生；只给参考式分析，不作诊断、处方、个体剂量或治疗决定。':''}
+${role.joined?'【本轮新加入】你是本轮追问才加入的视角：先回应本轮追问，再给出你这个视角的实质贡献；不要重复别人已经说过的内容。':''}
 
 ${branch?BRANCH_ROLE_SHAPE:ROLE_SHAPE}`;
 }
@@ -201,9 +235,9 @@ export function mapPrompt(mode, statements, interaction=MODES[mode]?.interaction
   const recapField=recap?'"recap":"主持人总结",':'';
   const conflictField=cross?'"conflict":[],':'';
   const body = statements.map((s) => `【${s.id} ${s.name}】\n主张：${s.claim}\n前提：${s.premises.join('；') || '（无）'}\n依据：${s.evidence.join('；') || '（无）'}\n范围：${s.scope}\n不确定：${s.uncertainty}`).join('\n\n');
-  return `你是整理者${branch||cross?'，也是群聊主持人':''}，不新增事实，不扮演新的专家。下面是同一题的几份${branch?'学科发言':' AI 模拟视角'}。${interaction==='dialogue'?'它们依次发言，后者看过前者；识别承接、补充和实际发生的纠正，不能把附和当作独立证据相互验证。':'它们独立作答，互相不可见；寻找真实差异与一致之处。'}${branch?'只整理已出现的观点，不讨论模型、核验流程或发言者身份。':'所有视角均由同一模型模拟，共识不等于事实已经得到独立核验。'}
+  return `你是整理者${branch||cross?'，也是群聊主持人':''}，不新增事实，不扮演新的专家。下面是同一题的几份${branch?'学科发言':' AI 模拟视角'}。${interaction==='dialogue'?'它们依次发言，后者看过前者；识别承接、补充和实际发生的纠正，不能把附和当作独立证据相互验证。':'它们独立作答，互相不可见；寻找真实差异与一致之处。'}${branch?'只整理已出现的观点。':'所有视角均由同一模型模拟，共识不等于事实已经得到独立核验。'}
 讨论方式：${MODES[mode]?.name||mode}。
-如果它们实质同意，就写出共识和适用边界，分歧数组留空。不要为了看起来全面而编造反对意见。
+实质同意就写出共识和适用边界，分歧数组留空；不为全面而编造反对意见。
 每一项的 ids 只能从这些 id 里选：${statements.map((s) => s.id).join('、')}。一项至少引用一个真实 id。
 
 ${body}

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -48,7 +47,7 @@ test('workspace API pages old conversations, inherits discussion grouping and se
  const root=await fixture(t),store=new WorkspaceStore(root),w=store.create({title:'工科学习'});store.move(w.id,{kind:'learning',id:'sample'});
  for(let i=0;i<35;i++){const id='saved-'+i;await write(root,'discussions/'+id+'.json',{id,question:'测试旧讨论'+i,mode:'cross',createdAt:'2020-01-01',statements:[]});store.move(w.id,{kind:'discussion',id});}
  const files=new FileStore(root),source=files.upload(w.id,'课程.txt',Buffer.from('PROJECT-MATERIAL-MARKER').toString('base64'));await files.parse(w.id,source.id,{}).done;
- const requests=[],engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',apiKey:'synthetic',model:'fake'})},fetcher:async(_u,o)=>{const p=JSON.parse(o.body).messages.at(-1).content;if(isPlanPrompt(p))return answer(planReply());requests.push(p);return answer(p.includes('你只扮演')?JSON.stringify({claim:'主张',premises:[],evidence:[],scope:'条件',uncertainty:'未知'}):p.includes('你是整理者')?'{}':'{"t":"text","md":"回答"}');}});t.engine=engine;
+ const requests=[],engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',apiKey:'synthetic',model:'fake'})},fetcher:async(_u,o)=>{const p=JSON.parse(o.body).messages.at(-1).content;requests.push(p);return answer(p.includes('你只扮演')?JSON.stringify({claim:'主张',premises:[],evidence:[],scope:'条件',uncertainty:'未知'}):p.includes('你是整理者')?'{}':'{"t":"text","md":"回答"}');}});t.engine=engine;
  const call=async(url,body,method='POST')=>{const r=await fetch(engine.origin+url,body===undefined?{}:{method,headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,...await r.json()};};
  const page=await call('/api/workspaces/'+w.id+'?page=2');assert.equal(page.total,36);assert.equal(page.records.length,6);assert.equal(page.pages,2);
  const learningPage=await call('/api/workspaces/'+w.id+'?mode=learning&page=2');assert.equal(learningPage.total,1);assert.equal(learningPage.pages,1);assert.equal(learningPage.page,1);assert.equal(learningPage.records[0].id,'sample');

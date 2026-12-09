@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -144,7 +143,6 @@ test('after engine restart the model receives the saved fork context and ignores
     root,port:0,
     provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'})},
     fetcher:async(_url,options)=>{
-      if(isPlanPrompt(JSON.parse(options.body).messages.at(-1).content))return planResponse();
       requests.push(JSON.parse(options.body).messages);
       return Response.json({choices:[{message:{content:JSON.stringify({t:'text',md:'测试回答'})}}]});
     },

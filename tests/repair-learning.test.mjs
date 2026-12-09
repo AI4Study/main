@@ -1,5 +1,4 @@
 import test from 'node:test';
-import {isPlanPrompt,planReply,planResponse} from './plan-helper.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -19,7 +18,6 @@ test('repair flows preserve actionable state through the real local engine',asyn
       const prompt = JSON.parse(options.body).messages[1].content;
       // Background map calls are covered separately; these assertions target tutor turns.
       if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});
-      if(isPlanPrompt(prompt))return Response.json({choices:[{message:{content:planReply()}}]});
       prompts.push(prompt);
       if (prompt.includes('Quick error marker') && failQuick) return new Response('',{status:401});
       let value;
@@ -71,7 +69,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
     assert.match(prompts.at(-1),/当前目标：初始目标[\s\S]*保留答案/);
     await question('goal','改变后的目标',{guideAction:'goal'});
     await question('next','下一步',{guideAction:'next'});
-    assert.match(prompts.at(-1),/当前目标：改变后的目标[\s\S]*跳过当前检查点/);
+    assert.match(prompts.at(-1),/当前目标：改变后的目标/);
     const before=prompts.length;
     const response=await request('/'+slug+'/api/answer-html?id=initial');
     assert.match(response.headers.get('content-disposition'),/attachment/);
