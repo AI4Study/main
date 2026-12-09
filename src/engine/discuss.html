@@ -466,17 +466,17 @@ __SOURCES_SCRIPT__
   function branchUserMessage(text) {
     return '<article class="branch-message user"><div class="branch-message-main"><div class="branch-bubble"><p>'+esc(text)+'</p></div></div><span class="branch-avatar branch-user-avatar" aria-hidden="true">我</span></article>';
   }
-  const branchPreview=text=>text?'<div class="branch-draft"><p class="hint">回答草稿 · 正在生成或复核</p><p>'+StudyMath.inline(SourceUI.dialogueText(text))+'</p></div>':'';
+  const branchPreview=text=>text?'<div class="branch-draft"><p class="hint">回答草稿 · 正在生成或复核</p><div class="md">'+StudyMath.markdown(SourceUI.dialogueText(text))+'</div></div>':'';
   function branchCard(s,prefix='s-',reasoning=saved.reasoning,audit=s.audit) {
     if(s.absent||mode==='cross'&&s.id==='practice')return '';
-    const field=(name,index,value)=>'<span data-evidence id="'+esc(prefix+s.id)+'-'+name+'-'+index+'">'+StudyMath.inline(value)+'</span>';
+    const field=(name,index,value)=>'<div class="md'+(name==='claim'?' claim':'')+'" data-evidence id="'+esc(prefix+s.id)+'-'+name+'-'+index+'">'+StudyMath.markdown(value)+'</div>';
     const claim=SourceUI.dialogueText(s.claim),scope=SourceUI.dialogueText(s.scope);
     if(s.id==='cross-answer')return branchShell(s.name,'<div class="md claim">'+StudyMath.markdown(claim)+'</div>',prefix+s.id,s.id,false,reasoning?.[s.id],null,audit);
     const evidence=arr(s.evidence).map((value,index)=>{
       const text=SourceUI.dialogueText(value);
-      return text.trim()?'<p>'+field('evidence',index,text)+'</p>':'';
+      return text.trim()?field('evidence',index,text):'';
     }).join('');
-    return branchShell(s.name,'<p class="claim">'+field('claim',0,claim)+'</p>'+evidence+(scope.trim()?'<p>'+field('scope',0,scope)+'</p>':''),prefix+s.id,s.id,false,reasoning?.[s.id],null,audit);
+    return branchShell(s.name,field('claim',0,claim)+evidence+(scope.trim()?field('scope',0,scope):''),prefix+s.id,s.id,false,reasoning?.[s.id],null,audit);
   }
   function showStatements(list) {
     replaceMessages($('grid'),arr(list).map(statement=>branchCard(statement,'s-',saved.reasoning,saved.audits?.[statement.id]||statement.audit)).join(''));
@@ -499,7 +499,7 @@ __SOURCES_SCRIPT__
     const names=roles.map(role=>'<button type="button" data-jump="'+esc(role)+'" data-jump-prefix="'+esc(prefix)+'">'+esc(nameOf(role))+'</button>').join('');
     return '<li class="perspective-relation" data-relation-type="'+type+'" data-ids="'+esc(roles.join(','))+'" data-point="'+esc(SourceUI.dialogueText(point.point))+'">'+
       (roles.length?'<div class="perspective-roles" aria-label="涉及视角">'+names+'</div>'+mapConnections(roles):'')+
-      '<div class="perspective-claim"><span class="relation-type">'+title+'</span><p>'+StudyMath.inline(SourceUI.dialogueText(point.point))+'</p>'+
+      '<div class="perspective-claim"><span class="relation-type">'+title+'</span><div class="md">'+StudyMath.markdown(SourceUI.dialogueText(point.point))+'</div>'+
       '<button type="button" class="linkish branch-map-follow" data-map-follow>就这条追问</button></div></li>';
   }
   function moderatorMessage(map,prefix,statements,reasoning=saved.reasoning){
@@ -545,8 +545,11 @@ __SOURCES_SCRIPT__
   function jumpEvidence(ref){
     const target=document.getElementById('s-'+ref.role+'-'+ref.field+'-'+ref.index);if(!target)return false;
     const statement=arr(window.__statements).find(s=>s.id===ref.role),value=statement?.[ref.field],text=SourceUI.dialogueText((Array.isArray(value)?value[ref.index]:value)??target.textContent),quote=SourceUI.dialogueText(ref.quote).trim(),at=text.indexOf(quote);if(!quote||at<0)return false;
-    document.querySelectorAll('[data-evidence] mark').forEach(m=>m.replaceWith(document.createTextNode(m.textContent)));
-    target.innerHTML=esc(text.slice(0,at))+'<mark class="evidence-hit">'+esc(quote)+'</mark>'+esc(text.slice(at+quote.length));
+    document.querySelectorAll('[data-evidence] mark.evidence-hit').forEach(m=>m.replaceWith(...m.childNodes));
+    document.querySelectorAll('[data-evidence].evidence-hit').forEach(el=>el.classList.remove('evidence-hit'));
+    // Highlight rendered text without replacing the whole field with escaped
+    // Markdown/TeX. Formula source quotes fall back to highlighting the field.
+    if(!highlightSelection(target,quote,'evidence-hit'))target.classList.add('evidence-hit');
     const article=target.closest('.branch-message');if(article)article.__marks=null;
     target.scrollIntoView({block:'center',behavior:'smooth'});return true;
   }
@@ -854,17 +857,17 @@ __SOURCES_SCRIPT__
     if(!currentId||isTemporary())return;
     try{localStorage.setItem('discussion-marks:'+currentId,JSON.stringify(Object.fromEntries(selectionMarks)));}catch{}
   }
-  function highlightSelection(root,quote) {
-    if(!root||!quote)return;
+  function highlightSelection(root,quote,className='discussion-selection-mark') {
+    if(!root||!quote)return false;
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
     const nodes=[];let content='';
-    while(walker.nextNode()){nodes.push({node:walker.currentNode,start:content.length});content+=walker.currentNode.textContent;}
-    const at=content.indexOf(quote);if(at<0)return;
+    while(walker.nextNode()){if(walker.currentNode.parentElement?.closest('.katex')){content+='\uFFFC';continue;}nodes.push({node:walker.currentNode,start:content.length});content+=walker.currentNode.textContent;}
+    const at=content.indexOf(quote);if(at<0)return false;
     const position=offset=>{for(const item of nodes){const end=item.start+item.node.textContent.length;if(offset<=end)return {node:item.node,offset:offset-item.start};}return null;};
-    const start=position(at),end=position(at+quote.length);if(!start||!end)return;
+    const start=position(at),end=position(at+quote.length);if(!start||!end)return false;
     const range=document.createRange();range.setStart(start.node,start.offset);range.setEnd(end.node,end.offset);
-    const mark=document.createElement('mark');mark.className='discussion-selection-mark';
-    mark.append(range.extractContents());range.insertNode(mark);
+    const mark=document.createElement('mark');mark.className=className;
+    mark.append(range.extractContents());range.insertNode(mark);return true;
   }
   // 只处理标记有变化的消息；其余消息的节点不动，选区不受影响。
   function applySelectionMarks() {
