@@ -86,7 +86,7 @@ git push -u origin feature/learning-ui
 
 **粗体重点**，`代码或字段名`。
 
-[使用说明](docs/ARCHITECTURE.md)
+[使用说明](ARCHITECTURE.md)
 
 ```sh
 npm ci
@@ -99,7 +99,7 @@ npm start
 | 模型名 | 精确模型ID |
 ````
 
-说明中不要写自己电脑的绝对路径。链接仓库内文件时使用相对路径，例如 `[架构](docs/ARCHITECTURE.md)`；这样合作者换电脑后仍能打开。
+说明中不要写自己电脑的绝对路径。链接仓库内文件时使用相对路径，例如 `[架构](ARCHITECTURE.md)`；这样合作者换电脑后仍能打开。
 
 ## 哪份说明应该改
 
