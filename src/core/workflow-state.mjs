@@ -23,6 +23,10 @@ export const branchCitationRule='只在确有用户附件支持某句话时使�
 export function learningOrigin(root,o,ids){
  if(!o||!SLUG.test(o.slug||''))return {text:'',sources:[]};const dir=path.join(root,o.slug),topic=read(path.join(dir,'topic.json'));if(!topic)return {text:'',sources:[]};
  const list=qas(dir),source=list.find(q=>q.id===o.qa),materials=materialContext(dir,ids);
+ if(topic.reading&&o.reading&&Number.isSafeInteger(o.reading.page)&&o.reading.page>0){
+  const position=topic.reading.ext==='pdf'?'第 '+o.reading.page+' 页':'位置 '+o.reading.page;
+  return {snapshot:null,sources:materials.sources,text:['【研读来源】'+topic.title+' · '+position,o.quote?'【原文选段】\n'+String(o.quote).slice(0,6000):'',materials.text].filter(Boolean).join('\n\n')};
+ }
  const snapshot=source?{qa:source.id,question:source.q,answer:answer(source),thread:source.thread||'',quote:o.quote||'',figure:o.figure,step:o.step}:null;
  return {snapshot,sources:materials.sources,text:['【这场探讨从学习页分叉出来】项目「'+topic.title+'」',o.quote?'【选中的原文】\n'+o.quote:'',snapshot?'【选段所在的完整问答】\n学习者：'+snapshot.question+'\n导师：'+snapshot.answer:'【来源问答】原问答已不存在，不能自行补造背景。',topic.scope?'【项目目标】'+topic.scope:'',topic.brief?'【项目底稿】\n'+topic.brief:'',materials.text? '【本次勾选的项目材料】\n'+materials.text:''].filter(Boolean).join('\n\n')};
 }

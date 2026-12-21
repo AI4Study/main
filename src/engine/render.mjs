@@ -57,6 +57,7 @@ export function listTopics(root) {
     return {
       slug,
       title: str(topic.title) ? topic.title : slug,
+      ...(topic.reading?{reading:true}:{}),
       pinnedAt: typeof topic.historyPinnedAt==='string' ? topic.historyPinnedAt : '',
       scope: str(topic.scope) ? topic.scope : '',
       count: asked.length,

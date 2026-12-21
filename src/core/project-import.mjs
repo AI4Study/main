@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-const allowed = new Set(['topic.json','data','files','materials','media','source','discussions','迁移说明.txt']);
+const allowed = new Set(['topic.json','data','files','materials','media','source','discussions','reading-state.json','迁移说明.txt']);
 export async function importProject(source, root) {
   const topic = JSON.parse(await fs.readFile(path.join(source,'topic.json'),'utf8'));
   if (!topic || typeof topic.title !== 'string') throw new Error('请选择包含 topic.json 的学习项目文件夹');

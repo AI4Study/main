@@ -370,7 +370,7 @@ __SOURCES_SCRIPT__
   async function prepareMaterials(){
     if(!origin?.slug)return;const j=await(await fetch('/api/materials?slug='+encodeURIComponent(origin.slug))).json();const selected=new Set(materialIds===null?(j.materials||[]).map(m=>m.id):materialIds);
     $('inherited-materials').innerHTML='<p>来源项目材料（仅发送勾选项）</p>'+(j.materials||[]).map(m=>'<label class="material-choice"><input type="checkbox" data-project-material="'+esc(m.id)+'" '+(selected.has(m.id)?'checked':'')+'>'+esc(m.title)+'</label>').join('');
-    materialIds=[...selected];if(origin){$('origin').hidden=false;$('origin').innerHTML='<p>来自「'+esc(origin.project||origin.slug)+'」 · <a href="/'+encodeURIComponent(origin.slug)+'/#'+(origin.thread?'t='+encodeURIComponent(origin.thread)+'&':'')+'q='+encodeURIComponent(origin.qa||'')+'">回到来源问答</a></p><blockquote>'+esc(origin.quote||'')+'</blockquote><p>开始时会携带该选段所在的完整问答及本页勾选材料。</p>'; }
+    materialIds=[...selected];if(origin){$('origin').hidden=false;const back='/'+encodeURIComponent(origin.slug)+'/'+(origin.reading?'?readingPage='+encodeURIComponent(origin.reading.page):'#'+(origin.thread?'t='+encodeURIComponent(origin.thread)+'&':'')+'q='+encodeURIComponent(origin.qa||''));$('origin').innerHTML='<p>来自「'+esc(origin.project||origin.slug)+'」 · <a href="'+esc(back)+'">'+(origin.reading?'回到文档':'回到来源问答')+'</a></p><blockquote>'+esc(origin.quote||'')+'</blockquote><p>'+(origin.reading?'开始时会携带选中的原文和本页勾选材料。':'开始时会携带该选段所在的完整问答及本页勾选材料。')+'</p>'; }
   }
   $('modes').replaceChildren(...MODES.map(([id,name,note]) => {
     const option = new Option(name,id);

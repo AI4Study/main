@@ -7,12 +7,68 @@
   const temporary = window.ChatHistory.temporaryMode($('temporary-toggle'),$('temporary-note'));
   window.ChatHistory.mountSide(document.querySelector('.sidebar'));
   const modes = {
-    discussion: { name: '分枝', description:'从多个视角比较前提、依据与结论。', emoji:'🌿', heading: '今天，让什么生枝？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
-    learning: { name: '延伸', description:'围绕一个问题，逐步建立理解。', emoji:'🌱', heading: '今天，让什么生枝？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
+    discussion: { name: '分枝', description:'从不同学科视角讨论问题', emoji:'🌿', heading: '今天，让什么生枝？', label: '想探讨的问题', placeholder: '输入一个想从不同视角理解的问题' },
+    learning: { name: '延伸', description:'逐步理解知识，自由追问', emoji:'🌱', heading: '今天，让什么生枝？', label: '想一步步学懂的问题', placeholder: '输入一个问题，或说说你卡在哪一步' },
   };
   const drafts = {};
   let current = 'discussion';
   let starting = false;
+  let learningMode = 'question';
+  const submodes = [...document.querySelectorAll('[data-learning-mode]')];
+  const readingDrop = $('reading-drop');
+  const readingPick = $('reading-pick');
+  function paintLearningMode() {
+    const reading = current === 'learning' && learningMode === 'reading';
+    $('learning-submodes').hidden = current !== 'learning';
+    readingDrop.hidden = !reading;
+    $('workspace-form').hidden = reading;
+    submodes.forEach(button => {
+      button.classList.toggle('active',button.dataset.learningMode === learningMode);
+      button.setAttribute('aria-pressed',String(button.dataset.learningMode === learningMode));
+    });
+    if (!reading) updateInput();
+    updateStyle();
+  }
+  async function openReading(file){
+    if(!file||starting)return;
+    starting=true;
+    readingPick.disabled=true;
+    $('temporary-toggle').disabled=true;
+    choices.concat(submodes).forEach(button=>{button.disabled=true;});
+    status('正在打开文档…');
+    try{
+      await window.ProjectUIReady;
+      const params=new URLSearchParams({temporary:temporary.enabled?'1':'0',workspaceId:temporary.enabled?'':window.ProjectUI?.workspaceId||''});
+      const response=await fetch('/api/reading?'+params,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-File-Name':encodeURIComponent(file.name)},body:file});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.message||'无法打开文档');
+      location.assign('/'+encodeURIComponent(result.slug)+'/');
+    }catch(error){status(error.message);readingPick.disabled=false;unlockComposer();}
+  }
+  submodes.forEach(button => button.onclick = event => {
+    if(starting)return;
+    learningMode=button.dataset.learningMode;
+    status();
+    paintLearningMode();
+    if (event.detail && learningMode === 'question') input.focus();
+  });
+  readingPick.onclick=()=>$('reading-file').click();
+  $('reading-file').onchange=event=>{openReading(event.target.files[0]);event.target.value='';};
+  readingDrop.ondragover=event=>{
+    if(!Array.from(event.dataTransfer.types).includes('Files'))return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect='copy';
+    readingDrop.classList.add('is-dragging');
+  };
+  readingDrop.ondragleave=event=>{
+    if(!readingDrop.contains(event.relatedTarget))readingDrop.classList.remove('is-dragging');
+  };
+  readingDrop.ondrop=event=>{
+    event.preventDefault();event.stopPropagation();
+    readingDrop.classList.remove('is-dragging');
+    if(event.dataTransfer.files.length!==1){status('请选择一份文档。');return;}
+    openReading(event.dataTransfer.files[0]);
+  };
 
   // Decorative workbench copy only; never included in a model request.
   const copyLibrary = {
@@ -80,6 +136,7 @@
     if (!currentCopy || modeChanged) changeCopy();
     $('discussion-style').hidden = current !== 'discussion';
     $('learning-style').hidden = current !== 'learning';
+    paintLearningMode();
     input.setAttribute('aria-label', label);
     input.placeholder = placeholder;
     choices.forEach(button => {
@@ -93,21 +150,21 @@
     if (url.href !== location.href) history.replaceState(null,'',url);
     status();
     updateInput();
-    if (focus) input.focus();
+    if (focus) (current==='learning'&&learningMode==='reading'?$('reading-pick'):input).focus();
   }
 
   choices.forEach(button => { button.onclick = () => switchMode(button.dataset.workspace,true); });
   const requestedMode=new URLSearchParams(location.search).get('mode');
   switchMode(['learning','discussion'].includes(requestedMode)?requestedMode:window.ChatHistory.lastMode());
   function updateStyle() {
-    const discussionDescriptions = {cross:'文理交叉：文科、理科分别提供有帮助的观点，主持人总结。',levels:'高低维（理科优化）：理科探究原理和层次，工科结合设计与验证，主持人综合整理。',branches:'多视角（文科优化）：检索相关学科，再以学科身份逐轮发言。'};
+    const discussionDescriptions = {cross:'文科与理科分别分析，由主持人整理。',levels:'从相关理科原理及工科设计与验证入手。',branches:'筛选相关学科，由各学科依次发言。'};
     const learningDescriptions = {
-      concrete:'由特殊到一般：先看具体例子，再归纳规律，最后尝试迁移应用。',
-      abstract:'由一般到特殊：先建立概念和整体框架，再用具体例子加深理解。',
-      overview:'总分结合：先看整体脉络，再逐项拆解，最后串联成完整理解。',
+      concrete:'先看例子，再归纳规律，最后尝试应用。',
+      abstract:'先建立概念框架，再用具体例子加深理解。',
+      overview:'先看整体脉络，再逐项拆解并串联起来。',
     };
     $('workspace-style-description').textContent = current === 'discussion'
-      ? discussionDescriptions[$('modes').value] : learningDescriptions[$('learning-order').value];
+      ? discussionDescriptions[$('modes').value] : learningMode==='reading'?'在原文上选段，右键解释、追问或标记。':learningDescriptions[$('learning-order').value];
   }
   $('modes').addEventListener('change',updateStyle);
   $('learning-order').addEventListener('change',updateStyle);
@@ -125,7 +182,7 @@
     if (starting || !question) return;
     starting = true;
     $('temporary-toggle').disabled = true;
-    choices.forEach(button => { button.disabled = true; });
+    choices.concat(submodes).forEach(button => { button.disabled = true; });
     input.readOnly = true;
     updateInput();
     $('status').hidden = false;
@@ -160,7 +217,7 @@
     starting = false;
     $('temporary-toggle').disabled = false;
     input.readOnly = false;
-    choices.forEach(button => { button.disabled = false; });
+    choices.concat(submodes).forEach(button => { button.disabled = false; });
     updateInput();
   }
 

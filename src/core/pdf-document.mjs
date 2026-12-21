@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 
 async function withPdf(buffer,read){
@@ -17,6 +17,40 @@ async function withPdf(buffer,read){
 }
 
 export const pdfPreviewName=page=>'page-'+page+'.jpg';
+
+export function pdfRegion(value){
+  const page=value?.page;
+  if(!Number.isSafeInteger(page)||page<1)return null;
+  const box=String(value.box||'').split(',').map(Number);
+  if(box.length!==4||box.some(n=>!Number.isFinite(n)||n<0||n>1))return null;
+  const [x,y,w,h]=box;
+  if(w<.002||h<.002||x+w>1.0001||y+h>1.0001)return null;
+  const normalized=[x,y,Math.min(w,1-x),Math.min(h,1-y)].map(n=>Number(n.toFixed(5)));
+  const hash=createHash('sha256').update(normalized.join(',')).digest('hex').slice(0,16);
+  return {page,box:normalized,name:'region-'+page+'-'+hash+'.jpg',label:'第 '+page+' 页 · 框选区域'};
+}
+
+export async function renderPdfRegion(file,out,value){
+  const region=pdfRegion(value);
+  if(!region)throw Error('PDF 框选范围无效');
+  await fs.mkdir(out,{recursive:true});
+  return withPdf(await fs.readFile(file),async doc=>{
+    if(region.page>doc.numPages)throw Error('框选页码不存在');
+    const page=await doc.getPage(region.page);
+    const base=page.getViewport({scale:1});
+    const [x,y,w,h]=region.box;
+    const scale=Math.min(6,2000/Math.max(w*base.width,h*base.height));
+    const viewport=page.getViewport({scale});
+    const {createCanvas}=await import('@napi-rs/canvas');
+    const canvas=createCanvas(Math.max(1,Math.ceil(w*viewport.width)),Math.max(1,Math.ceil(h*viewport.height)));
+    await page.render({canvasContext:canvas.getContext('2d'),viewport,transform:[1,0,0,1,-x*viewport.width,-y*viewport.height]}).promise;
+    const data=canvas.toBuffer('image/jpeg',90);
+    const destination=path.join(out,region.name),staging=destination+'.'+randomUUID()+'.tmp';
+    try{await fs.writeFile(staging,data);await fs.rename(staging,destination);}
+    finally{await fs.rm(staging,{force:true});}
+    return {name:region.name,label:region.label,unit:region.page,page:region.page};
+  });
+}
 
 async function renderPage(page,out){
   const {createCanvas}=await import('@napi-rs/canvas');

@@ -4,7 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {Worker} from 'node:worker_threads';
 import {EXTENSIONS,MAX_UPLOAD} from './file-parser.mjs';
 import {applyVisionText} from './document-reading.mjs';
-import {pdfPreviewName} from './pdf-document.mjs';
+import {pdfPreviewName,pdfRegion} from './pdf-document.mjs';
 import {createFileIndex,pdfPagesFromQuestion,fileUnitsFromQuestion,rankFileUnits} from './file-search.mjs';
 const ID=/^[a-f0-9-]{36}$/,SLUG=/^[a-z0-9][a-z0-9-]*$/;
 import {writeJsonAtomic} from './json-storage.mjs';
@@ -131,8 +131,8 @@ export class FileStore {
  asset(scope,id,name){
   const r=this.get(scope,id),dir=this.dir(scope,id);
   if(name==='original')return {file:path.join(dir,originalName(r)),name:r.name};
-  const page=r.ext==='pdf'&&String(name).match(/^page-([1-9]\d*)\.jpg$/);
-  const onDemand=page&&Number(page[1])<=r.parsed?.pageCount;
+  const page=r.ext==='pdf'&&String(name).match(/^(?:page-([1-9]\d*)|region-([1-9]\d*)-[a-f0-9]{16})\.jpg$/);
+  const onDemand=page&&Number(page[1]||page[2])<=r.parsed?.pageCount;
   if(!onDemand&&!r.parsed?.images.some(image=>image.name===name))throw Error('预览图片不存在');
   const file=path.join(dir,'preview',name);
   if(!fs.existsSync(file))throw Error('预览图片不存在');
@@ -169,6 +169,17 @@ export class FileStore {
    else if(record.status==='ready'&&outdated)await this.parse(scope,record.id,{}).done;
    record=this.get(scope,ref.id);
    if(record.ext!=='pdf'||record.status!=='ready')continue;
+   if(ref.region){
+    const region=pdfRegion(ref.region);
+    if(!region||region.page>record.parsed?.pageCount)throw Error('PDF 框选范围或页码无效');
+    if(imageBudget<1)throw Error('本轮图片数量已达上限，请减少其他附件');
+    const dir=this.dir(scope,record.id),out=path.join(dir,'preview');
+    const image=fs.existsSync(path.join(out,region.name))?{name:region.name,label:region.label,unit:region.page,page:region.page}:
+      await fileWorker({file:path.join(dir,originalName(record)),out,region:{page:region.page,box:region.box.join(',')}},30000).done;
+    previews.set(scope+':'+record.id,[image]);
+    imageBudget--;
+    continue;
+   }
    const ranked=this.rank(record,scope,ref,query,requested).filter(unit=>!unit.ocr);
    const visualQuestion=/图表|图像|插图|图片|公式|排版|表格|[图表]\s*\d+|第\s*\d+\s*[图表]|\b(?:chart|figure|diagram|formula|layout|table)\b/i.test(query);
    const selected=ref.vision===true ? ranked : autoVision ? ranked.filter(unit=>visualQuestion||unit.needsVision) : [];
@@ -205,7 +216,8 @@ export class FileStore {
     continue;
    }
    if(r.parsed.warnings?.length)text.push('【'+name+' · 解析提示】'+r.parsed.warnings.slice(0,5).map(w=>String(w).slice(0,400)).join('；'));
-   const pages=r.ext==='pdf'?requested:fileUnitsFromQuestion(query,r.ext);
+   const region=r.ext==='pdf'&&ref.region?pdfRegion(ref.region):null;
+   const pages=region?new Set([region.page]):r.ext==='pdf'?requested:fileUnitsFromQuestion(query,r.ext);
    const units=r.parsed.units.filter(unit=>(!Array.isArray(ref.units)||!ref.units.length||ref.units.includes(unit.index))&&(!pages.size||pages.has(unit.index)&&!unit.ocr));
    const ranked=this.rank(r,scope,ref,query,pages).filter(unit=>!pages.size||!unit.ocr);
    if(pages.size&&!ranked.length){

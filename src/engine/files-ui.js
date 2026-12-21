@@ -46,7 +46,7 @@
   return attached.map(f=>{
    if(f.status==='failed')throw Error('「'+f.name+'」解析失败，请移除附件或重新解析。');
    if(f.status!=='ready')throw Error('请等待「'+f.name+'」解析完成，或移除附件。');
-   return {scope,id:f.id,vision:!!selected[f.id].vision,units:selected[f.id].units||[]};
+   return {scope,id:f.id,vision:!!selected[f.id].vision,units:selected[f.id].units||[],...(selected[f.id].vision&&selected[f.id].region?{region:selected[f.id].region}:{})};
   });
  }
  function paintBar(){
@@ -258,7 +258,7 @@
   await window.FileUI.ready;
   if(refreshing)await refreshing;
   scope=defaultScope=nextScope;explicitSelection=true;
-  selected=Object.fromEntries(refs.filter(r=>(r.scope||'library')===scope).map(r=>[r.id,{on:true,vision:!!r.vision,units:r.units||[]}]));
+  selected=Object.fromEntries(refs.filter(r=>(r.scope||'library')===scope).map(r=>[r.id,{on:true,vision:!!r.vision,units:r.units||[],...(r.region?{region:r.region}:{})}]));
   items=[];detailId='';lastSignature='';persist();
   await refresh();
   scopeHint();

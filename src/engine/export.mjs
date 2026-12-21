@@ -161,7 +161,7 @@ export function markdownExport(snapshot,structure='outline'){
  return zipFiles([{name:'讲义.md',data:Buffer.from(lines.join('\n').trim()+'\n')},...figs]);
 }
 export function projectFiles(dir,snapshot){
- const allowed=new Set(['topic.json','files','materials','media','source']);
+ const allowed=new Set(['topic.json','files','materials','media','source','reading-state.json']);
  const out=readTree(dir,new Set(['discussions','data'])).filter(f=>allowed.has(f.name.split('/')[0]));
  for(const q of snapshot.qas)if(/^[A-Za-z0-9_-]{1,80}$/.test(q.id))out.push({name:'data/qa/'+q.id+'.json',data:Buffer.from(JSON.stringify(q,(key,value)=>key==='dataURL'?undefined:value,2))});
  for(const d of snapshot.discussions)out.push({name:'discussions/'+d.id+'.json',data:Buffer.from(JSON.stringify(d,(key,value)=>key==='dataURL'?undefined:value,2))});

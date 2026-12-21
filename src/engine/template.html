@@ -698,6 +698,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
   </header>
 
   <section class="view" aria-label="问答">
+    <section id="reader-host" hidden aria-label="文档研读"></section>
+    <button type="button" id="reader-chat-close" class="chat-text-button" hidden>收起问答</button>
     <div class="scroll" id="stream-scroll"><div class="grid" id="stream"></div></div>
     <form class="composer" id="ask-form">
       <div class="grid"><div class="composer-in">
@@ -749,6 +751,8 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <script src="/_vendor/katex/katex.min.js"></script>
 <script src="/math.js"></script>
 <script src="/interactive-page.js"></script>
+<link rel="stylesheet" href="/reader.css">
+<script src="/reader.js"></script>
 <script type="application/json" id="topic-data">__TOPIC_JSON__</script>
 <script type="application/json" id="spec-data">__SPEC_JSON__</script>
 <script type="application/json" id="discussion-links-data">__DISCUSSIONS_JSON__</script>
@@ -1271,6 +1275,7 @@ __SOURCES_SCRIPT__
     if (!question || !ready()) return;
     const draft = S.draft && S.draft.t === t ? S.draft : null;
     const p = { id: newId(), at: now(), q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', started: Date.now(), ctl: new AbortController() };
+    if(TOPIC.reading)p.reading=opt.reading||opt.regenerate?.reading||window.ReadingWorkspace?.context();
     p.replacing=!!(opt.regenerate||opt.recover?.meta.regenerate);
     const original=opt.regenerate||qaById(opt.recover?.meta.qa.id);
     if(opt.regenerate)Object.assign(p,{id:original.id,at:original.at,near:original.near,sources:original.sources});
@@ -1290,9 +1295,18 @@ __SOURCES_SCRIPT__
     try {
       await window.FileUI?.ready;
       const attachments=opt.recover||p.replacing?[]:window.FileUI?.selection()||[];
+      if(TOPIC.reading&&p.reading&&!opt.recover&&!p.replacing){
+        const whole=/全文|整篇|整份|全书|通读|概括文献|总结文献/.test(question);
+        const explicitPage=/(?:第\s*)?\d+\s*页|\bpages?\s+\d+/i.test(question);
+        const localScope=TOPIC.reading.ext==='pdf'||(['doc','docx'].includes(TOPIC.reading.ext)&&p.reading.quote);
+        const region=TOPIC.reading.ext==='pdf'&&p.reading.region?{page:p.reading.page,box:p.reading.region}:null;
+        const ref={scope:TOPIC.slug,id:TOPIC.reading.id,units:region||localScope&&!whole&&!explicitPage?[p.reading.page]:[],vision:!!region,...(region?{region}:{})};
+        const previous=attachments.findIndex(item=>item.id===ref.id&&item.scope===ref.scope);
+        if(previous>=0)attachments[previous]=ref;else attachments.unshift(ref);
+      }
       const r = await S.sample(question, {
         guideAction:opt.guideAction, guideFigure, order:TOPIC.order, regenerateId:opt.regenerate?.id, card:p.card, courseContext:courseBrief(t,p.near),
-        signal: p.ctl.signal, materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id), files:attachments, taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention},
+        signal: p.ctl.signal, materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id), files:attachments, taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention,reading:p.reading},
         onTask:(id,sources)=>{
           p.taskId=id;
           p.sources=sources;
@@ -1348,6 +1362,7 @@ __SOURCES_SCRIPT__
     const firstInThread = !!p.t && !pageQAs(p.t).length;
     const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, audit:p.audit, reasoning:p.reasoning, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideBridge:p.guideBridge,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined, ...(p.marks?.length ? { marks: p.marks } : {}) };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
+    if(p.reading)qa.reading=p.reading;
     if (firstInThread && p.retention) qa.retention = p.retention;
     if(p.replacing){
       const original=qaById(p.id);
@@ -1466,7 +1481,7 @@ __SOURCES_SCRIPT__
     const drawing=guided?diagramControls(qa):'';
     const side = blocks.length && !qa.generating ? '<button type="button" class="linkish" data-side-question>侧边追问</button>' : '';
     const actions=(offline||copy||retry||drawing||side)?'<div class="answer-actions">'+copy+redo+retry+drawing+side+offline+'</div>':'';
-    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
+    return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+(qa.reading?'<button type="button" class="linkish" data-reader-locate="'+esc(qa.id)+'">返回原文 · '+(TOPIC.reading?.ext==='pdf'?'第 '+qa.reading.page+' 页':'位置 '+qa.reading.page)+'</button>':'')+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
       '<div class="a">' + ThinkingStatus.reasoningHTML(qa.reasoning,qa.audit) + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
@@ -1625,11 +1640,12 @@ __SOURCES_SCRIPT__
   function pendingBody() {
     const { objs, tail } = scan(S.pending.text);
     // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
-    const done = toBlocks(objs, '').filter(block=>block.t!=='view'||Diagram.hasData(block));
+    const done = toBlocks(objs, '').filter(block=>block.t!=='view'||(block.kind!=='html'&&Diagram.hasData(block)));
     let h = done.map((b, i) => (b.t === 'view' && b.kind === 'steps' ? keySteps(blockHTML(b), 'pending:' + i) : blockHTML(b))).join('');
     const o = tail >= 0 ? repair(S.pending.text.slice(tail)) : null;
     if (o && o.t === 'text' && str(o.md)) h += '<div class="md a-text typing">' + md(o.md) + '</div>';
-    else if (o && o.t === 'view' && !['chart','photo'].includes(o.kind) && RENDER[o.kind] && Diagram.hasData(o)) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
+    else if (o && o.t === 'view' && !['chart','photo','html'].includes(o.kind) && RENDER[o.kind] && Diagram.hasData(o)) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
+    if(objs.some(block=>block.t==='view'&&['html','demo'].includes(block.kind)))h+='<p class="hint">互动演示已准备，回答结束后可操作。</p>';
     return h;
   }
   // 正在输出时拖选文字：选区所在的区域先不重画，松开或取消选择后再补上，避免选区被清掉或从页首一路选下来。
@@ -1926,6 +1942,11 @@ __SOURCES_SCRIPT__
     show(opt);
   }
   function show(opt) {
+    if(TOPIC.reading&&opt.qa){
+      window.ReadingWorkspace?.showChat();
+      const reading=qaById(opt.qa)?.reading;
+      if(reading)window.ReadingWorkspace?.locate(reading);
+    }
     if (opt.note) S.active = opt.note;
     renderStream();
     // 从备注页点顶栏的「预习」「学」「复习」：回到开头那一页，再滚到那一段
@@ -3185,5 +3206,14 @@ __SOURCES_SCRIPT__
     if (!S.pending && !typing) location.reload();
     else toast('学习页更新了。手上的事做完后刷新页面，就能看到新版本。');
   }
+  if(TOPIC.reading)document.addEventListener('click',event=>{
+    const button=event.target.closest('[data-reader-locate]');
+    if(button)window.ReadingWorkspace?.locate(qaById(button.dataset.readerLocate)?.reading);
+  });
+  if(TOPIC.reading)window.ReadingWorkspace?.mount(TOPIC,{
+    ask:(question,reading)=>ask(question,{reading}),
+    canAsk:()=>ready(),
+    focus:()=>$('ask-input').focus(),
+  });
 })();
 </script>

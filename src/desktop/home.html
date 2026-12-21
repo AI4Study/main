@@ -19,31 +19,51 @@
       </header>
       <div class="workspace-chat">
         <div class="workspace-start">
-          <h1 id="workspace-title"><span id="workspace-heading-emoji" aria-hidden="true">🌿</span><span id="workspace-heading-text">今天，让什么生枝？</span></h1>
-          <p class="workspace-copy" id="workspace-copy" aria-live="off">从一个问题，走向更多可能。</p>
-          <div class="workspace-mode-picker" role="group" aria-label="选择学习模式">
-            <button id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace-form">延伸</button>
-            <button id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace-form">分枝</button>
+          <div class="workspace-intro">
+            <h1 id="workspace-title"><span id="workspace-heading-emoji" aria-hidden="true">🌿</span><span id="workspace-heading-text">今天，让什么生枝？</span></h1>
+            <p class="workspace-copy" id="workspace-copy" aria-live="off">从一个问题，走向更多可能。</p>
           </div>
-          <p id="workspace-mode-description" class="workspace-mode-description">从多个视角比较前提、依据与结论。</p>
-          <form class="composer chat-composer" id="workspace-form">
-            <textarea id="workspace-question" aria-label="想探讨的问题" rows="2" maxlength="4000" placeholder="输入一个想从不同视角理解的问题" required></textarea>
-            <div data-chat-file-list hidden aria-label="本次附件"></div>
-            <div class="chat-controls">
-              <div data-chat-attachments></div>
-              <label class="chat-mode-field" id="discussion-style"><span class="workspace-sr">多角度分析方式</span>
-                <select id="modes">
-                  <option value="cross">文理交叉</option>
-                  <option value="levels">高低维（理科优化）</option>
-                  <option value="branches">多视角（文科优化）</option>
-                </select>
-              </label>
-              <label class="chat-mode-field learning-order" id="learning-style" hidden><span class="workspace-sr">讲解顺序</span><select id="learning-order"><option value="concrete">由特殊到一般</option><option value="abstract">由一般到特殊</option><option value="overview">总分结合</option></select></label>
-              <button class="chat-send" id="workspace-send" type="submit" aria-label="发送" title="发送（Enter）" disabled><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>
+          <div class="workspace-mode-row">
+            <div class="workspace-mode-picker" role="group" aria-label="选择学习模式" aria-describedby="workspace-mode-description">
+              <button id="mode-learning" type="button" data-workspace="learning" aria-pressed="false" aria-controls="workspace-input-panel">延伸</button>
+              <button id="mode-discussion" type="button" data-workspace="discussion" aria-pressed="true" aria-controls="workspace-input-panel">分枝</button>
             </div>
-          </form>
-          <p class="workspace-style-description" id="workspace-style-description"></p>
-          <button type="button" class="temporary-choice" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note"><span class="temporary-check" aria-hidden="true"></span>临时对话：不保存历史，退出后清除</button>
+            <p id="workspace-mode-description" class="workspace-mode-description">从多个视角比较前提、依据与结论。</p>
+          </div>
+          <div class="composer chat-composer workspace-input-panel" id="workspace-input-panel">
+            <div class="workspace-submodes" id="learning-submodes" role="group" aria-label="延伸方式" hidden>
+              <button type="button" data-learning-mode="question" aria-pressed="true" aria-controls="workspace-form">提问</button>
+              <button type="button" data-learning-mode="reading" aria-pressed="false" aria-controls="reading-drop">研读</button>
+            </div>
+            <form class="workspace-question-form" id="workspace-form">
+              <textarea id="workspace-question" aria-label="想探讨的问题" rows="2" maxlength="4000" placeholder="输入一个想从不同视角理解的问题" required></textarea>
+              <div data-chat-file-list hidden aria-label="本次附件"></div>
+              <div class="chat-controls">
+                <div data-chat-attachments></div>
+                <label class="chat-mode-field" id="discussion-style"><span class="workspace-sr">多角度分析方式</span>
+                  <select id="modes">
+                    <option value="cross">文理交叉</option>
+                    <option value="levels">高低维（理科优化）</option>
+                    <option value="branches">多视角（文科优化）</option>
+                  </select>
+                </label>
+                <label class="chat-mode-field learning-order" id="learning-style" hidden><span class="workspace-sr">讲解顺序</span><select id="learning-order"><option value="concrete">由特殊到一般</option><option value="abstract">由一般到特殊</option><option value="overview">总分结合</option></select></label>
+                <button class="chat-send" id="workspace-send" type="submit" aria-label="发送" title="发送（Enter）" disabled><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>
+              </div>
+            </form>
+            <div class="workspace-reading-drop" id="reading-drop" hidden>
+              <button type="button" id="reading-pick">
+                <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v6h5M9 13h6M9 16h6"/></svg>
+                <span>拖入文档，或<span class="reading-pick-action">选择文件</span></span>
+                <small>PDF、Word、Markdown、TXT</small>
+              </button>
+              <input id="reading-file" type="file" accept=".pdf,.doc,.docx,.md,.txt" hidden>
+            </div>
+          </div>
+          <div class="workspace-input-footer">
+            <p class="workspace-style-description" id="workspace-style-description"></p>
+            <button type="button" class="temporary-choice" id="temporary-toggle" aria-pressed="false" aria-describedby="temporary-note" title="不保存历史，退出后清除"><span class="temporary-check" aria-hidden="true"></span>临时对话</button>
+          </div>
           <p class="temporary-note" id="temporary-note" hidden>这次对话不会出现在历史记录中，退出应用后清除。</p>
           <p class="workspace-status" id="status" role="status" hidden></p>
         </div>
