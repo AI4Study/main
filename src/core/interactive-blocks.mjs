@@ -1,4 +1,17 @@
 // Interactive documents are data. Only the sandboxed preview may execute them.
+export {lessonVisual} from './lesson-visuals.mjs';
+export function withholdsVisual(action,question=''){
+ return action==='hint'||String(question).split(/[，。！？；,;!?\n]/).some(clause=>
+  /(?:别|不要|先不|暂不|暂时不).{0,12}(?:给|报|说|告诉|揭晓|展示).{0,12}(?:答案|结果|结论|概率|解法|解答|数值)/.test(clause)
+  || /(?:给|来|请|先).{0,8}(?:提示|线索)/.test(clause)&&!/(?:不要|别|不必|无需|不用).{0,8}(?:提示|线索)/.test(clause));
+}
+// A narrowly scoped fallback for questions whose understanding depends on a visual.
+// The first response remains the normal chat response.
+export function wantsSupplementaryVisual(question=''){
+ const text=String(question);
+ if(withholdsVisual('',text)||/^(?:请|帮我)?\s*(?:翻译|润色|校对|抄写|改写)/.test(text)||/(?:不要|不必|无需|不用|禁止).{0,10}(?:图|动画|演示|可视化)|(?:只|仅)(?:用|要|给|输出|显示).{0,5}(?:文字|文本|代码|源码)/.test(text))return false;
+ return /画图|配图|图解|示意图|图像|动画|交互|互动|可视化|仿真|演示|曲线|函数图|几何|轨迹|空间结构|运动过程|工作原理|变化趋势|光路|能带|波形|干涉|电场|磁场|电路图|实验装置|导数|傅里叶|振动|概率分布|晶体结构/.test(text);
+}
 export function interactiveBlock(value) {
  const html=typeof value?.html==='string'?value.html.trim():'';
  if(!html||html.length>120000||!/<(?:html|body|button|input|canvas|svg|select)\b/i.test(html))return null;
@@ -31,7 +44,7 @@ export function quickDemo(value) {
  function tick(){phase+=.04;draw();if(running)raf=requestAnimationFrame(tick);}
  p.oninput=draw;play.hidden=!['wave','oscillator'].includes(kind);play.onclick=()=>{running=!running;play.textContent=running?'暂停':'播放';if(running)tick();else cancelAnimationFrame(raf);};document.querySelector('#reset').onclick=()=>{running=false;cancelAnimationFrame(raf);play.textContent='播放';p.value=initial;phase=0;draw();};draw();
  </script></div>`;
- return {t:'view',kind:'html',title,alt,html};
+ return {t:'view',kind:'html',title,alt,html,compact:true};
 }
 export function wantsInteractive(question='') {
  return /互动|交互|可(?:以)?点击|滑块|拖动|动画|仿真|模拟器/.test(question)

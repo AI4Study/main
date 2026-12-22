@@ -6,7 +6,9 @@
   const pageSizes=new Map(),rendering=new Map();
   let outlines=[], matches=[], matchIndex=0, searchTicket=0;
   const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node;};
-  let readingState={},saveTimer;
+  let readingState={},saveTimer,translation,translationRequest,translationPoint;
+  let navigationNotes='',pendingLocation=null;
+  const translations=new Map();
   const stateRoute=()=>'/api/reading-state?slug='+encodeURIComponent(topic.slug);
   function saveState(){
     clearTimeout(saveTimer);
@@ -24,7 +26,8 @@
   function locate(context){
     if(!context)return;
     const target=sections[context.page-1];
-    if(!target)return;
+    if(!target){pendingLocation=context;return;}
+    pendingLocation=null;
     active=context.page;
     scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-12;
     if(pdf)renderPage(context.page).catch(showError);
@@ -45,15 +48,22 @@
       button.setAttribute('aria-current',Number(button.dataset.readerPage)===active?'page':'false');
     });
   }
+  function setChatOpen(open){
+    chatOpen=Boolean(open);
+    $('reader-chat')?.setAttribute('aria-pressed',String(chatOpen||document.body.classList.contains('reader-legacy-chat')));
+  }
+  function setLegacyChat(open){
+    document.body.classList.toggle('reader-legacy-chat',Boolean(open));
+    $('reader-chat-close').hidden=!open;
+    setChatOpen(false);
+  }
   function showChat(){
-    chatOpen=true;document.body.classList.add('reader-chat-open');
-    $('reader-chat-close').hidden=false;
-    $('reader-chat')?.setAttribute('aria-pressed','true');
+    if(!readyIndex){status.textContent='文档索引正在建立，请稍后再提问。';return;}
+    callbacks.open(context(),'',true);
   }
   function closeChat(){
-    chatOpen=false;document.body.classList.remove('reader-chat-open');
-    $('reader-chat-close').hidden=true;
-    $('reader-chat')?.setAttribute('aria-pressed','false');
+    if(document.body.classList.contains('reader-legacy-chat'))callbacks.closePrevious();
+    else callbacks.close();
   }
   function context(){return selected||{page:active,quote:''};}
   function sourceLabel(page){return topic.reading.ext==='pdf'?'第 '+page+' 页':'位置 '+page;}
@@ -110,10 +120,8 @@
   }
   function action(text){
     if(!readyIndex){status.textContent='文档索引正在建立，请稍后再提问。';return;}
-    showChat();
     updateSelectedLabel();
-    if(text&&callbacks.canAsk())callbacks.ask(text,context());
-    else callbacks.focus();
+    callbacks.open(context(),text);
   }
   async function discussSelection(){
     if(!readyIndex){status.textContent='请等文档索引完成。';return;}
@@ -140,17 +148,97 @@
     await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
     status.textContent='已复制框选图像';
   }
+  function hideTranslation(){
+    translationRequest?.abort();translationRequest=null;
+    if(translation)translation.hidden=true;
+  }
+  function placeTranslation(){
+    if(!translation||translation.hidden||!translationPoint)return;
+    const {x,y}=translationPoint;
+    const top=y+12+translation.offsetHeight<=innerHeight-8?y+12:y-translation.offsetHeight-12;
+    translation.style.left=Math.max(8,Math.min(innerWidth-translation.offsetWidth-8,x))+'px';
+    translation.style.top=Math.max(8,Math.min(innerHeight-translation.offsetHeight-8,top))+'px';
+  }
+  async function translateSelection(text,point){
+    if(!text)return;
+    hideTranslation();
+    translationPoint=point;
+    if(!translation){
+      translation=el('section','reader-translation');
+      translation.setAttribute('aria-label','划词翻译');
+      translation.setAttribute('role','region');
+      document.body.append(translation);
+    }
+    const header=el('header','reader-translation-header');
+    const copy=button('复制',()=>navigator.clipboard.writeText(result.textContent).then(()=>{
+      copy.textContent='已复制';
+    }).catch(showError));
+    copy.disabled=true;
+    const close=button('×',hideTranslation);
+    close.setAttribute('aria-label','关闭翻译');
+    header.append(el('strong','','翻译'),copy,close);
+    const original=el('div','reader-translation-original',text);
+    const result=el('div','reader-translation-result','正在翻译…');
+    result.setAttribute('aria-live','polite');
+    translation.replaceChildren(header,original,result);
+    translation.hidden=false;
+    placeTranslation();
+    if(translations.has(text)){
+      result.textContent=translations.get(text);copy.disabled=false;placeTranslation();return;
+    }
+    const controller=new AbortController();
+    translationRequest=controller;
+    let translated='',finished=false;
+    try{
+      const response=await fetch('/api/reading-translate',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({slug:topic.slug,text}),signal:controller.signal});
+      if(!response.ok||!response.body){
+        const error=await response.json().catch(()=>({}));
+        throw Error(error.message||'暂时无法翻译');
+      }
+      const stream=response.body.getReader(),decoder=new TextDecoder();
+      let buffer='';
+      while(true){
+        const {value,done}=await stream.read();
+        if(done)break;
+        buffer+=decoder.decode(value,{stream:true});
+        let newline;
+        while((newline=buffer.indexOf('\n'))>=0){
+          const message=JSON.parse(buffer.slice(0,newline));
+          buffer=buffer.slice(newline+1);
+          if(message.error)throw Error(message.message||'翻译失败');
+          if(typeof message.delta==='string'){
+            translated+=message.delta;
+            result.textContent=translated;
+            placeTranslation();
+          }
+          if(message.done)finished=true;
+        }
+      }
+      if(!finished||!translated.trim())throw Error('翻译未完成，请重试');
+      translations.set(text,translated);
+      if(translations.size>40)translations.delete(translations.keys().next().value);
+      copy.disabled=false;
+    }catch(error){
+      if(!controller.signal.aborted)result.textContent=error.message||'翻译失败，请重试';
+    }finally{
+      if(translationRequest===controller)translationRequest=null;
+      if(!controller.signal.aborted)placeTranslation();
+    }
+  }
   function openMenu(event,choice){
     event.preventDefault();
     clearSelection();
     selected=choice;active=choice.page;updateSelectedLabel();updatePosition();
     if(choice.region)highlight(sections[choice.page-1],choice,true);
     menu.replaceChildren();
+    const rect=!choice.region&&choice.quote&&getSelection()?.rangeCount?getSelection().getRangeAt(0).getBoundingClientRect():null;
+    const translationAnchor=rect&&rect.width?{x:rect.left,y:rect.bottom}:{x:event.clientX,y:event.clientY};
     const items=[
       ['侧边追问',()=>action('')],
       [choice.region?'解读框选内容':'解释选段',()=>action(choice.region?'请解读框选图像中的内容，结合本页上下文。':'请解释所选原文，结合相关上下文。')],
       [choice.region?'复制图像':'复制文本',()=>choice.region?copyRegion(choice).catch(showError):navigator.clipboard.writeText(choice.quote||'').catch(showError)],
-      [choice.region?'识别图中文字':'翻译选段',()=>action(choice.region?'请识别框选图像中的文字、公式及图例。':'请准确翻译所选内容，保留专业术语。')],
+      [choice.region?'识别图中文字':'翻译选段',()=>choice.region?action('请识别框选图像中的文字、公式及图例。'):translateSelection(choice.quote,translationAnchor)],
       ['逐步推导',()=>action('请解释所选内容中的公式，并逐步推导。')],
       ['分枝分析',()=>discussSelection().catch(error=>status.textContent=error.message)],
       ['生成互动演示',()=>action('请结合所选内容生成一个简洁的可操作演示。')],
@@ -162,7 +250,7 @@
       if(index===2||index===7)menu.append(el('hr','reader-menu-separator'));
       const b=button(label,()=>{menu.hidden=true;run();});
       if(index===0)b.classList.add('reader-menu-primary');
-      if(label==='复制文本'&&!choice.quote)b.disabled=true;
+      if(['复制文本','翻译选段'].includes(label)&&!choice.quote)b.disabled=true;
       menu.append(b);
     }
     menu.hidden=false;
@@ -254,12 +342,13 @@
     const outline=await pdf.getOutline().catch(()=>null);
     const walk=items=>{for(const item of items||[]){if(item.dest)outlines.push({text:item.title,dest:item.dest});walk(item.items);}};
     walk(outline);refreshNavigation();
+    const requested=pendingLocation;
     const linkedPage=Number(new URLSearchParams(location.search).get('readingPage'));
-    locate({page:Math.max(1,Math.min(pdf.numPages,linkedPage||saved.page||1)),quote:''});
-    if(!linkedPage&&Number.isFinite(saved.offset)&&saved.offset>0){
+    locate(requested||{page:Math.max(1,Math.min(pdf.numPages,linkedPage||saved.page||1)),quote:''});
+    if(!requested&&!linkedPage&&Number.isFinite(saved.offset)&&saved.offset>0){
       scroll.scrollTop+=sections[active-1].offsetHeight*saved.offset;
     }
-    selected=null;
+    if(!requested)selected=null;
   }
   function renderText(record,raw){
     const units=record?.parsed?.units||[];
@@ -287,7 +376,9 @@
     // Markdown keeps the original document as one continuous reading surface.
     setSections(topic.reading.ext==='md'?[nodes[0]]:nodes);
     storage.get('marks',[]).forEach(mark=>highlight(sections[mark.page-1],mark));
-    locate({page:Math.min(sections.length,storage.get('position',{}).page||1),quote:''});selected=null;
+    const requested=pendingLocation;
+    locate(requested||{page:Math.min(sections.length,storage.get('position',{}).page||1),quote:''});
+    if(!requested)selected=null;
   }
   async function waitIndex(){
     for(;;){
@@ -367,8 +458,14 @@
     if(typeof dest==='string')dest=await pdf.getDestination(dest);
     if(Array.isArray(dest))locate({page:typeof dest[0]==='number'?dest[0]+1:await pdf.getPageIndex(dest[0])+1,quote:''});
   }
-  function refreshNavigation(){
-    const nav=$('reader-navigation');nav.replaceChildren();
+  function refreshNavigation(onlyChanged=false){
+    const nav=$('reader-navigation');
+    if(!nav||!callbacks)return;
+    const notes=callbacks.notes(),previous=callbacks.previous();
+    const signature=JSON.stringify([notes.map(note=>[note.t,note.label,note.temporary,note.active]),previous]);
+    if(onlyChanged&&signature===navigationNotes)return;
+    navigationNotes=signature;
+    nav.replaceChildren();
     if(outlines.length){
       nav.append(el('h3','reader-nav-heading','目录'));
       for(const item of outlines)nav.append(button(item.text,()=>gotoOutline(item.dest)));
@@ -388,6 +485,16 @@
       const entry=button('★ '+sourceLabel(item.page)+' '+(item.note||item.quote||'标记').slice(0,36),()=>{locate(item);if(item.note)status.textContent=item.note;});
       entry.title=item.note||item.quote||'';nav.append(entry);
     }
+    if(notes.length||previous)nav.append(el('h3','reader-nav-heading','侧边追问'));
+    for(const note of notes){
+      const entry=button(note.label,()=>callbacks.openThread(note.t));
+      entry.classList.add('reader-note-link');
+      if(note.temporary)entry.append(el('small','','临时'));
+      entry.setAttribute('aria-current',String(note.active));
+      entry.title=note.reading.quote||note.label;
+      nav.append(entry);
+    }
+    if(previous)nav.append(button('此前问答',callbacks.openPrevious));
     if(!nav.childElementCount)nav.append(el('p','','暂无目录或标记。'));
   }
   function mount(info,handlers){
@@ -404,8 +511,9 @@
     const clear=button('清除选区',()=>{clearSelection();updateSelectedLabel();});clear.id='reader-clear-selection';clear.hidden=true;
     $('reader-selection').after(clear);
     menu=el('div','reader-context-menu');menu.hidden=true;document.body.append(menu);
-    $('reader-chat-close').onclick=closeChat;$('reader-chat').onclick=()=>chatOpen?closeChat:showChat();
-    $('reader-chat').setAttribute('aria-pressed',String(chatOpen));
+    $('reader-chat-close').onclick=closeChat;
+    $('reader-chat').onclick=()=>chatOpen||document.body.classList.contains('reader-legacy-chat')?closeChat():showChat();
+    setChatOpen(chatOpen);
     $('reader-outline').onclick=()=>{const nav=$('reader-navigation');nav.hidden=!nav.hidden;};
     $('reader-prev').onclick=()=>locate({page:Math.max(1,active-1),quote:''});
     $('reader-next').onclick=()=>locate({page:Math.min(sections.length,active+1),quote:''});
@@ -480,7 +588,8 @@
     scroll.addEventListener('lostpointercapture',cancelDrag);
     scroll.addEventListener('contextmenu',event=>{
       const page=event.target.closest('[data-page]');if(!page)return;
-      const selection=getSelection();const text=selection&&scroll.contains(selection.anchorNode)?selection.toString().trim().slice(0,6000):'';
+      const selection=getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
+      const text=range&&scroll.contains(range.commonAncestorContainer)?range.toString().trim().slice(0,6000):'';
       if(!text&&selected?.region&&selected.page===Number(page.dataset.page)){
         const rect=page.getBoundingClientRect(),[x,y,w,h]=selected.region.split(',').map(Number),px=(event.clientX-rect.left)/rect.width,py=(event.clientY-rect.top)/rect.height;
         if(px>=x&&px<=x+w&&py>=y&&py<=y+h){openMenu(event,{...selected});return;}
@@ -493,8 +602,14 @@
       if(page){const number=Number(page.dataset.page);if(number!==active){active=number;updateSelectedLabel();}updatePosition();}
       if(!layoutFrame)layoutFrame=requestAnimationFrame(()=>{layoutFrame=0;renderVisible();});
     },{passive:true});
-    document.addEventListener('pointerdown',event=>{if(!menu.contains(event.target))menu.hidden=true;});
-    document.addEventListener('keydown',event=>{if(event.key==='Escape'){menu.hidden=true;cancelDrag();setRegionMode(false);}});
+    document.addEventListener('pointerdown',event=>{
+      if(!menu.contains(event.target))menu.hidden=true;
+      if(translation&&!translation.contains(event.target)&&!translation.hidden)hideTranslation();
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){menu.hidden=true;hideTranslation();cancelDrag();setRegionMode(false);}
+    });
+    addEventListener('resize',placeTranslation);
     addEventListener('pagehide',()=>{if(saveTimer)saveState();});
     (async()=>{
       try{readingState=await (await request(stateRoute())).json();}catch{}
@@ -504,5 +619,5 @@
       waitIndex().catch(error=>status.textContent=error.message);
     })();
   }
-  window.ReadingWorkspace={mount,showChat,locate,context};
+  window.ReadingWorkspace={mount,showChat,setChatOpen,setLegacyChat,locate,context,refreshNavigation:()=>refreshNavigation(true)};
 })();

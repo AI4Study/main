@@ -737,6 +737,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <aside class="side-answer" id="learning-side-answer" aria-labelledby="learning-side-title" hidden>
   <header class="side-answer-header">
     <h2 id="learning-side-title">侧边追问</h2>
+    <select id="reader-side-threads" hidden aria-label="切换问答"></select>
     <button type="button" class="chat-icon-button" id="learning-side-close" title="关闭侧边追问" aria-label="关闭侧边追问">×</button>
   </header>
   <div class="side-answer-body" id="rail"></div>
@@ -766,6 +767,11 @@ __SOURCES_SCRIPT__
   const $ = (id) => document.getElementById(id);
   // 项目本身。刚开的项目，后台起好标题和底稿后会换成新的（见 topicChanged）
   let TOPIC = JSON.parse($('topic-data').textContent);
+  let visualTools,conceptVisual;
+  Promise.all([import('/_visual/interactive-blocks.mjs'),import('/_visual/concept-diagram.mjs')]).then(([module,concept])=>{
+    visualTools=module;conceptVisual=concept.conceptDiagram;
+    if(S.pending)renderPending();
+  }).catch(()=>{});
   $('topic-temporary').hidden = !TOPIC.temporary;
   document.body.classList.toggle('temporary-chat',!!TOPIC.temporary);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -824,6 +830,7 @@ __SOURCES_SCRIPT__
     pending: null,
     page: '', // 现在打开的是哪一页：'' 是开头那一页，否则是某条备注
     draft: null, // 刚选中、还没问出去的备注 { t, anchor }
+    readerDrafts: new Map(),
     active: null, // 侧栏里点开的那张备注卡片
     inputs: {}, // 各张备注卡片里打了一半的字
     open: new Set(), // 课程里点开的折叠块（老师原话、自测题的答案）：重画后还开着
@@ -1016,7 +1023,10 @@ __SOURCES_SCRIPT__
   function blockHTML(b, key) {
     if (!b) return '';
     if (b.t === 'text') return '<div class="md a-text">' + md(b.md) + '</div>';
-    if (b.t === 'view') return viewHTML(b);
+    if (b.t === 'view') {
+      const html=viewHTML(b);
+      return b.kind==='html'&&key?html.replace('<iframe class="interactive-page"','<iframe data-interactive-key="'+esc(key)+'" class="interactive-page"'):html;
+    }
     // 截图：一排小图，点了看大图
     if (b.t === 'img') {
       const items = arr(b.items).filter((it) => it && mediaSrc(it.src));
@@ -1087,10 +1097,21 @@ __SOURCES_SCRIPT__
   }
   function toBlocks(objs, raw) {
     const blocks = [];
+    let figures=0;
     for (const o of objs) {
       if (!o || typeof o !== 'object') continue;
       if (o.t === 'text' && str(o.md)) blocks.push({ t: 'text', md: String(o.md) });
-      else if (o.t === 'view' && RENDER[o.kind]) blocks.push(o);
+      else if(o.t==='visual'&&TOPIC.guided&&figures<3){
+        const diagram=conceptVisual?.(o);
+        if(diagram&&Diagram.hasData(diagram)){blocks.push(diagram);figures++;}
+      }
+      else if (o.t === 'view' && (!TOPIC.guided||figures<3)) {
+        const hold=TOPIC.guided&&visualTools?.withholdsVisual(S.pending?.guideAction,S.pending?.q);
+        const view=(!hold&&['scene','plot'].includes(o.kind))?visualTools?.lessonVisual(o):
+          (!hold&&o.kind==='demo')?visualTools?.quickDemo(o):
+          o.kind==='html'?(!hold&&visualTools?.interactiveBlock(o)):RENDER[o.kind]?o:null;
+        if(view&&Diagram.hasData(view)){blocks.push(view);figures++;}
+      }
       else if (o.t === 'saved' && str(o.path)) blocks.push({ t: 'saved', path: String(o.path), note: String(o.note || '') });
     }
     if (!blocks.length && str(raw)) blocks.push({ t: 'text', md: String(raw).trim() });
@@ -1119,6 +1140,7 @@ __SOURCES_SCRIPT__
   function anchorOf(t) {
     if (!t) return null;
     if (S.draft && S.draft.t === t && S.draft.anchor) return S.draft.anchor;
+    if (S.readerDrafts.has(t)) return S.readerDrafts.get(t).anchor;
     const q = S.qas.find((x) => x.thread === t && x.anchor);
     return q ? q.anchor : null;
   }
@@ -1129,6 +1151,67 @@ __SOURCES_SCRIPT__
     for (const q of S.qas) if (q.anchor && q.anchor.qa === qaId && !seen.has(q.thread)) { seen.add(q.thread); out.push({ t: q.thread, anchor: q.anchor }); }
     if (S.draft && S.draft.anchor && S.draft.anchor.qa === qaId && !seen.has(S.draft.t)) out.push({ t: S.draft.t, anchor: S.draft.anchor });
     return out.sort((a, b) => a.anchor.start - b.anchor.start);
+  }
+  function readingNotes() {
+    const notes = new Map();
+    for (const q of S.qas) {
+      if (!q.thread || !q.anchor?.reading || !q.reading) continue;
+      notes.set(q.thread,{t:q.thread,anchor:q.anchor,reading:q.reading});
+    }
+    for (const draft of S.readerDrafts.values()) if (!notes.has(draft.t)) notes.set(draft.t,draft);
+    const pending=S.pending;
+    if(pending?.anchor?.reading&&pending.reading&&!notes.has(pending.t))
+      notes.set(pending.t,{t:pending.t,anchor:pending.anchor,reading:pending.reading});
+    return [...notes.values()].reverse();
+  }
+  const readingNote=t=>readingNotes().find(note=>note.t===t);
+  const readingLabel=note=>(TOPIC.reading?.ext==='pdf'?'第 '+note.reading.page+' 页':'位置 '+note.reading.page)
+    +' · '+short(note.reading.quote|| (note.reading.region?'框选区域':'本页'),36);
+  const hasPreviousReading=()=>S.qas.some(q=>!q.thread);
+  function openReadingNote(reading,question='',resume=false) {
+    if(!reading)return;
+    const match=note=>note.reading.page===reading.page&&
+      (note.reading.quote||'')===(reading.quote||'')&&(note.reading.region||'')===(reading.region||'');
+    let note=readingNotes().find(match);
+    if(resume&&!reading.quote&&!reading.region&&!note)
+      note=readingNote(S.sideLast)||readingNotes()[0];
+    if(!note){
+      const t=newId();
+      note={t,reading:{...reading},retention:'temporary',anchor:{qa:'',reading:true,start:0,end:(reading.quote||'').length,text:reading.quote||(reading.region?'框选区域':'本页原文')}};
+      S.readerDrafts.set(t,note);
+    }
+    openReadingThread(note.t);
+    if(question){
+      if(!S.pending&&S.sample)ask(question,{t:note.t,card:true,reading:note.reading});
+      else {
+        ready();
+        S.inputs[note.t]=question;
+        renderStream();
+      }
+    }
+  }
+  function openReadingThread(t,locateSource=false) {
+    const note=readingNote(t);
+    if(!note)return;
+    const old=S.readerDrafts.get(S.active);
+    if(old&&old.t!==t&&!S.inputs[old.t]?.trim()&&S.pending?.t!==old.t)S.readerDrafts.delete(old.t);
+    window.ReadingWorkspace?.setLegacyChat(false);
+    if(locateSource)window.ReadingWorkspace?.locate(note.reading);
+    S.active=t;
+    renderStream();
+    $('rail').querySelector('.card-input')?.focus({preventScroll:true});
+  }
+  function closeReadingThread(){
+    const draft=S.readerDrafts.get(S.active);
+    if(draft&&!S.inputs[draft.t]?.trim()&&S.pending?.t!==draft.t)S.readerDrafts.delete(draft.t);
+    S.active=null;
+    renderStream();
+  }
+  function openPreviousReading(){
+    S.active=null;
+    S.page='';
+    window.ReadingWorkspace?.setLegacyChat(true);
+    renderStream();
   }
   // 复述：学习者点了某个回答白框上的图标，开一页，用自己的话讲他理解的模型。这一页第一个问答带着 retell：
   // 它复述的是哪个回答。复述页都挂在复述合集（RT）下面，不挂在原文下面；和原文靠图标、「看原回答」互相连着
@@ -1196,7 +1279,8 @@ __SOURCES_SCRIPT__
     if (!t) return 'kept';
     const h = headOf(t);
     if (h) return h.retention === 'temporary' ? 'temporary' : 'kept';
-    if (S.draft && S.draft.t === t) return S.draft.retention === 'temporary' ? 'temporary' : 'kept';
+    const draft=S.draft?.t===t?S.draft:S.readerDrafts.get(t);
+    if (draft) return draft.retention === 'temporary' ? 'temporary' : 'kept';
     return 'kept';
   };
   const isTemp = (t) => retentionOf(t) === 'temporary';
@@ -1273,9 +1357,10 @@ __SOURCES_SCRIPT__
     const t = opt.t != null ? opt.t : S.page;
     question = String(question || '').trim();
     if (!question || !ready()) return;
-    const draft = S.draft && S.draft.t === t ? S.draft : null;
+    const draft = S.draft?.t === t ? S.draft : S.readerDrafts.get(t);
     const p = { id: newId(), at: now(), q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', started: Date.now(), ctl: new AbortController() };
-    if(TOPIC.reading)p.reading=opt.reading||opt.regenerate?.reading||window.ReadingWorkspace?.context();
+    p.guideAction=opt.guideAction||opt.regenerate?.guideAction;
+    if(TOPIC.reading)p.reading=opt.reading||opt.regenerate?.reading||readingNote(t)?.reading||window.ReadingWorkspace?.context();
     p.replacing=!!(opt.regenerate||opt.recover?.meta.regenerate);
     const original=opt.regenerate||qaById(opt.recover?.meta.qa.id);
     if(opt.regenerate)Object.assign(p,{id:original.id,at:original.at,near:original.near,sources:original.sources});
@@ -1373,6 +1458,7 @@ __SOURCES_SCRIPT__
     rememberDiagramSteps();
     S.qas = p.replacing&&qaById(qa.id)?S.qas.map(q=>q.id===qa.id?qa:q):S.qas.filter(q=>q.id!==qa.id).concat(qa);
     if (S.draft && S.draft.t === p.t) S.draft = null;
+    S.readerDrafts.delete(p.t);
     renderStream(undefined, true);
     if (p.marks?.length) saveQA(qa);
   }
@@ -1479,8 +1565,9 @@ __SOURCES_SCRIPT__
     const redo=offline?answerIcon('data-regenerate-answer','重新回答',REDO_ICON):'';
     const retry=qa.interrupted&&qa.taskId?'<button type="button" class="btn sm" data-retry-answer>重试这条</button>':'';
     const drawing=guided?diagramControls(qa):'';
+    const addDrawing=guided&&qa.guideDiagram?.status!=='running'&&!visualTools?.withholdsVisual(qa.guideAction,qa.q)?'<button type="button" class="linkish" data-guide-draw-add>'+(qa.guideDiagram?.status==='failed'?'重试补图':'补图 / 演示')+'</button>':'';
     const side = blocks.length && !qa.generating ? '<button type="button" class="linkish" data-side-question>侧边追问</button>' : '';
-    const actions=(offline||copy||retry||drawing||side)?'<div class="answer-actions">'+copy+redo+retry+drawing+side+offline+'</div>':'';
+    const actions=(offline||copy||retry||drawing||side||addDrawing)?'<div class="answer-actions">'+copy+redo+retry+drawing+addDrawing+side+offline+'</div>':'';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+(qa.reading?'<button type="button" class="linkish" data-reader-locate="'+esc(qa.id)+'">返回原文 · '+(TOPIC.reading?.ext==='pdf'?'第 '+qa.reading.page+' 页':'位置 '+qa.reading.page)+'</button>':'')+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
       '<div class="a">' + ThinkingStatus.reasoningHTML(qa.reasoning,qa.audit) + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
   }
@@ -1526,7 +1613,7 @@ __SOURCES_SCRIPT__
     const onPath = new Set(pathTo(S.page));
     const kidsOf = (t) => {
       if (t === RT) return retellPages();
-      const out = [];
+      const out = !t&&TOPIC.reading?readingNotes().filter(n=>pageQAs(n.t).length&&!isTemp(n.t)).map(n=>n.t):[];
       for (const q of pageQAs(t)) {
         for (const n of notesOn(q.id).concat(originChildrenOn(q.id))) {
           if (pageQAs(n.t).length && !isTemp(n.t) && !out.includes(n.t)) out.push(n.t);
@@ -1609,7 +1696,8 @@ __SOURCES_SCRIPT__
     const pend = S.pending && S.pending.t === n.t;
     const count = qs.length + (pend ? 1 : 0);
     // 卡片里的一步步的图也记着翻到哪一页，和整页里同一个回答用同一个记号
-    const pendingCard=p=>SourceUI.attachments(p)+'<div class="cq">'+esc(p.q)+'</div><div class="ca" id="pending">'+pendingInner()+'</div>';
+    const attachments=q=>SourceUI.attachments(n.reading?{...q,sources:arr(q.sources).filter(source=>source.id!==TOPIC.reading.id||source.scope!==TOPIC.slug)}:q);
+    const pendingCard=p=>attachments(p)+'<div class="cq">'+esc(p.q)+'</div><div class="ca" id="pending">'+pendingInner()+'</div>';
     let replaced=false;
     let body=qs.map(q=>{
       if(pend&&S.pending.replacing&&S.pending.id===q.id){replaced=true;return pendingCard(S.pending);}
@@ -1617,18 +1705,19 @@ __SOURCES_SCRIPT__
       const copyQuestion=answerIcon('data-copy-question'+id,'复制提问',COPY_ICON);
       const copyAnswer=arr(q.blocks).some(block=>block.t==='text'&&str(block.md))?answerIcon('data-copy-answer'+id,'复制回答',COPY_ICON):'';
       const redo=q.generating||q.interrupted?'':answerIcon('data-regenerate-answer data-answer-side'+id,'重新回答',REDO_ICON);
-      return SourceUI.attachments(q)+'<div class="cq">'+esc(q.q)+'</div>'+copyQuestion+'<div class="ca">'
+      return attachments(q)+'<div class="cq">'+esc(q.q)+'</div>'+copyQuestion+'<div class="ca">'
         +ThinkingStatus.reasoningHTML(q.reasoning,q.audit)+arr(q.blocks).map((block,index)=>keyedBlockHTML(block,q.id+':'+index)).join('')
         +'<div class="answer-actions">'+copyAnswer+redo+'</div></div>';
     }).join('');
     if(pend&&!replaced)body+=pendingCard(S.pending);
     const controls = pend ? '<button type="button" class="chat-text-button" data-side-stop>停止</button>' :
       '<button type="submit" class="chat-icon-button side-send" aria-label="发送追问" title="发送追问"'+(S.pending||!S.inputs[n.t]?.trim()?' disabled':'')+'><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>';
-    const tools = qs.length && !pend ? '<div class="side-answer-actions">' +
-      '<button type="button" class="linkish" data-go="' + esc(n.t) + '">展开学习分支</button>' +
-      keepHTML(n.t) + delHTML(n.t) + '</div>' : '';
+    const tools = (qs.length || n.reading) && !pend ? '<div class="side-answer-actions">' +
+      (qs.length&&!n.reading?'<button type="button" class="linkish" data-go="' + esc(n.t) + '">展开学习分支</button>':'') +
+      (qs.length?keepHTML(n.t):'') + delHTML(n.t) + '</div>' : '';
+    const readerSource=n.reading?'<div class="reader-side-source"><button type="button" class="linkish" data-reading-thread="'+esc(n.t)+'">'+esc(readingLabel(n))+'</button></div>':'';
     return '<div class="card on" data-t="' + esc(n.t) + '" data-qa="' + esc(n.anchor.qa) + '">' +
-      (n.anchor.whole ? '' : '<blockquote class="card-quote">' + esc(n.anchor.text) + '</blockquote>') +
+      readerSource+(n.anchor.whole || (n.reading&&!n.reading.quote) ? '' : '<blockquote class="card-quote">' + esc(n.anchor.text) + '</blockquote>') +
       '<div class="card-body" aria-label="侧边对话">' + body + '</div>' +
       '<form class="card-foot"><div class="side-answer-input"><textarea class="card-input" rows="1" maxlength="4000" aria-label="写下追问" data-t="' + esc(n.t) + '" placeholder="' + (count ? '继续追问…' : '对这段内容追问…') + '">' + esc(S.inputs[n.t] || '') + '</textarea>' +
       controls + '</div>' + tools + '</form></div>';
@@ -1640,13 +1729,33 @@ __SOURCES_SCRIPT__
   function pendingBody() {
     const { objs, tail } = scan(S.pending.text);
     // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
-    const done = toBlocks(objs, '').filter(block=>block.t!=='view'||(block.kind!=='html'&&Diagram.hasData(block)));
-    let h = done.map((b, i) => (b.t === 'view' && b.kind === 'steps' ? keySteps(blockHTML(b), 'pending:' + i) : blockHTML(b))).join('');
+    const done = toBlocks(objs, '');
+    let h = done.map((b, i) => {
+      const html=b.t==='view'&&b.kind==='steps'?keySteps(blockHTML(b), 'pending:'+i):blockHTML(b,S.pending.id+':'+i);
+      // Complete blocks can stay mounted while the next paragraph streams.
+      const source=JSON.stringify(b);
+      let hash=2166136261;
+      for(let j=0;j<source.length;j++)hash=Math.imul(hash^source.charCodeAt(j),16777619);
+      return html.replace(/^<([a-z]+)(?=[\s>])/i,'<$1 data-pending-stable="'+i+':'+source.length+':'+hash+'"');
+    }).join('');
     const o = tail >= 0 ? repair(S.pending.text.slice(tail)) : null;
     if (o && o.t === 'text' && str(o.md)) h += '<div class="md a-text typing">' + md(o.md) + '</div>';
     else if (o && o.t === 'view' && !['chart','photo','html'].includes(o.kind) && RENDER[o.kind] && Diagram.hasData(o)) h += o.kind === 'steps' ? keySteps(viewHTML(o, true), 'pending:' + done.length) : viewHTML(o, true);
-    if(objs.some(block=>block.t==='view'&&['html','demo'].includes(block.kind)))h+='<p class="hint">互动演示已准备，回答结束后可操作。</p>';
     return h;
+  }
+  // Keep interactive frames connected when a saved answer replaces its streamed preview.
+  function replaceLearningHTML(root,html){
+    const frames=[...root.querySelectorAll('iframe[data-interactive-key]')];
+    if(!frames.length||typeof root.moveBefore!=='function'){root.innerHTML=html;return;}
+    const old=[...root.childNodes],template=document.createElement('template');
+    template.innerHTML=html;
+    const incoming=[...template.content.querySelectorAll('iframe[data-interactive-key]')];
+    root.append(template.content);
+    for(const next of incoming){
+      const match=frames.find(frame=>frame.dataset.interactiveKey===next.dataset.interactiveKey&&frame.getAttribute('srcdoc')===next.getAttribute('srcdoc'));
+      if(match){try{next.parentNode.moveBefore(match,next);next.remove();}catch{/* The new frame remains usable if atomic moves are unavailable. */}}
+    }
+    old.forEach(node=>node.remove());
   }
   // 正在输出时拖选文字：选区所在的区域先不重画，松开或取消选择后再补上，避免选区被清掉或从页首一路选下来。
   let pointerHeld = false, streamHeld = false, holdTimer = 0;
@@ -1670,7 +1779,8 @@ __SOURCES_SCRIPT__
   window.addEventListener('blur', releasePointer);
   function renderStream(scroll, fromStream) {
     if (fromStream && streamProtected()) { streamHeld = 'stream'; return; }
-    const t = S.page;
+    const readerSide=TOPIC.reading&&!document.body.classList.contains('reader-legacy-chat');
+    const t = readerSide?'':S.page;
     const box = $('stream-scroll');
     const top = box.scrollTop;
     const atBottom = box.scrollHeight - top - box.clientHeight < 80;
@@ -1680,12 +1790,12 @@ __SOURCES_SCRIPT__
     const qs = pageQAs(t);
     let main = t === RT ? retellsHTML() : (t ? headHTML(t) : '') + streamHTML(t, qs);
     if (!main) main = emptyHTML();
-    const notes = qs.flatMap((q) => notesOn(q.id));
+    const notes = readerSide?readingNotes():qs.flatMap((q) => notesOn(q.id));
     const trail = t ? trailHTML() : '';
     const oldToc = document.querySelector('#stream .toc');
     const tocTop = oldToc ? oldToc.scrollTop : 0;
-    $('stream').innerHTML = (S.qas.length ? '<nav class="toc" aria-label="目录">' + tocHTML() + '</nav>' : '') +
-      '<div class="main" id="main">' + (trail ? '<nav class="trail inline" aria-label="这一页是怎么来的">' + trail + '</nav>' : '') + main + '</div>';
+    replaceLearningHTML($('stream'),(S.qas.length ? '<nav class="toc" aria-label="目录">' + tocHTML() + '</nav>' : '') +
+      '<div class="main" id="main">' + (trail ? '<nav class="trail inline" aria-label="这一页是怎么来的">' + trail + '</nav>' : '') + main + '</div>');
     const selectedNote = notes.find(note => note.t === S.active);
     const lastNote = notes.find(note => note.t === S.sideLast) || notes.at(-1);
     const sideButton = $('learning-side-toggle');
@@ -1697,8 +1807,22 @@ __SOURCES_SCRIPT__
     const oldSide = $('rail').querySelector('.card-body');
     const sideTop = oldSide?.scrollTop ?? 0;
     const sideAtBottom = !oldSide || oldSide.scrollHeight - sideTop - oldSide.clientHeight < 50;
-    $('rail').innerHTML = selectedNote ? cardHTML(selectedNote) : '';
+    replaceLearningHTML($('rail'),selectedNote ? cardHTML(selectedNote) : '');
     window.ChatHistory.showSideAnswer($('learning-side-answer'),!!selectedNote);
+    if(TOPIC.reading){
+      window.ReadingWorkspace?.setChatOpen(!!selectedNote);
+      const picker=$('reader-side-threads');
+      const choices=readingNotes();
+      picker.hidden=!readerSide||!selectedNote||choices.length<=1&&!hasPreviousReading();
+      if(!picker.hidden){
+        const options=choices.map(note=>'<option value="'+esc(note.t)+'">'+esc(readingLabel(note)+(isTemp(note.t)?' · 临时':''))+'</option>');
+        if(hasPreviousReading())options.push('<option value="__previous__">此前问答</option>');
+        const html=options.join('');
+        if(picker.innerHTML!==html)picker.innerHTML=html;
+        picker.value=S.active||'';
+      }
+      window.ReadingWorkspace?.refreshNavigation();
+    }
     if (selectedNote) {
       const messages = $('rail').querySelector('.card-body');
       messages.scrollTop = sideAtBottom ? messages.scrollHeight : sideTop;
@@ -1744,8 +1868,16 @@ __SOURCES_SCRIPT__
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     const indicator = el.lastElementChild?.id === 'pending-status' ? el.lastElementChild : null;
     if (indicator) {
-      while (el.firstChild !== indicator) el.firstChild.remove();
-      indicator.insertAdjacentHTML('beforebegin',pendingBody());
+      const template=document.createElement('template');template.innerHTML=pendingBody();
+      let current=el.firstElementChild;
+      for(const next of [...template.content.children]){
+        if(current!==indicator&&current?.dataset.pendingStable&&current.dataset.pendingStable===next.dataset.pendingStable){
+          current=current.nextElementSibling;continue;
+        }
+        if(current&&current!==indicator){const after=current.nextElementSibling;current.replaceWith(next);current=after;}
+        else el.insertBefore(next,indicator);
+      }
+      while(current&&current!==indicator){const after=current.nextElementSibling;current.remove();current=after;}
     } else el.innerHTML = pendingInner();
     fixDrawings(el);
     applySteps(el);
@@ -1812,6 +1944,7 @@ __SOURCES_SCRIPT__
     if (ts.includes(S.page)) navigate(parentOf(t));
     S.qas = S.qas.filter((q) => !gone.includes(q));
     if (S.draft && ts.includes(S.draft.t)) S.draft = null;
+    for(const thread of ts)S.readerDrafts.delete(thread);
     if (ts.includes(S.active)) S.active = null;
     for (const x of ts) delete S.inputs[x];
     // 退回上一步时，等浏览器换过去再画（popstate 里会画）
@@ -1942,10 +2075,19 @@ __SOURCES_SCRIPT__
     show(opt);
   }
   function show(opt) {
-    if(TOPIC.reading&&opt.qa){
-      window.ReadingWorkspace?.showChat();
-      const reading=qaById(opt.qa)?.reading;
-      if(reading)window.ReadingWorkspace?.locate(reading);
+    if(TOPIC.reading){
+      const qa=qaById(opt.qa);
+      const note=readingNote(qa?.thread||opt.note||S.page);
+      if(note){
+        window.ReadingWorkspace?.setLegacyChat(false);
+        S.active=note.t;
+        window.ReadingWorkspace?.locate(note.reading);
+        renderStream();
+        if(opt.qa)$('rail').querySelector('[data-answer-qa="'+CSS.escape(opt.qa)+'"]')?.scrollIntoView({block:'center'});
+        return;
+      }
+      window.ReadingWorkspace?.setLegacyChat(!!(opt.qa||S.page));
+      if(qa?.reading)window.ReadingWorkspace?.locate(qa.reading);
     }
     if (opt.note) S.active = opt.note;
     renderStream();
@@ -2028,7 +2170,7 @@ __SOURCES_SCRIPT__
     if(mapMode==='organized'&&organization){renderOrganizedMap();return;}
     $('map-overview').setAttribute('aria-pressed',String(mapMode==='overview'));
     if (mapMode==='overview' || !window.LearningRelations) { renderMapOverview(); return; }
-    const model=window.LearningRelations.build(S.qas,S.discussions);
+    const model=window.LearningRelations.build(TOPIC.reading?S.qas.filter(q=>!isTemp(pageOf(q))):S.qas,S.discussions);
     if (!model.nodes.size) { $('map-scroll').innerHTML='<p class="hint">完成一轮问答后，地图中就可以查看学习路径。</p>'; return; }
     const center=model.nodes.get(mapFocus) || [...model.nodes.values()].find(node=>node.kind==='answer') || model.nodes.values().next().value;
     mapFocus=center.key;
@@ -2160,6 +2302,16 @@ __SOURCES_SCRIPT__
             (y > mid ? 'M' + tx + ' ' + (y - R) + ' Q' + tx + ' ' + y + ',' + (tx + R) + ' ' + y : 'M' + tx + ' ' + y) + ' H' + kx + '"/>';
         }
       });
+      if(!t&&TOPIC.reading){
+        const children=readingNotes().filter(n=>pageQAs(n.t).length&&!isTemp(n.t)).reverse();
+        const mid=top+HH/2,kx=colX(d+1),tx=x+BW+GX/2;
+        for(const child of children){
+          const kt=Math.max(cursor,top);
+          const bottom=block(child.t,d+1,kt);
+          paths+='<path d="M'+(x+BW)+' '+mid+' H'+tx+' V'+(kt+HH/2)+' H'+kx+'"/>';
+          cursor=bottom+GY;
+        }
+      }
       return Math.max(top + HH + qs.length * RH, cursor - GY);
     };
     const height = block('', 0, 0);
@@ -2777,7 +2929,7 @@ __SOURCES_SCRIPT__
     if(exportAction){exportAnswer(exportAction);return;}
     const answerAction=x.closest('[data-copy-answer],[data-copy-question],[data-regenerate-answer],[data-retry-answer]');
     if(answerAction){runAnswerAction(answerAction);return;}
-    const diagram = x.closest('[data-guide-draw], [data-guide-draw-stop], [data-guide-figure]');
+    const diagram = x.closest('[data-guide-draw], [data-guide-draw-add], [data-guide-draw-stop], [data-guide-figure]');
     if (diagram) { handleDiagram(diagram); return; }
     // 删除备注：第一下变成「确定删除」，再点一下才删；点到别处就恢复
     const del = x.closest('[data-del]');
@@ -2863,7 +3015,16 @@ __SOURCES_SCRIPT__
     const latest = [...$('main').querySelectorAll('[data-side-question]')].at(-1);
     if (latest) startAnswerNote(qaById(latest.closest('[data-qa]').dataset.qa));
   };
+  $('reader-side-threads').onchange=event=>{
+    if(event.target.value==='__previous__')openPreviousReading();
+    else openReadingThread(event.target.value,true);
+  };
   $('learning-side-close').onclick = () => {
+    if(TOPIC.reading&&!document.body.classList.contains('reader-legacy-chat')){
+      closeReadingThread();
+      $('reader-chat')?.focus({preventScroll:true});
+      return;
+    }
     if (!dropDraft()) activate(null);
     const trigger=$('learning-side-toggle');
     if (!trigger.disabled) trigger.focus({preventScroll:true});
@@ -3178,9 +3339,13 @@ __SOURCES_SCRIPT__
   async function recoverLearning() {
     try {
       const r=await fetch('/api/tasks?slug='+encodeURIComponent(TOPIC.slug));const j=await r.json();
-      const t=arr(j.tasks).find(t=>t.kind==='ask'&&t.status==='running'&&(t.meta.qa.thread||'')===S.page);
+      const running=arr(j.tasks).filter(t=>t.kind==='ask'&&t.status==='running');
+      const t=running.find(t=>(t.meta.qa.thread||'')===S.page)|| (TOPIC.reading?running.find(t=>t.meta.qa.anchor?.reading||readingNote(t.meta.qa.thread)):null);
       if(!t)return false;
-      ask(t.meta.qa.q,{t:S.page,recover:t});return true;
+      const thread=t.meta.qa.thread||'';
+      const readerCard=!!(TOPIC.reading&&(t.meta.qa.anchor?.reading||readingNote(thread)));
+      if(readerCard)window.ReadingWorkspace?.setLegacyChat(false);
+      ask(t.meta.qa.q,{t:thread,card:readerCard,recover:t});return true;
     }catch{return false;}
   }
   function askFromHome() {
@@ -3207,13 +3372,19 @@ __SOURCES_SCRIPT__
     else toast('学习页更新了。手上的事做完后刷新页面，就能看到新版本。');
   }
   if(TOPIC.reading)document.addEventListener('click',event=>{
+    const thread=event.target.closest('[data-reading-thread]');
+    if(thread){window.ReadingWorkspace?.locate(readingNote(thread.dataset.readingThread)?.reading);return;}
     const button=event.target.closest('[data-reader-locate]');
     if(button)window.ReadingWorkspace?.locate(qaById(button.dataset.readerLocate)?.reading);
   });
   if(TOPIC.reading)window.ReadingWorkspace?.mount(TOPIC,{
-    ask:(question,reading)=>ask(question,{reading}),
-    canAsk:()=>ready(),
-    focus:()=>$('ask-input').focus(),
+    open:openReadingNote,
+    close:closeReadingThread,
+    openThread:thread=>openReadingThread(thread,true),
+    notes:()=>readingNotes().filter(note=>pageQAs(note.t).length||S.pending?.t===note.t||S.inputs[note.t]?.trim()).map(note=>({...note,label:readingLabel(note),temporary:isTemp(note.t),active:note.t===S.active})),
+    previous:()=>hasPreviousReading(),
+    openPrevious:openPreviousReading,
+    closePrevious:()=>{window.ReadingWorkspace?.setLegacyChat(false);closeReadingThread();},
   });
 })();
 </script>
