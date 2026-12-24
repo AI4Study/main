@@ -103,12 +103,27 @@ export async function startLearningEngine(options = {}) {
   promptStore = options.promptStore ?? new PromptStore(ROOT);
   tasks = new TaskStore(ROOT);
   for(const t of tasks.tasks.values())if(t.status==='interrupted'){
-    if(t.kind==='discuss')mergeDiscussion(t.input.id,{status:'interrupted',note:t.error.message});
-    if(t.kind==='group-followup')updateGroupRound(t.input.id,t.id,{status:'interrupted',note:'这一轮可以继续生成。'});
-    if(t.kind==='file-parse'){try{files.write(t.input.scope,t.input.id,{...files.get(t.input.scope,t.input.id),status:'failed',error:'应用已退出，可重新解析原文件'});}catch{}}
+    if(t.kind==='discuss'){
+      const discussion=getDiscussion(t.input.id);
+      if(discussion?.taskId===t.id&&discussion.status==='running'){
+        mergeDiscussion(t.input.id,{status:'interrupted',note:t.error.message});
+      }
+    }
+    if(t.kind==='group-followup'){
+      const round=arr(getDiscussion(t.input.id)?.rounds).find(item=>item.id===t.id);
+      if(round?.status==='running')updateGroupRound(t.input.id,t.id,{status:'interrupted',note:'这一轮可以继续生成。'});
+    }
+    if(t.kind==='file-parse'){
+      try{
+        const {scope,id}=t.input,record=files.get(scope,id);
+        if(record.taskId===t.id&&['queued','parsing'].includes(record.status)){
+          files.write(scope,id,{...record,status:record.parsed?'ready':'failed',error:'应用已退出，可重新解析原文件'});
+        }
+      }catch{ /* The source may have been removed. */ }
+    }
     if(t.kind==='ask'&&!t.input.regenerate){
       const file=path.join(ROOT,t.meta.slug,'data','qa',t.input.qa.id+'.json'),q=readJson(file);
-      if(q)writeJson(file,{...q,generating:false,interrupted:true});
+      if(q?.taskId===t.id&&q.generating)writeJson(file,{...q,generating:false,interrupted:true});
     }
   }
   setPromptReader(readPrompt);
@@ -228,7 +243,12 @@ async function handle(req, res) {
     const dir=projectDir(url.searchParams.get('slug'));
     if(!dir||!readJson(path.join(dir,'topic.json'))?.reading)return json(res,404,{message:'研读记录不存在。'});
     const file=path.join(dir,'reading-state.json');
-    if(req.method==='GET')return json(res,200,readJson(file)||{});
+    if(req.method==='GET'){
+      if(!fs.existsSync(file))return json(res,200,{});
+      const saved=readJson(file);
+      if(!saved||typeof saved!=='object'||Array.isArray(saved))return json(res,500,{message:'阅读记录无法读取，已保留原文件。'});
+      return json(res,200,saved);
+    }
     const state=await readBody(req,res,256*1024);
     if(state===undefined)return;
     if(!state||typeof state!=='object'||Array.isArray(state))return json(res,400,{message:'阅读状态无效。'});
@@ -524,7 +544,7 @@ async function changeChatHistory(req,res,params) {
   removingChats.add(key);
   try{
     const belongs=task=>learning?task.meta.slug===id:task.meta.discussionId===id;
-    await Promise.all(tasks.list().filter(belongs).map(task=>tasks.stop(task.id)));
+    await Promise.all(tasks.list({filter:belongs}).map(task=>tasks.stop(task.id)));
     for(const run of RUNS.get(live)??[])run.kill();
     if(learning)mapOrganizer.forget(live);
     fs.mkdirSync(path.dirname(trash),{recursive:true});
@@ -683,7 +703,7 @@ async function deleteTopic(res, slug) {
   const dir = projectDir(slug);
   if (!dir) return json(res, 404, { error: 'not_found' });
   if (readJson(path.join(dir, 'topic.json'))?.course) return json(res, 409, { error: 'course' });
-  await Promise.all(tasks.list().filter(t=>t.meta.slug===slug).map(t=>tasks.stop(t.id)));
+  await Promise.all(tasks.list({filter:t=>t.meta.slug===slug}).map(t=>tasks.stop(t.id)));
   for (const run of RUNS.get(dir) ?? []) run.kill();
   const d = new Date();
   const p2 = (n) => String(n).padStart(2, '0');
@@ -774,9 +794,9 @@ function unavailableChatTask({meta}) {
 async function taskAPI(req,res,url,parts) {
   const id=parts[2],t=id?tasks.tasks.get(id):null;
   if(req.method==='GET'&&!id) {
-    let list=tasks.list();const slug=url.searchParams.get('slug');
-    list=list.filter(t=>!unavailableChatTask(t)&&(slug?t.meta.slug===slug:!t.meta.temporary));
-    const entries = list.slice(0,50).map(({text, events, result, ...summary}) => {
+    const slug=url.searchParams.get('slug');
+    const list=tasks.list({limit:50,filter:t=>(slug?t.meta.slug===slug:!t.meta.temporary)&&!unavailableChatTask(t)});
+    const entries = list.map(({text, events, result, ...summary}) => {
       const blocks = arr(result?.blocks).map(({t,md,alt}) => ({t,md,alt}));
       return {...summary,...(blocks.length ? {result:{blocks}} : {})};
     });
@@ -2204,13 +2224,13 @@ async function fileAPI(req,res,url,parts){
   }
   if(req.method==='GET')return json(res,200,files.get(scope,id));
   if(req.method==='DELETE'){
-   await Promise.all(tasks.list().filter(t=>t.meta.fileId===id&&t.meta.fileScope===scope).map(t=>tasks.stop(t.id)));
+   await Promise.all(tasks.list({filter:t=>t.meta.fileId===id&&t.meta.fileScope===scope}).map(t=>tasks.stop(t.id)));
    files.remove(scope,id);return json(res,200,{ok:true});
   }
   if(req.method==='POST'&&['parse','ocr'].includes(parts[3])){
    const b=await readBody(req,res);if(b===undefined)return;const record=files.get(scope,id);
    if(record.opaque)return json(res,400,{message:'这个格式仅保存原文件。'});
-   if(tasks.list().some(t=>t.meta.fileId===id&&t.meta.fileScope===scope&&t.status==='running'))return json(res,409,{error:'running',message:'这个文件的任务仍在运行'});
+   if(tasks.list({limit:1,filter:t=>t.meta.fileId===id&&t.meta.fileScope===scope&&t.status==='running'}).length)return json(res,409,{error:'running',message:'这个文件的任务仍在运行'});
    const pages=Array.isArray(b.pages)?b.pages.filter(p=>Number.isSafeInteger(p)&&p>=1&&(!record.parsed?.pageCount||p<=record.parsed.pageCount)).slice(0,8):[];
    const t=createTask(parts[3]==='ocr'?'file-ocr':'file-parse',{scope,id,options:{renderPages:pages,readAll:b.readAll===true},units:Array.isArray(b.units)?b.units:[]},{fileScope:scope,fileId:id,title:(parts[3]==='ocr'?'识图：':'解析：')+record.name,url:scope==='library'?'/?files=1':'/'+scope+'/?files=1'});
    files.write(scope,id,{...record,taskId:t.id});launchTask(t);return json(res,202,{id,taskId:t.id});

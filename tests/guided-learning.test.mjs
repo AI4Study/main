@@ -5,7 +5,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {startLearningEngine} from '../src/engine/serve.mjs';
-import {guideOptions} from '../src/engine/learning-workflow.mjs';
+import {drawingInstruction,guideOptions} from '../src/engine/learning-workflow.mjs';
+
+const drawingPrefix=drawingInstruction({}).split('\n')[0];
 
 test('guide bridge and fuller labels survive parsing', () => {
   const meta = guideOptions([{t:'guide', bridge:'  承接最后一句。  ', options:[
@@ -33,7 +35,7 @@ test('guided learning choices, pictured follow-ups and independent drawing survi
     root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'})},
     fetcher:async (_url,options) => {
       const prompt = JSON.parse(options.body).messages[1].content;
-      if (prompt.startsWith('为已经回答的学习问题补一张小图')) {
+      if (prompt.startsWith(drawingPrefix)) {
         drawCount++;
         return new Promise((resolve,reject) => {
           drawing = () => resolve(response({
@@ -244,7 +246,7 @@ test('extension repairs missing SVG defs, replaces one reply safely and applies 
     fetcher:async (_url,options)=>{
       const input=JSON.parse(options.body).messages;
       const prompt=input.at(-1).content;
-      if(prompt.startsWith('为已经回答的学习问题补一张小图'))return response(repaired);
+      if(prompt.startsWith(drawingPrefix))return response(repaired);
       requests.push(input);
       if(fail)return Response.json({error:{message:'测试失败'}},{status:400});
       return response({t:'foundation',solution:'供教学组织的完整结果'},text('先给一般判据。'),text('再代入这个具体例子。'));

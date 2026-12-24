@@ -181,3 +181,33 @@ test('after engine restart the model receives the saved fork context and ignores
   assert.equal(messages[3].content,'选中内容的侧问');
   assert.doesNotMatch(messages.map(item=>item.content).join('\n'),/分支产生后的主线问题|页面传来的过时历史/);
 });
+
+test('100 turns survive successive compactions, restarts and a nested fork from early history',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-long-conversation-'));
+  let store=await openDshContext(root);
+  t.after(async()=>{await store.close();await fs.rm(root,{recursive:true,force:true});});
+  const records=Array.from({length:100},(_,i)=>qa('q'+i,'问题 '+i,'回答 '+i+'。'+'核对定义、例子和适用条件。'.repeat(60)));
+  const summaries=[];
+  const options={config:{baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'},tokenBudget:1200,
+    fetcher:async(_url,settings)=>{
+      summaries.push(JSON.parse(settings.body).messages);
+      return Response.json({choices:[{message:{content:'阶段摘要 '+summaries.length}}],usage:{prompt_tokens:360,completion_tokens:12}});
+    }};
+  for(let count=20;count<=100;count+=20){
+    const session=await learningSession(store,'topic',records.slice(0,count),{},options);
+    const turns=projectedTurns(session);
+    assert.equal(turns.at(-1).question,'问题 '+(count-1));
+    assert.equal(turns.filter(turn=>turn.summary).length,1);
+    assert.ok(turns[0].summary.includes('阶段摘要 '+summaries.length));
+    await store.close();
+    store=await openDshContext(root);
+  }
+  assert.equal(summaries.length,5);
+  assert.ok(JSON.stringify(summaries.at(-1)).includes('阶段摘要 4'));
+  const branch=qa('side','单独追问','只在分支出现',{thread:'side',anchor:{qa:'q2'}});
+  const nested=await learningSession(store,'topic',[...records,branch],{thread:'nested',anchor:{qa:'side'}});
+  assert.deepEqual(projectedTurns(nested).map(item=>item.question),['问题 0','问题 1','问题 2','单独追问']);
+  const main=await learningSession(store,'topic',[...records,branch]);
+  assert.equal(projectedTurns(main).at(-1).question,'问题 99');
+  assert.doesNotMatch(historyText(projectedTurns(main)),/只在分支出现/);
+});

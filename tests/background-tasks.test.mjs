@@ -131,3 +131,79 @@ test('Kimi auto uses low, explicit max is retained, and legacy timeout migrates 
   const vault=new ProviderVault(root,{encrypt:s=>s,decrypt:s=>s});await fs.writeFile(vault.file,JSON.stringify({...cfg,timeoutSeconds:180,encryptedKey:'synthetic'}));
   assert.equal(vault.public().timeoutSeconds,600);vault.save({timeoutSeconds:180});assert.equal(vault.public().timeoutSeconds,180);
 });
+
+test('long task lists keep a stalled generation recoverable and leave completed logs untouched on restart',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-long-task-list-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const store=new TaskStore(root);
+  const stalled=store.create('ask',{prompt:'private input'},{slug:'lesson'});
+  const wait=gate();
+  store.start(stalled,()=>wait.promise);
+  const completed=[];
+  for(let i=0;i<60;i++){
+    const task=store.create('ask',{prompt:'private input'},{slug:'lesson'});
+    store.update(task,{status:'completed',text:'正文'.repeat(1000)});
+    completed.push(task);
+  }
+  // Use distinct times even on low-resolution clocks.
+  stalled.updatedAt=1;
+  const file=path.join(root,'_tasks',completed[0].id+'.json');
+  const stamp=new Date('2025-01-01T00:00:00Z');
+  await fs.utimes(file,stamp,stamp);
+  const list=store.list({limit:50});
+  wait.resolve({});
+  await store.close();
+  assert.equal(list.length,50);
+  assert.equal(list[0].id,stalled.id);
+  assert.ok(list.every(item=>!('input' in item)));
+  const restarted=new TaskStore(root);
+  assert.equal(restarted.snapshot(completed[0].id).status,'completed');
+  assert.equal((await fs.stat(file)).mtimeMs,stamp.getTime());
+});
+
+test('cancelling a live answer emits a single terminal event even when the runner rejects',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-cancel-stream-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const store=new TaskStore(root),task=store.create('ask',{},{temporary:true});
+  const wait=gate(),events=[];
+  store.start(task,async(_task,ctx)=>{
+    await ctx.track({kill:wait.resolve,done:wait.promise}).done;
+    ctx.check();
+  });
+  store.live.get(task.id).listeners.add(event=>events.push(event));
+  await store.stop(task.id);
+  assert.deepEqual(events.filter(event=>event.error).map(event=>event.error),['cancelled']);
+  assert.equal(store.snapshot(task).status,'cancelled');
+});
+
+test('restart only interrupts the unfinished records still owned by each task',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-interrupted-'));
+  const store=new TaskStore(root),scope='sample',id='12345678-1234-1234-1234-123456789abc';
+  const write=async(file,value)=>{
+    const target=path.join(root,scope,file);
+    await fs.mkdir(path.dirname(target),{recursive:true});
+    await fs.writeFile(target,JSON.stringify(value));
+  };
+  await write('topic.json',{slug:scope,title:'研读',reading:{id,name:'正文.txt',ext:'txt'}});
+  await write('data/qa/answer.json',{id:'answer',q:'问题',taskId:'new-answer',generating:false,blocks:[{t:'text',md:'更新后的答案'}]});
+  await write('source/'+id+'/record.json',{id,scope,taskId:'new-parse',status:'ready',parsed:{units:[]}});
+  store.create('ask',{qa:{id:'answer'}},{slug:scope});
+  store.create('file-parse',{scope,id},{fileScope:scope,fileId:id});
+  const current=store.create('ask',{qa:{id:'partial'}},{slug:scope});
+  await write('data/qa/partial.json',{id:'partial',taskId:current.id,generating:true,blocks:[]});
+  const debate=store.create('discuss',{id:'discussion'},{discussionId:'discussion'});
+  const reply=store.create('group-followup',{id:'discussion'},{discussionId:'discussion'});
+  const discussionFile=path.join(root,'discussions','discussion.json');
+  const discussion={id:'discussion',taskId:debate.id,status:'completed',rounds:[{id:reply.id,status:'completed'}]};
+  await fs.mkdir(path.dirname(discussionFile));
+  await fs.writeFile(discussionFile,JSON.stringify(discussion));
+  const engine=await startLearningEngine({root,port:0});
+  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
+  const read=route=>fetch(engine.origin+route).then(r=>r.json());
+  const {data}=await read('/sample/api/doc?path=qa/answer');
+  const record=await read('/api/files/'+id+'?scope=sample');
+  assert.deepEqual([!!data.interrupted,record.status],[false,'ready']);
+  const partial=(await read('/sample/api/doc?path=qa/partial')).data;
+  assert.deepEqual([partial.generating,partial.interrupted],[false,true]);
+  assert.deepEqual(JSON.parse(await fs.readFile(discussionFile,'utf8')),discussion);
+});
