@@ -106,12 +106,17 @@ export async function openDshContext(root) {
     const {config,fetcher}=options;
     const route={provider:providerRoute(config),model:config.model};
     const {nodes,totalTokens}=context.tokenMeter.measure(session);
-    if(totalTokens<Math.min(8200,options.tokenBudget??8200))return;
     const omit=nodes.filter(node=>session.isOwnSeq(node.seq));
     const visible=omit.filter(node=>session.deriveEventMessage(session.eventAt(node.seq))?.id!==resetId);
     const assistants=visible.filter(node=>session.eventAt(node.seq).type==='assistant/message');
     const end=assistants.at(-4)?.seq;
     if(end===undefined)return;
+    if(totalTokens<Math.min(8200,options.tokenBudget??8200)){
+      // The character-limited request can drop whole turns before the meter
+      // reaches its token threshold. Only compact turns owned by this thread.
+      const oldest=session.eventAt(assistants[0].seq).data.message.id;
+      if(modelHistory(session).some(message=>message.id===oldest))return;
+    }
     const start=visible[0].seq;
     const previous=session.snapshotEvents().findLast(event=>event.type==='compaction/end');
     if(previous?.data.error&&Date.now()-previous.time<60000)return;
