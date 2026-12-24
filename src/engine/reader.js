@@ -6,14 +6,22 @@
   const pageSizes=new Map(),rendering=new Map();
   let outlines=[], matches=[], matchIndex=0, searchTicket=0;
   const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node;};
-  let readingState={},saveTimer,translation,translationRequest,translationPoint;
+  let readingState={},stateLoaded=false,saveTimer,translation,translationRequest,translationPoint;
   let navigationNotes='',pendingLocation=null;
   const translations=new Map();
   const stateRoute=()=>'/api/reading-state?slug='+encodeURIComponent(topic.slug);
-  function saveState(){
+  async function saveState(){
     clearTimeout(saveTimer);
     saveTimer=null;
-    return fetch(stateRoute(),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(readingState),keepalive:JSON.stringify(readingState).length<24000}).catch(()=>{});
+    if(!stateLoaded){
+      showError(Error('未能读取已有笔记，已暂停保存。请重新打开文档后再标记。'));
+      return;
+    }
+    const body=JSON.stringify(readingState);
+    try{
+      const response=await fetch(stateRoute(),{method:'PUT',headers:{'Content-Type':'application/json'},body,keepalive:new Blob([body]).size<64000});
+      if(!response.ok)throw Error();
+    }catch{showError(Error('阅读位置和笔记未能保存，请先复制新笔记再离开。'));}
   }
   const storage={
     get(key,fallback){return readingState[key]??fallback;},
@@ -23,19 +31,29 @@
   const asset=name=>'/api/files/'+encodeURIComponent(topic.reading.id)+'/asset?'+new URLSearchParams({scope:topic.slug,name});
   async function request(url){const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw Error('读取文档失败');return response;}
   function button(text,action){const b=el('button','reader-button',text);b.type='button';b.onclick=action;return b;}
-  function locate(context){
+  function locate(context,offset=0){
     if(!context)return;
     const target=sections[context.page-1];
     if(!target){pendingLocation=context;return;}
     pendingLocation=null;
     active=context.page;
-    scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-12;
+    const bounds=target.getBoundingClientRect();
+    scroll.scrollTop+=bounds.top-scroll.getBoundingClientRect().top+(offset>0?bounds.height*offset:-12);
     if(pdf)renderPage(context.page).catch(showError);
     clearSelection();
     selected=context.quote||context.region?context:null;
     updatePosition();
     updateSelectedLabel();
     if(context.quote||context.region)highlight(target,context,true);
+  }
+  function restorePosition(saved){
+    const linked=Number(new URLSearchParams(location.search).get('readingPage'));
+    const requested=pendingLocation;
+    const hasLink=Number.isSafeInteger(linked)&&linked>0;
+    const page=hasLink?linked:saved.page;
+    const target=Math.min(sections.length,Math.max(1,Number.isSafeInteger(page)?page:1));
+    const offset=!requested&&!hasLink&&Number.isFinite(saved.offset)?Math.min(1,saved.offset):0;
+    locate(requested||{page:target,quote:''},offset);
   }
   function updatePosition(){
     $('reader-page-number').value=active;
@@ -268,7 +286,6 @@
       for(const entry of entries)if(entry.isIntersecting&&pdf)renderPage(Number(entry.target.dataset.page)).catch(showError);
     },{root:scroll,rootMargin:'350px'});
     sections.forEach(section=>observer.observe(section));
-    updatePosition();
   }
   function sizeSection(section,size){
     section.style.width=Math.round(size.width*scale)+'px';
@@ -338,17 +355,17 @@
       s.style.width=first.width+'px';s.style.height=first.height+'px';return s;
     }));
     updateZoomControls();
+    restorePosition(saved);
     renderVisible();
     const outline=await pdf.getOutline().catch(()=>null);
     const walk=items=>{for(const item of items||[]){if(item.dest)outlines.push({text:item.title,dest:item.dest});walk(item.items);}};
     walk(outline);refreshNavigation();
-    const requested=pendingLocation;
-    const linkedPage=Number(new URLSearchParams(location.search).get('readingPage'));
-    locate(requested||{page:Math.max(1,Math.min(pdf.numPages,linkedPage||saved.page||1)),quote:''});
-    if(!requested&&!linkedPage&&Number.isFinite(saved.offset)&&saved.offset>0){
-      scroll.scrollTop+=sections[active-1].offsetHeight*saved.offset;
-    }
-    if(!requested)selected=null;
+  }
+  async function readText(response){
+    const bytes=await response.arrayBuffer();
+    // Match the file indexer's fallback for legacy Chinese text files.
+    try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+    catch{return new TextDecoder('gb18030').decode(bytes);}
   }
   function renderText(record,raw){
     const units=record?.parsed?.units||[];
@@ -373,12 +390,14 @@
       }
       return section;
     });
+    const saved=storage.get('position',{});
+    scale=Math.min(5,Math.max(.25,Number(saved.scale)||1));
+    scroll.style.setProperty('--reader-scale',String(scale));
+    updateZoomControls();
     // Markdown keeps the original document as one continuous reading surface.
     setSections(topic.reading.ext==='md'?[nodes[0]]:nodes);
     storage.get('marks',[]).forEach(mark=>highlight(sections[mark.page-1],mark));
-    const requested=pendingLocation;
-    locate(requested||{page:Math.min(sections.length,storage.get('position',{}).page||1),quote:''});
-    if(!requested)selected=null;
+    restorePosition(saved);
   }
   async function waitIndex(){
     for(;;){
@@ -612,9 +631,15 @@
     addEventListener('resize',placeTranslation);
     addEventListener('pagehide',()=>{if(saveTimer)saveState();});
     (async()=>{
-      try{readingState=await (await request(stateRoute())).json();}catch{}
+      try{
+        const state=await (await request(stateRoute())).json();
+        if(state&&typeof state==='object'&&!Array.isArray(state)){
+          readingState=state;
+          stateLoaded=true;
+        }
+      }catch{ /* Never overwrite unread notes with a fresh scroll position. */ }
       refreshNavigation();
-      const build=topic.reading.ext==='pdf'?loadPdf():['md','txt'].includes(topic.reading.ext)?request(asset('original')).then(r=>r.text()).then(raw=>renderText(null,raw)):Promise.resolve();
+      const build=topic.reading.ext==='pdf'?loadPdf():['md','txt'].includes(topic.reading.ext)?request(asset('original')).then(readText).then(raw=>renderText(null,raw)):Promise.resolve();
       build.catch(error=>status.textContent=error.message);
       waitIndex().catch(error=>status.textContent=error.message);
     })();

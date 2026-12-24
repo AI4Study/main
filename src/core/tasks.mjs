@@ -15,8 +15,12 @@ export class TaskStore {
       try {
         const t = JSON.parse(fs.readFileSync(path.join(this.dir,name),'utf8'));
         if (!/^[\w-]+$/.test(t.id)) continue;
-        if (active(t.status)) { t.status='interrupted'; t.error={error:'interrupted',message:'应用已退出，已保留生成进度；可重新生成或继续未完成的讨论。'}; }
-        this.tasks.set(t.id,t); this.flush(t);
+        this.tasks.set(t.id,t);
+        if (active(t.status)) {
+          t.status='interrupted';
+          t.error={error:'interrupted',message:'应用已退出，已保留生成进度；可重新生成或继续未完成的讨论。'};
+          this.flush(t);
+        }
       } catch { /* A damaged task must not prevent access to learning records. */ }
     }
   }
@@ -29,7 +33,12 @@ export class TaskStore {
     this.tasks.set(t.id,t); this.flush(t); return t;
   }
   snapshot(t) { if(typeof t==='string')t=this.tasks.get(t); if(!t)return null; const {input,...publicData}=t; return structuredClone(publicData); }
-  list() { return [...this.tasks.values()].sort((a,b)=>b.updatedAt-a.updatedAt).map(t=>this.snapshot(t)); }
+  list({filter=()=>true,limit=Infinity}={}) {
+    // A slow stream must remain discoverable even after many later tasks finish.
+    return [...this.tasks.values()].filter(filter)
+      .sort((a,b)=>Number(active(b.status))-Number(active(a.status)) || b.updatedAt-a.updatedAt)
+      .slice(0,limit).map(t=>this.snapshot(t));
+  }
   update(t,patch={},event) {
     Object.assign(t,patch,{updatedAt:Date.now()});
     if(event?.reasoningReset){
@@ -77,9 +86,11 @@ export class TaskStore {
           ctx.emit({done:true,...result});
         }
       } catch(e) {
-        if(t.status==='running')t.status='failed';
-        t.error={error:e.error||'upstream_error',message:e.message||'生成未完成',...(e.httpStatus?{httpStatus:e.httpStatus}:{})};
-        ctx.emit({...t.error,text:t.text});
+        if(t.status==='running'){
+          t.status='failed';
+          t.error={error:e.error||'upstream_error',message:e.message||'生成未完成',...(e.httpStatus?{httpStatus:e.httpStatus}:{})};
+          ctx.emit({...t.error,text:t.text});
+        }
       } finally {
         if(!['completed','failed'].includes(t.status)&&!t.error)t.error={error:t.status,message:t.status==='interrupted'?'应用已退出，进度已保存。':'已停止生成，进度已保存。'};
         if(t.status!=='completed'&&t.status!=='failed')ctx.emit({...t.error,text:t.text});

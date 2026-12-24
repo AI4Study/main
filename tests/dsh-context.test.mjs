@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {historyText,openDshContext,projectedTurns} from '../src/core/dsh-context.mjs';
+import {historyText,modelHistory,openDshContext,projectedTurns} from '../src/core/dsh-context.mjs';
 import {learningSession,roleSession,sameRoleHistory,sideSession,sideHistory} from '../src/engine/session-context.mjs';
 import {startLearningEngine} from '../src/engine/serve.mjs';
 
@@ -180,4 +180,79 @@ test('after engine restart the model receives the saved fork context and ignores
   assert.equal(messages[1].content,'主线初始问题');
   assert.equal(messages[3].content,'选中内容的侧问');
   assert.doesNotMatch(messages.map(item=>item.content).join('\n'),/分支产生后的主线问题|页面传来的过时历史/);
+});
+
+test('100 turns survive successive compactions, restarts and a nested fork from early history',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-long-conversation-'));
+  let store=await openDshContext(root);
+  t.after(async()=>{await store.close();await fs.rm(root,{recursive:true,force:true});});
+  const records=Array.from({length:100},(_,i)=>qa('q'+i,'问题 '+i,'回答 '+i+'。'+'核对定义、例子和适用条件。'.repeat(60)));
+  const summaries=[];
+  const options={config:{baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'},tokenBudget:1200,
+    fetcher:async(_url,settings)=>{
+      summaries.push(JSON.parse(settings.body).messages);
+      return Response.json({choices:[{message:{content:'阶段摘要 '+summaries.length}}],usage:{prompt_tokens:360,completion_tokens:12}});
+    }};
+  for(let count=20;count<=100;count+=20){
+    const session=await learningSession(store,'topic',records.slice(0,count),{},options);
+    const turns=projectedTurns(session);
+    assert.equal(turns.at(-1).question,'问题 '+(count-1));
+    assert.equal(turns.filter(turn=>turn.summary).length,1);
+    assert.ok(turns[0].summary.includes('阶段摘要 '+summaries.length));
+    await store.close();
+    store=await openDshContext(root);
+  }
+  assert.equal(summaries.length,5);
+  assert.ok(JSON.stringify(summaries.at(-1)).includes('阶段摘要 4'));
+  const branch=qa('side','单独追问','只在分支出现',{thread:'side',anchor:{qa:'q2'}});
+  const nested=await learningSession(store,'topic',[...records,branch],{thread:'nested',anchor:{qa:'side'}});
+  assert.deepEqual(projectedTurns(nested).map(item=>item.question),['问题 0','问题 1','问题 2','单独追问']);
+  const main=await learningSession(store,'topic',[...records,branch]);
+  assert.equal(projectedTurns(main).at(-1).question,'问题 99');
+  assert.doesNotMatch(historyText(projectedTurns(main)),/只在分支出现/);
+});
+
+test('a 120-turn sales exercise retains corrected costs when the outgoing history fills before the token limit',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-sales-'));
+  let store=await openDshContext(root);
+  t.after(async()=>{await store.close();await fs.rm(root,{recursive:true,force:true});});
+  const rows=[
+    turn('intro','校园义卖怎样判断盈亏？','按每个营业日的净收入扣除进货和摊位成本。'),
+    turn('contract','每天摊位费120元，每本售价12元，进价4元。','摊位费是固定支出，进货支出取决于实际销量。'),
+    turn('correction','供货商更正进价为每本6元，其他条件不变。','接下来按新进价核对独立的日账单。'),
+  ];
+  const summaries=[];
+  const options={config:{baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'},
+    fetcher:async(_url,settings)=>{
+      // Only carry facts that actually reached the summarizer.
+      const input=JSON.parse(settings.body).messages.map(m=>m.content).join('\n');
+      const content=input.match(/摊位费\d+元|每本售价\d+元|更正进价为每本\d+元/g)?.join('，')||'缺少条款';
+      summaries.push(content);
+      return Response.json({choices:[{message:{content}}],usage:{prompt_tokens:1600,completion_tokens:20}});
+    }};
+  for(let day=1;day<=117;day++){
+    if(day===40||day===80){
+      await store.close();
+      store=await openDshContext(root);
+    }
+    const session=await store.reconcile('sales',rows,null,options);
+    const history=modelHistory(session).flatMap(m=>m.content.map(b=>b.text)).join('\n');
+    const rent=Number(history.match(/摊位费(\d+)元/)?.[1]);
+    const price=Number(history.match(/每本售价(\d+)元/)?.[1]);
+    const cost=Number(history.match(/更正进价为每本(\d+)元/)?.[1]);
+    const sold=5+day*7%36,returned=day*3%5,net=sold-returned;
+    const profit=net*(price-cost)-rent;
+    assert.equal(profit,net*6-120,'missing or stale contract at turn '+(day+3));
+    rows.push(turn('day-'+day,
+      '第'+day+'天卖出'+sold+'本，其中'+returned+'本已退款并退回供应商。请核对净销量、收入、成本和盈亏，说明为什么不能直接把收款当成利润。',
+      '当天净销量是'+net+'本，净收入为'+(net*price)+'元，已售部分的进货成本为'+(net*cost)+'元。扣除当天的固定支出后，利润为'+profit+'元。'
+      +'退货时，收款和进货支出应当同时冲减。若只减少收入，利润就会被低估。摊位费按天收取，不随销量变化，即便当天全部订单都退款也需要支付。'
+      +'复核时可以把当天利润加上两类支出，确认结果与实际收到的销售款一致。'));
+  }
+  assert.ok(summaries.length>0&&summaries.length<4);
+  const parent=await store.reconcile('sales',rows);
+  const branch=await store.reconcile('original-contract',[],store.fork(parent,rows[1]));
+  const branchText=historyText(projectedTurns(branch));
+  assert.match(branchText,/进价4元/);
+  assert.doesNotMatch(branchText,/更正进价|退款/);
 });

@@ -9,7 +9,9 @@ import {startLearningEngine} from '../src/engine/serve.mjs';
 import {PromptStore} from '../src/core/prompt-store.mjs';
 import {desktopHTTP,desktopHome} from '../src/desktop/http.mjs';
 import {summaryPrompt} from '../src/engine/perspectives.mjs';
+import {drawingInstruction} from '../src/engine/learning-workflow.mjs';
 
+const drawingPrefix=drawingInstruction({}).split('\n')[0];
 const config={baseUrl:'https://fake.test/v1',model:'fixture',apiKey:'synthetic'};
 const source={type:'material',id:'selected',name:'选中的讲义',units:[{key:'M-selected-1',index:1,label:'第 1 段',text:'SOURCE-EVIDENCE-ONLY'}]};
 const correction='先前把敏感度当成阳性预测值，已纠正为自然频数计算；结论受患病率限制。';
@@ -34,7 +36,7 @@ test('editable tutor, independent guided branches and evidence-preserving summar
   if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});
   requests.push(prompt);
   let content;
-  if(prompt.startsWith('为已经回答的学习问题补一张小图'))content=JSON.stringify({t:'view',kind:'draw',title:'分支补图',alt:'分母的范围',svg:'<svg viewBox="0 0 80 80"><rect width="20" height="20"/></svg>'});
+  if(prompt.startsWith(drawingPrefix))content=JSON.stringify({t:'view',kind:'draw',title:'分支补图',alt:'分母的范围',svg:'<svg viewBox="0 0 80 80"><rect width="20" height="20"/></svg>'});
   else if(prompt.includes('你是整理者')||prompt.includes('整理这条学习分支'))content=correction+'【资料:M-selected-1】 摘要第 '+requests.length+' 轮。';
   else content=[{t:'text',md:'固定教学返回值，保留当前尝试。'},{t:'guide',options:[],...(prompt.includes('本轮动作：goal')&&prompt.includes('CHANGE-A')?{goal:'A-CHANGED'}:{})}].map(o=>JSON.stringify(o)).join('\n');
   return Response.json({choices:[{message:{content}}]});
