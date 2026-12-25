@@ -6,24 +6,25 @@
 
 Tests live in `tests/`, application assets in `assets/`, and development and packaging helpers in `scripts/` and `windows/`. Follow `web/AGENTS.md` when editing the original web app.
 
-## Build and Development
+## Build, Test, and Development Commands
 
 Use Node.js 24 to match macOS and Windows CI. Run commands from the repository root.
 
 - `npm ci` installs locked dependencies.
 - `npm start` launches the Electron app.
 - `npm run dev` serves the browser preview at `http://127.0.0.1:4186`.
-- `npm run doctor` diagnoses local setup.
+- `npm test` runs the full `node:test` suite through `scripts/test.mjs`.
 - `npm run check` checks JavaScript syntax across source, scripts, and tests.
+- `npm run doctor` diagnoses local setup.
 - `npm run dist:win` and `npm run dist:mac` build desktop packages into `release/`.
 
 ## Coding Style
 
 Use two spaces for new indentation and match nearby formatting. Use camelCase for identifiers and kebab-case for filenames. Follow the existing `.mjs` convention for Node ES modules, `.cjs` for Electron entry points, and `.js` for browser scripts. The desktop project has no configured formatter or linter.
 
-## Testing
+## Testing Guidelines
 
-Use `node:test` and `node:assert/strict` in `tests/<feature>.test.mjs`. Name tests for observable behavior and cover regressions with synthetic data, mock model responses, temporary directories, and dynamic ports. Run `node --test tests/provider.test.mjs` for a focused check and `npm test` for the full suite. Set `VIBE_STUDIO_DATA` to an isolated directory for manual tests.
+Use `node:test` and `node:assert/strict` in `tests/<feature>.test.mjs`. Name tests for observable behavior and cover regressions with synthetic data, mock model responses, temporary directories, and dynamic ports. Run `node --test tests/provider.test.mjs` for a focused check and `npm test` for the full suite; on Windows the runner adds `--experimental-test-isolation=none` to avoid lost test events. No coverage threshold is configured. Set `VIBE_STUDIO_DATA` to an isolated directory for manual tests.
 
 ## Commits and Pull Requests
 
