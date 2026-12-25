@@ -25,7 +25,7 @@ export function renderTopic(dir,{discussions=[]}={}) {
   return '<!DOCTYPE html>\n<html lang="zh-CN">\n' + template
     .replace('__SOURCES_SCRIPT__', () => fs.readFileSync(path.join(HERE, 'sources.js'),'utf8'))
     .replace('__DIAGRAM_SCRIPT__', () => fs.readFileSync(path.join(HERE, 'diagram.js'), 'utf8'))
-    .replace('__TITLE__', () => escapeHtml(topic.title || 'Vibe Learning'))
+    .replace('__TITLE__', () => escapeHtml(topic.title || '一问生枝'))
     .replace('__TOPIC_JSON__', () => embed(topic))
     .replace('__SPEC_JSON__', () => embed(spec))
     .replace('__DISCUSSIONS_JSON__', () => embed(discussions)) + '\n</html>\n';

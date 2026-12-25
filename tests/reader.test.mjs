@@ -90,3 +90,51 @@ test('a new reading has empty state but damaged notes are never reported as empt
   assert.equal((await fetch(route)).status,500);
   assert.equal(await readFile(file,'utf8'),partial);
 });
+
+test('selected words are translated using their local context without creating a discussion',async t=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'yiwen-reader-translation-'));
+  const requests=[];
+  const engine=await startLearningEngine({
+    root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic',reasoningEffort:'high'})},
+    fetcher:async(_,options)=>{
+      const request=JSON.parse(options.body),messages=request.messages;
+      const context=JSON.parse(messages.at(-1).content);
+      requests.push({context,system:messages[0].content,effort:request.reasoning_effort});
+      const content=context.下文.includes('electric charge')?'载流子':'承运人';
+      return new Response('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\ndata: [DONE]\n\n',{
+        headers:{'Content-Type':'text/event-stream'},
+      });
+    },
+  });
+  t.after(async()=>{await engine.close();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:50});});
+  const uploaded=await fetch(engine.origin+'/api/reading',{
+    method:'POST',body:'Document body.',headers:{Origin:engine.origin,'Content-Type':'application/octet-stream','X-File-Name':'source.txt'},
+  });
+  assert.equal(uploaded.status,201);
+  const {slug}=await uploaded.json();
+  const examples=[
+    {before:'In a semiconductor, the',after:'transports electric charge.',expected:'载流子'},
+    {before:'In a shipping contract, the',after:'delivers goods.',expected:'承运人'},
+  ];
+  for(const {before,after,expected} of examples){
+    const translated=await fetch(engine.origin+'/api/reading-translate',{
+      method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},
+      body:JSON.stringify({slug,page:1,text:'carrier',before:'x'.repeat(1000)+before,after:after+'y'.repeat(1000)}),
+    });
+    assert.equal(translated.status,200);
+    const events=(await translated.text()).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(events,[{delta:expected},{done:true}]);
+    const request=requests.at(-1);
+    assert.equal(request.context.选中原文,'carrier');
+    assert.equal(request.context.文献,'source.txt');
+    assert.equal(request.context.位置,1);
+    assert.equal(request.context.上文.length,900);
+    assert.equal(request.context.下文.length,900);
+    assert.ok(request.context.上文.endsWith(before));
+    assert.ok(request.context.下文.startsWith(after));
+    assert.match(request.system,/只翻译所选原文/);
+    assert.equal(request.effort,'low');
+  }
+  const {pages}=await (await fetch(engine.origin+'/api/tree?slug='+slug)).json();
+  assert.equal(pages.reduce((count,page)=>count+page.count,0),0);
+});

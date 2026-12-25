@@ -87,7 +87,7 @@ test('multi-page visual reading checkpoints, resumes after failure and retrieves
 test('detailed learning choices preserve their bridge, descriptions and actionable question',()=>{
  const value=guideOptions([{t:'guide',bridge:'电阻决定速度，接着比较条件变化：',options:[{label:'把电阻增大一倍，看看电压怎样变化',description:'固定电源和电容，在同一时刻计算电压并比较。',prompt:'把电阻增大一倍，在 t=1 ms 比较电压。'}]}]);
  assert.match(value.bridge,/电阻/);assert.match(value.options[0].description,/固定/);assert.match(value.options[0].prompt,/t=1 ms/);
- const prompt=guidedInstruction('hint','条件概率');assert.match(prompt,/提示阶段的选项不能/);assert.match(prompt,/不为后面的选项故意把答案留一半/);
+ const prompt=guidedInstruction('hint','条件概率');assert.match(prompt,/提示阶段的选项不能/);assert.match(prompt,/只有学习者明确要求提示或想自己先答时，正文才保留答案/);
 });
 
 test('API settings close only after a successful save or connection, never on initial paint or failed tests',async()=>{

@@ -57,14 +57,17 @@ export class TaskStore {
       for(const fn of l?.listeners||[])fn(event);
       return;
     }
-    if(event?.delta) {
+    const textEvent=event?.delta||typeof event?.replaceText==='string';
+    if(typeof event?.replaceText==='string') {
+      t.text=event.replaceText;
+    } else if(event?.delta) {
       t.text+=event.delta;
       t.timings.firstDeltaMs ??= Date.now()-t.startedAt;
     } else if(event) {
       t.events.push(structuredClone(event)); if(t.events.length>120)t.events.splice(0,t.events.length-120);
     }
     const l=this.live.get(t.id);
-    if(!event?.delta) {if(l){clearTimeout(l.timer);l.timer=null;}this.flush(t);}
+    if(!textEvent) {if(l){clearTimeout(l.timer);l.timer=null;}this.flush(t);}
     else if(l&&!l.timer)l.timer=setTimeout(()=>{l.timer=null;this.flush(t);},200);
     for(const fn of l?.listeners||[])fn(event||{status:t.progress||t.status});
   }

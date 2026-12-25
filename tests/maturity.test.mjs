@@ -4,45 +4,30 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import {conceptDiagram} from '../src/engine/concept-diagram.mjs';
+import {learningVisualBlock,retiredLearningVisual} from '../src/core/interactive-blocks.mjs';
 import {sanitizeSVG} from '../src/core/svg.mjs';
 import {startLearningEngine} from '../src/engine/serve.mjs';
 
-const diagram = conceptDiagram({
-  t:'visual',kind:'relation',title:'反馈关系',alt:'测量使调节形成闭环',
-  nodes:[
-    {id:'supply',label:'输入量',detail:'变化从这里进入。'},
-    {id:'meter',label:'测量',detail:'把看不到的量变成可用读数。'},
-    {id:'regulate',label:'调节',detail:'读数成为调节依据。'},
-    {id:'unused',label:'没有连接的项目'},
-  ],
-  links:[
-    {from:'supply',to:'meter',label:'被测量'},
-    {from:'meter',to:'regulate',label:'提供读数'},
-    {from:'regulate',to:'supply',label:'修正输入'},
-    {from:'unused',to:'missing',label:'不应显示'},
-  ],
+const diagram = learningVisualBlock({
+  t:'view',kind:'steps',title:'正交方向',alt:'对比垂直于输入与输出的方向',
+  svg:'<svg viewBox="0 0 320 220"><line x1="45" y1="110" x2="275" y2="110" stroke="#246f98"/><line x1="160" y1="35" x2="160" y2="185" data-step="2" data-visual-step="2" stroke="#a44d23"/></svg>',
+  steps:[{md:'先看水平方向。'},{md:'再看垂直方向。'}],
 });
-test('native concept figures retain directed relations, active steps and meaningful comparison cells',()=>{
-  assert.ok(diagram);
-  assert.equal(diagram.steps.length,4);
-  assert.match(diagram.svg,/<polygon/);
-  assert.match(diagram.svg,/提供读数/);
-  assert.doesNotMatch(diagram.svg,/没有连接的项目|不应显示/);
-  assert.match(diagram.steps.at(-1).md,/修正输入/);
-  assert.match(sanitizeSVG(diagram.svg),/data-visual-step="4"/);
-  assert.equal(conceptDiagram({
-    t:'visual',kind:'relation',nodes:[{id:'x',label:'甲'},{id:'y',label:'乙'}],links:[{from:'x',to:'y',label:'相关'}],
-  }),null);
-  const compare=conceptDiagram({
-    t:'visual',kind:'compare',title:'比较材料',alt:'同一标尺下的差异',
-    columns:['材料甲','材料乙'],rows:[{label:'阻值',values:[100,0],insight:'条件相同时，阻值直接影响电流。'}],
-  });
-  assert.equal(compare.steps.length,2);
-  assert.match(compare.svg,/>100<\/text>/);
-  assert.match(compare.svg,/>0<\/text>/);
-  assert.match(compare.steps[1].md,/条件相同/);
-  assert.match(compare.svg,/data-step="2-2"/);
+const retired={t:'view',kind:'steps',title:'旧版固定盒子',svg:'<svg viewBox="0 0 600 310"><rect width="144" height="48" fill="#edf1eb"/><rect width="144" height="48" fill="#d8e6db"/></svg>',steps:[{md:'总览'},{md:'第一项'}]};
+
+test('learning visuals reject retired layouts and accept positioned geometry',()=>{
+  assert.equal(retiredLearningVisual(retired),true);
+  assert.equal(learningVisualBlock(retired),null);
+  assert.equal(learningVisualBlock({t:'visual',kind:'relation',nodes:[{label:'甲'},{label:'乙'}],links:[]}),null);
+  assert.equal(learningVisualBlock({t:'view',kind:'draw',svg:'<svg viewBox="0 0 600 310"><rect x="50" y="80" width="144" height="48"/><text x="90" y="110">甲</text><line x1="195" x2="350" y1="105" y2="105"/><rect x="350" y="80" width="144" height="48"/><text x="420" y="110">乙</text></svg>'}),null);
+  const geometry=learningVisualBlock({t:'view',kind:'scene',title:'两个正交方向',width:500,height:270,
+    items:[{type:'axes',x:250,y:135,w:350,h:200},{type:'line',x:175,y:110,x2:325,y2:160,color:'blue'},
+      {type:'line',x:225,y:210,x2:275,y2:60,color:'amber'},{type:'text',x:303,y:176,text:'行空间'}]});
+  assert.equal(geometry.kind,'draw');
+  assert.match(geometry.svg,/viewBox="0 0 500 270"/);
+  assert.match(geometry.svg,/行空间/);
+  assert.doesNotMatch(geometry.svg,/<rect/);
+  assert.match(sanitizeSVG(diagram.svg),/data-visual-step="2"/);
 });
 
 test('exploration map distinguishes navigation, figure references and discussions using existing records',async()=>{
@@ -80,7 +65,7 @@ test('selective export downloads exactly the picked turns, preserving offline in
   await fs.writeFile(path.join(root,slug,'topic.json'),JSON.stringify({slug,title:'离线测试',guided:true}));
   const answer=(id,q,time,extra={})=>({id,q,at:'2026-12-04T10:00:0'+time+'.000Z',blocks:[{t:'text',md:q+'的独立正文'}],...extra});
   for(const qa of [
-    answer('first','挑中的第一轮',1,{blocks:[{t:'text',md:'保留图的正文'},diagram]}),
+    answer('first','挑中的第一轮',1,{blocks:[{t:'text',md:'保留图的正文'},diagram,retired]}),
     answer('hidden','未勾选的唯一标志',2),
     answer('third','挑中的第三轮',3,{thread:'aside',anchor:{qa:'first',text:'保留图的正文'}}),
     answer('pending','生成中唯一标志',4,{generating:true}),
@@ -103,6 +88,8 @@ test('selective export downloads exactly the picked turns, preserving offline in
   const items=payload.groups.flatMap(group=>group.items);
   assert.deepEqual(items.map(item=>item.q),['挑中的第一轮','挑中的第三轮']);
   assert.match(items[0].blocks[1].svg,/data-visual-step/);
+  assert.equal(items[0].blocks.length,2);
+  assert.doesNotMatch(html,/旧版固定盒子/);
   assert.equal(items[1].provenance.source,items[0].id);
   assert.doesNotMatch(html,/未勾选的唯一标志|生成中唯一标志|明确勾选的临时分支/);
   assert.equal((await post({ids:[]})).status,400);

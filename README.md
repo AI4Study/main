@@ -306,6 +306,6 @@ Windows PowerShell 对应使用 `npm.cmd`。修改 HTML／CSS 后可重新加载
 
 ## 来源与许可证
 
-学习引擎改编自 [vibe-learning](https://github.com/Tasihi89/vibe-learning)。桌面主框架位于仓库根目录，早期网页版保留在 [`web/`](web/README.md)。
+桌面端直接运行仓库内的学习引擎。正文、增量图解与交互演示由一问生枝实现，运行时无需另装 Vibe Learning。早期代码来源、沿用的组件和许可证见 [第三方声明](THIRD_PARTY_NOTICES.md)，早期网页版保留在 [`web/`](web/README.md)。
 
 项目采用 [MIT 许可证](LICENSE)。依赖及复用说明见 [第三方声明](THIRD_PARTY_NOTICES.md)和[复用清单](src/engine/REUSE_MANIFEST.md)。

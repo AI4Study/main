@@ -5,12 +5,12 @@ import {asMap,crossNarrator} from './perspectives.mjs';
 import path from 'node:path';
 import {standaloneHTML,stripUnsafeSVG} from './standalone.mjs';
 import {readTree,zipFiles} from './zip.mjs';
-import {recoverInteractiveBlocks} from '../core/interactive-blocks.mjs';
+import {recoverInteractiveBlocks,retiredLearningVisual} from '../core/interactive-blocks.mjs';
 const arr=x=>Array.isArray(x)?x:[],text=x=>typeof x==='string'?x:'',read=f=>{try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch{return null;}};
 const id=(prefix,value)=>prefix+'-'+Buffer.from(String(value)).toString('hex');
 const mdEsc=s=>String(s??'').replace(/[\\`*_[\]<>]/g,'\\$&').replace(/\s+/g,' ');
 export function exportBlocks(qa){
- return arr(recoverInteractiveBlocks(qa.blocks,qa.q)).filter(b=>b&&typeof b==='object').map(b=>{
+ return arr(recoverInteractiveBlocks(qa.blocks,qa.q)).filter(b=>b&&typeof b==='object'&&!retiredLearningVisual(b)).map(b=>{
   if(b.t==='view'&&['draw','steps'].includes(b.kind))return {...b,svg:stripUnsafeSVG(b.svg),...(b.kind==='steps'?{steps:arr(b.steps).map(s=>({...s,svg:stripUnsafeSVG(s?.svg)}))}:{})};
   return b;
  });

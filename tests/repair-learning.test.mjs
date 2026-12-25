@@ -64,7 +64,7 @@ test('repair flows preserve actionable state through the real local engine',asyn
     ({slug}=await json('/api/new',{q:'初始目标',guided:true}));
     assert.equal(prompts.length,0);
     await question('initial','初始目标',{guideAction:'start'});
-    assert.match(prompts.at(-1),/先独立解答当前问题[\s\S]*正常提问直接答全用户当轮的问题/);
+    assert.match(prompts.at(-1),/第一段给有信息量的结论或实例[\s\S]*正常提问直接答全用户当轮的问题/);
     await question('hint','提示我',{guideAction:'hint'});
     assert.match(prompts.at(-1),/当前目标：初始目标[\s\S]*保留答案/);
     await question('goal','改变后的目标',{guideAction:'goal'});

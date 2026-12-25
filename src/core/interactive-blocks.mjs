@@ -1,16 +1,78 @@
 // Interactive documents are data. Only the sandboxed preview may execute them.
-export {lessonVisual} from './lesson-visuals.mjs';
+import {lessonVisual} from './lesson-visuals.mjs';
+const list=value=>Array.isArray(value)?value:[];
+const text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
+const label=(value,max)=>text(value,max).replace(/\s+/g,' ');
+const retiredKinds=new Set(['tree','web','flow','compare','cause','analogy','layers']);
+
+export function lessonImageQuery(value){
+ return typeof value==='string'?value.normalize('NFKC').replace(/[^\p{L}\p{N}\s.-]/gu,' ').replace(/\s+/g,' ').trim().slice(0,100):'';
+}
+
+export function retiredLearningVisual(block){
+ if(block?.t!=='view')return block?.t==='visual'&&block.kind!=='custom';
+ if(retiredKinds.has(block.kind))return true;
+ if(!['draw','steps'].includes(block.kind))return false;
+ const svg=String(block.svg||'').toLowerCase();
+ return (svg.includes('#edf1eb')&&svg.includes('#d8e6db'))
+  || (svg.includes('#dee9de')&&svg.includes('#ebf0e8'))
+  || (svg.includes('#eef5f1')&&svg.includes('#426f64')) || isBoxDiagram(svg);
+}
+
+function isBoxDiagram(svg){
+ const body=svg.replace(/<(defs|marker|clipPath)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'');
+ const rects=[...body.matchAll(/<rect\b([^>]*)>/gi)];
+ const labels=[...body.matchAll(/<text\b([^>]*)>/gi)];
+ if(rects.length<2||labels.length<2||/<(?:ellipse|polyline)\b|<path\b[^>]*\bd\s*=\s*["'][^"']*[qca][\d\s.,-]/i.test(body))return false;
+ const attr=(tag,key)=>Number(tag.match(new RegExp('\\b'+key+'\\s*=\\s*["\\\'](-?\\d+(?:\\.\\d+)?)["\\\']','i'))?.[1]);
+ const points=labels.map(([,tag])=>[attr(tag,'x'),attr(tag,'y')]);
+ const filled=rects.filter(([,tag])=>{
+  const x=attr(tag,'x')||0,y=attr(tag,'y')||0,w=attr(tag,'width'),h=attr(tag,'height');
+  return w>=45&&h>=20&&points.some(([px,py])=>px>x&&px<x+w&&py>y&&py<y+h);
+ });
+ return filled.length>=2&&(filled.length===rects.length||filled.length>=rects.length*.6);
+}
+
+// A single rule applies to streaming previews, saved answers and background visuals.
+export function learningVisualBlock(value){
+ if(value?.t!=='view'||retiredLearningVisual(value))return null;
+ if(value.kind==='demo')return quickDemo(value);
+ if(value.kind==='html')return interactiveBlock(value);
+ if(value.kind==='plot')return lessonVisual(value);
+ if(value.kind==='scene'){
+  // Reject scenes where the only job of shapes is to contain text and connect the labels.
+  const items=list(value.items);
+  const boxes=items.filter(item=>item?.type==='rect'&&item.w>=45&&item.h>=20);
+  const words=items.filter(item=>item?.type==='text');
+  const boxOnly=boxes.length>=2&&items.every(item=>['rect','text','line','arrow'].includes(item?.type))&&
+   boxes.filter(box=>words.some(word=>word.x>box.x&&word.x<box.x+box.w&&word.y>box.y&&word.y<box.y+box.h)).length>=2;
+  return boxOnly?null:lessonVisual(value);
+ }
+ const base={t:'view',kind:value.kind,title:label(value.title,120),alt:label(value.alt,320)};
+ if(value.kind==='photo'){
+  const query=lessonImageQuery(value.query);
+  return query.length>=2?{...base,query}:null;
+ }
+ if(value.kind==='chart'){
+  const series=points=>list(points).slice(0,36).filter(p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&Math.abs(n)<=1e12));
+  const usable=points=>new Set(points.map(p=>p[0])).size>=2;
+  const scenarios=list(value.scenarios).slice(0,6).map(s=>({label:label(s?.label,55),points:series(s?.points)})).filter(s=>usable(s.points));
+  const points=series(value.points);
+  if(!scenarios.length&&!usable(points))return null;
+  return {...base,xLabel:label(value.xLabel,65),yLabel:label(value.yLabel,65),note:label(value.note,220),
+   ...(scenarios.length?{scenarios,parameter:label(value.parameter,60)}:{points})};
+ }
+ if(!['draw','steps'].includes(value.kind))return null;
+ const svg=typeof value.svg==='string'?value.svg.trim():'';
+ if(!/^<svg\b/i.test(svg)||svg.length>65536||!/<(?:path|rect|circle|ellipse|line|polygon|polyline|text)\b/i.test(svg))return null;
+ if(value.kind==='draw')return {...base,svg};
+ const steps=list(value.steps).slice(0,12).map(step=>({md:text(step?.md,2000),say:text(step?.say,500)})).filter(step=>step.md||step.say);
+ return steps.length>=2?{...base,svg,steps}:null;
+}
 export function withholdsVisual(action,question=''){
  return action==='hint'||String(question).split(/[，。！？；,;!?\n]/).some(clause=>
   /(?:别|不要|先不|暂不|暂时不).{0,12}(?:给|报|说|告诉|揭晓|展示).{0,12}(?:答案|结果|结论|概率|解法|解答|数值)/.test(clause)
   || /(?:给|来|请|先).{0,8}(?:提示|线索)/.test(clause)&&!/(?:不要|别|不必|无需|不用).{0,8}(?:提示|线索)/.test(clause));
-}
-// A narrowly scoped fallback for questions whose understanding depends on a visual.
-// The first response remains the normal chat response.
-export function wantsSupplementaryVisual(question=''){
- const text=String(question);
- if(withholdsVisual('',text)||/^(?:请|帮我)?\s*(?:翻译|润色|校对|抄写|改写)/.test(text)||/(?:不要|不必|无需|不用|禁止).{0,10}(?:图|动画|演示|可视化)|(?:只|仅)(?:用|要|给|输出|显示).{0,5}(?:文字|文本|代码|源码)/.test(text))return false;
- return /画图|配图|图解|示意图|图像|动画|交互|互动|可视化|仿真|演示|曲线|函数图|几何|轨迹|空间结构|运动过程|工作原理|变化趋势|光路|能带|波形|干涉|电场|磁场|电路图|实验装置|导数|傅里叶|振动|概率分布|晶体结构/.test(text);
 }
 export function interactiveBlock(value) {
  const html=typeof value?.html==='string'?value.html.trim():'';
@@ -50,6 +112,25 @@ export function wantsInteractive(question='') {
  return /互动|交互|可(?:以)?点击|滑块|拖动|动画|仿真|模拟器/.test(question)
   &&!/(?:只看|只要|只输出|只展示).{0,12}(?:源码|代码)|(?:不要|无需)运行/.test(question);
 }
+export function requestedVisualKind(question=''){
+ const text=String(question);
+ if(withholdsVisual('',text)||/^(?:请|帮我)?\s*(?:翻译|润色|校对|抄写|改写)/.test(text)
+   ||/(?:不要|不用|无需|别|不必).{0,6}(?:照片|图|动画|演示|交互|互动)/.test(text)
+   ||/(?:只看|只要|只输出|只展示).{0,12}(?:源码|代码|文字|文本)|(?:不要|无需)运行/.test(text))return '';
+ if(/动画|动起来|动态演示/.test(text))return 'animation';
+ if(wantsInteractive(text))return 'interactive';
+ if(/照片|实拍|实物图|网图|(?:真实|实物|网上|网络).{0,4}(?:图像|图片|图)/.test(text))return 'photo';
+ if(/(?:画|绘|生成|配|做|给|用|展示).{0,10}(?:图|几何|坐标系)|示意图|思维图/.test(text))return 'drawing';
+ return '';
+}
+export function matchesVisualKind(block,kind){
+ if(block?.t!=='view')return false;
+ if(kind==='photo')return block.kind==='photo';
+ if(kind==='drawing')return ['draw','steps','chart'].includes(block.kind);
+ if(kind==='animation')return block.kind==='html'&&/(?:requestAnimationFrame|setInterval|setTimeout|\.animate\(|@keyframes|<animate\b)/i.test(block.html);
+ if(kind==='interactive')return block.kind==='html'&&/\b(?:on(?:input|change|click|pointerdown|keydown|mousedown|touchstart)|addEventListener)\b/i.test(block.html);
+ return true;
+}
 export function recoverInteractiveBlocks(blocks,question) {
  if(!Array.isArray(blocks)||!wantsInteractive(question)||blocks.some(b=>b?.kind==='html'))return blocks;
  let found=false;
@@ -57,7 +138,7 @@ export function recoverInteractiveBlocks(blocks,question) {
   if(found||block?.t!=='text'||typeof block.md!=='string')return [block];
   const match=/```html[^\n]*\n([\s\S]*?)```/i.exec(block.md);
   const page=match&&interactiveBlock({html:match[1]});
-  if(!page||!/<(?:!doctype\s+html|html)\b/i.test(page.html))return [block];
+  if(!page||!matchesVisualKind(page,requestedVisualKind(question)))return [block];
   found=true;const before=block.md.slice(0,match.index).trim(),after=block.md.slice(match.index+match[0].length).trim();
   return [...(before?[{...block,md:before}]:[]),page,...(after?[{...block,md:after}]:[])];
  });

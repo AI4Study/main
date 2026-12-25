@@ -2,6 +2,7 @@
 .reading-topic .view{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-width:0;overflow:hidden}
 .reading-topic .view>#stream-scroll,.reading-topic .view>#ask-form{display:none}
 .reading-topic #learning-side-toggle{display:none}
+@media(min-width:768px){body.chat-app.reading-topic.has-side-answer{padding-right:var(--side-answer-width)}}
 .reading-topic.reader-legacy-chat .view{grid-template-columns:minmax(0,1fr) minmax(280px,36%);grid-template-rows:auto minmax(0,1fr) auto}
 .reading-topic.reader-legacy-chat .view>#stream-scroll{display:block;grid-column:2;grid-row:2;border-left:1px solid var(--rule);min-width:0}
 .reading-topic.reader-legacy-chat .view>#ask-form{display:block;grid-column:2;grid-row:3;border-left:1px solid var(--rule);min-width:0}
@@ -64,3 +65,9 @@
 .reader-translation-header .reader-button:disabled{opacity:.45;cursor:default}
 .reader-translation-original{color:var(--ink-2);font-size:12px;line-height:1.5;max-height:54px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding-bottom:8px;border-bottom:1px solid var(--rule)}
 .reader-translation-result{line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:min(260px,45vh);padding-top:9px;user-select:text}
+
+.reader-selection-tools{position:fixed;z-index:9999;display:flex;gap:3px;padding:3px;background:var(--sheet);border:1px solid var(--rule);border-radius:8px;box-shadow:0 4px 14px #0002;color:var(--ink);font-size:13px}
+.reader-selection-tools[hidden]{display:none}
+.reader-side-source+.card-quote{margin-top:0}
+
+::highlight(reader-source){background:#93c8b57a}

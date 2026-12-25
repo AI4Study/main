@@ -7,14 +7,40 @@ const colors={green:'#37765d',blue:'#4278a8',red:'#bd6255',amber:'#b58c41',purpl
 const color=v=>typeof v==='string'&&Object.hasOwn(colors,v)?colors[v]:(typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:colors.green);
 const meta=v=>({t:'view',title:text(v.title,100),alt:text(v.alt,240)});
 const css='.demo-shell{max-width:760px;margin:auto;color:#293b2d;font:14px/1.45 system-ui}.demo-shell svg,.demo-shell canvas{display:block;width:100%;height:auto}.demo-controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap;border-top:1px solid #e0e7dd;padding:10px 4px 0}.demo-controls label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.demo-controls input{accent-color:#37765d;width:125px}.demo-controls button{border:1px solid #c9d7c4;background:#f1f6ef;border-radius:6px;padding:5px 11px;color:#28573d;cursor:pointer}.demo-controls output{min-width:36px;color:#28573d}';
+function axes(item,x,y){
+ const width=num(item.w,250,80,620),height=num(item.h,200,60,520),spacing=num(item.spacing,25,12,120);
+ const horizontal=width/2,vertical=height/2;
+ const segments=[];
+ for(let offset=spacing;offset<=horizontal;offset+=spacing){
+  for(const direction of [-1,1]){
+   const at=x+direction*offset;
+   segments.push('M'+at+' '+(y-vertical)+'v'+height);
+  }
+ }
+ for(let offset=spacing;offset<=vertical;offset+=spacing){
+  for(const direction of [-1,1]){
+   const at=y+direction*offset;
+   segments.push('M'+(x-horizontal)+' '+at+'h'+width);
+  }
+ }
+ const grid='<path d="'+segments.join(' ')+'" fill="none" stroke="#e3e9ed"/>';
+ const lines='<path d="M'+(x-horizontal)+' '+y+'h'+width+' M'+x+' '+(y+vertical)+'v-'+height+'" fill="none" stroke="#657985" stroke-width="1.3" marker-end="url(#lesson-arrow)"/>';
+ const names='<text x="'+(x+horizontal-8)+'" y="'+(y-8)+'" text-anchor="end" font-size="12" fill="#445967">'+esc(text(item.xLabel||'x',20))+'</text>'
+  +'<text x="'+(x+9)+'" y="'+(y-vertical+12)+'" font-size="12" fill="#445967">'+esc(text(item.yLabel||'y',20))+'</text>';
+ return grid+lines+names;
+}
 function scene(v){
  const motions=[];
+ const bindings=[];
+ const controls=parameterControls(v);
+ const width=num(v.width,640,280,900),height=num(v.height,340,160,580);
  const items=Array.isArray(v.items)?v.items.slice(0,45):[];
  const shapes=items.map((a,i)=>{
   if(!a||typeof a!=='object')return '';
   const x=num(a.x),y=num(a.y),stroke=color(a.color),fill=a.fill==='none'?'none':a.fill?color(a.fill):'#f1f6f0';
-  const style='stroke="'+stroke+'" stroke-width="'+num(a.stroke,2,1,8)+'" fill="'+fill+'"';
+  const style='stroke="'+stroke+'" stroke-width="'+num(a.stroke,2,1,8)+'" fill="'+fill+'" fill-opacity="'+num(a.fillOpacity,1,0,1)+'"';
   let s='';
+  if(a.type==='axes')s=axes(a,x,y);
   if(a.type==='circle')s='<circle cx="'+x+'" cy="'+y+'" r="'+num(a.r,15,1,320)+'" '+style+'/>';
   if(a.type==='rect')s='<rect x="'+x+'" y="'+y+'" width="'+num(a.w,40,1,640)+'" height="'+num(a.h,30,1,340)+'" rx="'+num(a.radius,3,0,30)+'" '+style+'/>';
   if(a.type==='ellipse')s='<ellipse cx="'+x+'" cy="'+y+'" rx="'+num(a.w,20,1,320)+'" ry="'+num(a.h,12,1,170)+'" '+style+'/>';
@@ -26,28 +52,113 @@ function scene(v){
   }
   if(a.type==='text')s='<text x="'+x+'" y="'+y+'" font-size="'+num(a.size,15,11,28)+'" fill="'+(a.color?stroke:'#293b2d')+'" text-anchor="'+(a.align==='center'?'middle':a.align==='right'?'end':'start')+'">'+esc(text(a.text,100))+'</text>';
   if(!s)return '';
-  const dx=num(a.dx),dy=num(a.dy),rotate=num(a.rotate,0,-720,720);
-  if(dx||dy||rotate)motions.push({id:i,dx,dy,rotate,x,y});
+  const attributes={
+   line:{x:'x1',y:'y1',x2:'x2',y2:'y2'},arrow:{x:'x1',y:'y1',x2:'x2',y2:'y2'},
+   circle:{x:'cx',y:'cy',r:'r'},ellipse:{x:'cx',y:'cy',w:'rx',h:'ry'},
+   text:{x:'x',y:'y',value:'value'},rect:{x:'x',y:'y',w:'width',h:'height'},
+  };
+  for(const [key,attribute] of Object.entries(attributes[a.type]||{})){
+   const expression=controls.length&&plotExpression(a.bind?.[key]);
+   if(expression)bindings.push({id:i,attribute,expression,prefix:text(a.text,100)});
+  }
+  const state=point=>({dx:num(point.dx),dy:num(point.dy),rotate:num(point.rotate,0,-720,720),
+   scale:num(point.scale,1,.05,6),opacity:num(point.opacity,1,0,1)});
+  const final=state(a);
+  const frames=(Array.isArray(a.keyframes)?a.keyframes.slice(0,10):[])
+   .filter(point=>point&&Number.isFinite(point.at)&&point.at>=0&&point.at<=1)
+   .map(point=>({at:point.at,...state(point)})).sort((left,right)=>left.at-right.at);
+  if(frames.length||final.dx||final.dy||final.rotate||final.scale!==1||final.opacity!==1){
+   if(frames[0]?.at!==0)frames.unshift({at:0,...state({})});
+   if(frames.length===1)frames.push({at:1,...final});
+   motions.push({id:i,frames,x,y});
+  }
   return '<g data-shape="'+i+'">'+s+'</g>';
  }).filter(Boolean).join('');
  if(!shapes)return null;
- const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" role="img" aria-label="'+esc(v.alt||v.title||'示意图')+'"><defs><marker id="lesson-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#687b70"/></marker></defs>'+shapes+'</svg>';
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+esc(v.alt||v.title||'示意图')+'"><defs><marker id="lesson-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#687b70"/></marker></defs>'+shapes+'</svg>';
+ if(bindings.length){
+  const inputs=controls.map(c=>'<label>'+esc(c.label)+'<output>'+c.value+'</output><input data-parameter="'+c.id+'" type="range" min="'+c.min+'" max="'+c.max+'" step="'+c.step+'" value="'+c.value+'"></label>').join('');
+  const html='<div class="demo-shell"><style>'+css+'.scene-parameters{display:grid;gap:9px}.scene-parameters label{display:grid;grid-template-columns:1fr auto}.scene-parameters input{width:100%;grid-column:1/-1;margin:0}</style>'+svg+'<div class="demo-controls scene-parameters">'+inputs+'</div></div><script>const bindings='+json(bindings)+';'+evaluateExpression.toString()+';('+parameterSceneRuntime.toString()+')();</script>';
+  return {...meta(v),kind:'html',html,compact:true,aspect:Math.round(640*(height+135)/width)};
+ }
  if(!motions.length)return {...meta(v),kind:'draw',svg};
- const html='<div class="demo-shell"><style>'+css+'</style>'+svg+'<div class="demo-controls"><label>'+esc(text(v.parameter||'过程进度',30))+' <input id="progress" type="range" min="0" max="100" value="0"></label><output id="progress-value">0%</output><button id="play">播放</button><button id="reset">重置</button></div></div><script>const motions='+json(motions)+';('+sceneRuntime.toString()+')();</script>';
+ const timeline={motions,duration:num(v.duration,3600,1000,15000),playback:['loop','pingpong'].includes(v.playback)?v.playback:'once'};
+ const html='<div class="demo-shell"><style>'+css+'</style>'+svg+'<div class="demo-controls"><label>'+esc(text(v.parameter||'过程进度',30))+' <input id="progress" type="range" min="0" max="100" value="0"></label><output id="progress-value">0%</output><button id="play">播放</button><button id="reset">重置</button></div></div><script>const timeline='+json(timeline)+';('+sceneRuntime.toString()+')();</script>';
  return {...meta(v),kind:'html',html,compact:true};
+}
+function parameterSceneRuntime(){
+ const inputs=[...document.querySelectorAll('[data-parameter]')];
+ const state={a:0,b:0};
+ const targets=bindings.map(binding=>({...binding,element:document.querySelector('[data-shape="'+binding.id+'"]').firstElementChild}));
+ function draw(){
+  for(const input of inputs){
+   state[input.dataset.parameter]=Number(input.value);
+   input.previousElementSibling.value=input.value;
+  }
+  for(const {attribute,element,expression,prefix} of targets){
+   const value=evaluateExpression(expression,0,state);
+   if(!Number.isFinite(value)||Math.abs(value)>10000)continue;
+   if(attribute==='value')element.textContent=prefix+Number(value.toPrecision(4));
+   else element.setAttribute(attribute,value);
+  }
+ }
+ for(const input of inputs)input.addEventListener('input',draw);
+ draw();
+}
+function parameterControls(v){
+ const seen=new Set();
+ return (Array.isArray(v.controls)?v.controls:[]).slice(0,8).flatMap(c=>{
+  if(!c||!['a','b'].includes(c.id)||seen.has(c.id))return [];
+  const min=num(c.min,-2,-100,100),max=num(c.max,2,-100,100);
+  if(max<=min)return [];
+  seen.add(c.id);
+  return [{id:c.id,label:text(c.label||c.id,40),min,max,step:num(c.step,(max-min)/100,.001,max-min),
+   value:num(c.value,Math.min(max,Math.max(min,0)),min,max)}];
+ });
+}
+function evaluateExpression(tree,x,state){
+ if(typeof tree==='number')return tree;
+ if(typeof tree==='string')return tree==='x'?x:tree==='pi'?Math.PI:tree==='e'?Math.E:state[tree];
+ const [op,a,b]=tree,left=evaluateExpression(a,x,state);
+ if(op==='neg')return -left;
+ if(op==='ln')return Math.log(left);
+ if(['sin','cos','tan','sqrt','exp','log','abs'].includes(op))return Math[op](left);
+ const right=evaluateExpression(b,x,state);
+ if(op==='+')return left+right;
+ if(op==='-')return left-right;
+ if(op==='*')return left*right;
+ if(op==='/')return left/right;
+ return Math.pow(left,right);
 }
 function sceneRuntime(){
  const slider=document.querySelector('#progress'),out=document.querySelector('#progress-value'),play=document.querySelector('#play');
- let running=false,start=0,frame=0;
+ const {duration,playback}=timeline;
+ const tracks=timeline.motions.map(track=>({...track,shape:document.querySelector('[data-shape="'+track.id+'"]')}));
+ let running=false,start=0,frame=0,phase=0;
  function draw(p){
   slider.value=p;out.value=Math.round(p)+'%';
-  for(const m of motions)document.querySelector('[data-shape="'+m.id+'"]').setAttribute('transform','translate('+m.dx*p/100+' '+m.dy*p/100+') rotate('+m.rotate*p/100+' '+m.x+' '+m.y+')');
+  for(const {frames,x,y,shape} of tracks){
+   const t=p/100,next=frames.findIndex(point=>point.at>t);
+   const left=next<0?frames.at(-1):frames[Math.max(0,next-1)],right=frames[next]||left;
+   const mix=right.at>left.at?(t-left.at)/(right.at-left.at):0;
+   const at=field=>left[field]+(right[field]-left[field])*mix;
+   shape.setAttribute('transform','translate('+at('dx')+' '+at('dy')+') rotate('+at('rotate')+' '+x+' '+y+') translate('+x+' '+y+') scale('+at('scale')+') translate('+(-x)+' '+(-y)+')');
+   shape.setAttribute('opacity',at('opacity'));
+  }
  }
- function tick(t){if(!running)return;const p=((t-start)/32)%200;draw(p<=100?p:200-p);frame=requestAnimationFrame(tick);}
+ function tick(t){
+  if(!running)return;
+  phase=(t-start)*100/duration;
+  if(playback==='once'&&phase>=100){draw(100);stop();return;}
+  if(playback==='loop')draw(phase%100);
+  else if(playback==='pingpong'){const position=phase%200;draw(position<=100?position:200-position);}
+  else draw(phase);
+  frame=requestAnimationFrame(tick);
+ }
  function stop(){running=false;cancelAnimationFrame(frame);play.textContent='播放';}
- slider.oninput=()=>{stop();draw(Number(slider.value));};
- play.onclick=()=>{if(running){stop();return;}running=true;play.textContent='暂停';start=performance.now()-Number(slider.value)*32;frame=requestAnimationFrame(tick);};
- document.querySelector('#reset').onclick=()=>{stop();draw(0);};draw(0);
+ slider.oninput=()=>{stop();phase=Number(slider.value);draw(phase);};
+ play.onclick=()=>{if(running){stop();return;}if(playback==='once'&&phase>=100)phase=0;running=true;play.textContent='暂停';start=performance.now()-phase*duration/100;frame=requestAnimationFrame(tick);};
+ document.querySelector('#reset').onclick=()=>{stop();phase=0;draw(0);};draw(0);
 }
 // Arithmetic grammar; no JavaScript evaluation or arbitrary identifiers.
 const functions=['sin','cos','tan','sqrt','exp','log','ln','abs'];
@@ -90,21 +201,14 @@ function plot(v){
  }).filter(Boolean);
  const yRange=Array.isArray(v.y)&&v.y.length===2&&v.y.every(Number.isFinite)&&v.y[1]>v.y[0]?v.y:null;
  const config={curves,xRange,yRange,controls,xLabel:text(v.xLabel||'x',40),yLabel:text(v.yLabel||'y',40)};
- const html='<div class="demo-shell"><style>'+css+'</style><canvas width="720" height="340" aria-label="函数图像"></canvas><div id="legend"></div><div id="controls" class="demo-controls"></div></div><script>const config='+json(config)+';('+plotRuntime.toString()+')();</script>';
+ const html='<div class="demo-shell"><style>'+css+'</style><canvas width="720" height="340" aria-label="函数图像"></canvas><div id="legend"></div><div id="controls" class="demo-controls"></div></div><script>const config='+json(config)+';'+evaluateExpression.toString()+';('+plotRuntime.toString()+')();</script>';
  return {...meta(v),kind:'html',html,compact:true};
 }
 function plotRuntime(){
  const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),state={a:1,b:1},controls=document.querySelector('#controls'),legend=document.querySelector('#legend');
- const f={sin:Math.sin,cos:Math.cos,tan:Math.tan,sqrt:Math.sqrt,exp:Math.exp,log:Math.log,ln:Math.log,abs:Math.abs};
- function calc(v,x){
-  if(typeof v==='number')return v;
-  if(typeof v==='string')return v==='x'?x:v==='pi'?Math.PI:v==='e'?Math.E:state[v];
-  const [op,a,b]=v,u=calc(a,x);if(op==='neg')return -u;if(Object.hasOwn(f,op))return f[op](u);
-  const w=calc(b,x);if(op==='+')return u+w;if(op==='-')return u-w;if(op==='*')return u*w;if(op==='/')return u/w;return Math.pow(u,w);
- }
  const fmt=n=>Number(n.toPrecision(3)).toString();
  const [xmin,xmax]=config.xRange;
- const seriesAt=()=>config.curves.map(c=>Array.from({length:361},(_,i)=>{const x=xmin+(xmax-xmin)*i/360;return [x,calc(c.tree,x)];}));
+ const seriesAt=()=>config.curves.map(c=>Array.from({length:361},(_,i)=>{const x=xmin+(xmax-xmin)*i/360;return [x,evaluateExpression(c.tree,x,state)];}));
  function bounds(){
   if(config.yRange)return config.yRange;
   const initial={...state},values=[];

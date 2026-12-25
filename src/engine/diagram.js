@@ -121,26 +121,35 @@
   }
 
   const photos=new Map();
-  function mountPhotos(root){
-    for(const figure of root.querySelectorAll('[data-lesson-photo]:not([data-requested])')){
-      figure.dataset.requested='';
-      const query=figure.dataset.lessonPhoto;
-      if(!query)continue;
-      const cached=photos.get(query);
-      const request=cached||fetch('/api/lesson-image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:query})})
+  function loadPhoto(figure,retry=false){
+    const query=figure.dataset.lessonPhoto;
+    const content=figure.querySelector('[data-lesson-photo-content]');
+    if(!query||!content)return;
+    figure.dataset.requested='';
+    content.innerHTML='<p class="lesson-photo-status" role="status">正在查找相关照片…</p>';
+    let request=!retry&&photos.get(query);
+    if(!request){
+      request=fetch('/api/lesson-image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:query,retry})})
         .then(response=>response.ok?response.json():null).then(response=>response?.image||null).catch(()=>null);
-      if(!cached){
-        if(photos.size>=40)photos.delete(photos.keys().next().value);
-        photos.set(query,request);
-      }
-      request.then(image=>{
-        if(!figure.isConnected||!image)return;
-        const html=photo({image,alt:figure.getAttribute('aria-label')});
-        if(!html)return;
-        figure.querySelector('[data-lesson-photo-content]').innerHTML=html;
-        figure.hidden=false;
-      });
+      if(photos.size>=40)photos.delete(photos.keys().next().value);
+      photos.set(query,request);
     }
+    function unavailable(){
+      if(photos.get(query)===request)photos.delete(query);
+      if(!figure.isConnected)return;
+      content.innerHTML='<p class="lesson-photo-status" role="status">暂时没有找到合适的照片 <button type="button" class="linkish">重试</button></p>';
+      content.querySelector('button').onclick=()=>loadPhoto(figure,true);
+    }
+    request.then(image=>{
+      if(!figure.isConnected){if(!image&&photos.get(query)===request)photos.delete(query);return;}
+      const html=photo({image,alt:figure.getAttribute('aria-label')});
+      if(!html){unavailable();return;}
+      content.innerHTML=html;
+      content.querySelector('img').addEventListener('error',unavailable,{once:true});
+    });
+  }
+  function mountPhotos(root){
+    root.querySelectorAll('[data-lesson-photo]:not([data-requested])').forEach(figure=>loadPhoto(figure));
   }
   window.Diagram={svg,hasData,fallback,stepTarget,prepareSteps,markStep,chart,photo,mountPhotos};
 })();
