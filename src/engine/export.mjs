@@ -10,7 +10,8 @@ const arr=x=>Array.isArray(x)?x:[],text=x=>typeof x==='string'?x:'',read=f=>{try
 const id=(prefix,value)=>prefix+'-'+Buffer.from(String(value)).toString('hex');
 const mdEsc=s=>String(s??'').replace(/[\\`*_[\]<>]/g,'\\$&').replace(/\s+/g,' ');
 export function exportBlocks(qa){
- return arr(recoverInteractiveBlocks(qa.blocks,qa.q)).filter(b=>b&&typeof b==='object'&&!retiredLearningVisual(b)).map(b=>{
+ const blocks=arr(qa.blocks).flatMap(block=>block?.t==='visual-slot'?(block.preview?[block.preview]:[]):[block]);
+ return arr(recoverInteractiveBlocks(blocks,qa.q)).filter(b=>b&&typeof b==='object'&&!retiredLearningVisual(b)).map(({inlineTask,...b})=>{
   if(b.t==='view'&&['draw','steps'].includes(b.kind))return {...b,svg:stripUnsafeSVG(b.svg),...(b.kind==='steps'?{steps:arr(b.steps).map(s=>({...s,svg:stripUnsafeSVG(s?.svg)}))}:{})};
   return b;
  });

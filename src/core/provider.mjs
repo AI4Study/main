@@ -58,7 +58,7 @@ export function usesAliyunDeepSeek(config){
 }
 export function resolveReasoningEffort(config,{fast=false,auto=true}={}){
   const chosen=['low','medium','high','max'].includes(config.reasoningEffort)?config.reasoningEffort:undefined;
-  if((fast||!chosen)&&isMoonshotKimi(config))return 'low';
+  if((fast||(auto&&!chosen))&&isMoonshotKimi(config))return 'low';
   if(auto&&!chosen&&usesAliyunDeepSeek(config))return 'low';
   return chosen;
 }

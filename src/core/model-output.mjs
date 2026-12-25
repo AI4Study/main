@@ -24,3 +24,36 @@ export function scanModelObjects(raw,{positions=false}={}) {
   }
   return objects;
 }
+
+// A model may join adjacent blocks with a comma instead of closing the
+// object. Split before JSON.parse discards the first "t". Also works on
+// incomplete streams, so text stays visible while a figure is being written.
+export function separateAnswerBlocks(raw) {
+  if (!/,\s*"t"\s*:/.test(raw)) return raw;
+  let depth=0, quoted=false, typed=false, start=0, result='';
+  const type=/\s*"t"\s*:\s*"(?:text|view|visual|guide|saved)"/y;
+  for(let i=0;i<raw.length;i++){
+    const c=raw[i];
+    if(quoted){
+      if(c==='\\')i++;
+      else if(c==='"')quoted=false;
+      continue;
+    }
+    if(c==='"'&&depth){quoted=true;continue;}
+    if(c==='{'||c==='['){
+      if(!depth)typed=false;
+      depth++;
+    }else if(c==='}'||c===']'){
+      if(depth)depth--;
+    }
+    if(depth!==1||(c!=='{'&&c!==','))continue;
+    type.lastIndex=i+1;
+    if(!type.test(raw))continue;
+    if(typed){
+      result+=raw.slice(start,i)+'}\n{';
+      start=i+1;
+    }
+    typed=true;
+  }
+  return result+raw.slice(start);
+}

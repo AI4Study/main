@@ -151,7 +151,6 @@ select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cur
 /* 从多视角探讨带回来的卡片：和普通回答区分开，但不用另一种版式 */
 .answer-download { align-self: flex-start; text-underline-offset: 3px; }
 .answer-actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:4px; }
-.answer-actions .guide-visual { margin:0; }
 .answer-actions .linkish { min-height:32px; }
 .guide-next { margin: 4px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .guide-next h2 { margin: 0 0 8px; font: 400 15.5px/1.75 var(--f-body); color: var(--ink); }
@@ -171,8 +170,6 @@ select.btn { appearance: auto; padding-right: 8px; background: var(--sheet); cur
 .guide-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
 .guide-actions .btn { min-height: 34px; background: var(--accent); color: var(--accent-ink); }
 .guide-actions .btn:disabled { opacity: .5; cursor: default; }
-.guide-visual { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-.guide-visual { margin-top:8px; }
 .guide-visual .hint { margin:0; }
 .guide-context { margin:0 0 6px; font-size:13px; }
 .guide-context button { margin-left:8px; }
@@ -416,13 +413,10 @@ button.relation-card:hover,a.relation-card:hover { border-color:var(--accent); }
 small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5; font-weight: 400; }
 
 /* 教学图形有自己的配色体系：白底、细边、轻微圆角，不跟随应用的浅绿主题 */
-.view-fig.v-draw, .view-fig.v-chart, .view-fig.v-pending { background: #fff; border: 1px solid #e3e9f0; border-radius: 12px; padding: 14px 16px; }
+.view-fig.v-html { container-type: inline-size; }
+.view-fig.v-draw, .view-fig.v-chart { background: #fff; border: 1px solid #e3e9f0; border-radius: 12px; padding: 14px 16px; }
 .view-fig.v-draw .dw { overflow-x: auto; }
 .view-fig.v-draw .dw svg { fill: #1f2937; }
-.diagram-pending { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 132px; color: #6b7a86; font-size: 13px; }
-.diagram-pending::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #dbe3ec; border-top-color: #2f6fd0; animation: diagram-spin .9s linear infinite; }
-@keyframes diagram-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .diagram-pending::before { animation: none; } }
 
 /* draw：模型自己画的图（SVG）。颜色、字体从页面继承，图里写 style="fill:var(--accent)" 这样的颜色变量 */
 .dw svg { display: block; width: 100%; height: auto; margin: 0 auto; overflow: visible; fill: var(--ink); font-family: var(--f-body); font-size: 14px; }
@@ -1032,6 +1026,7 @@ __SOURCES_SCRIPT__
   function blockHTML(b, key) {
     if (!b) return '';
     if (b.t === 'text') return '<div class="md a-text">' + md(b.md) + '</div>';
+    if (b.t === 'visual-slot') return b.preview ? blockHTML(b.preview,key) : '';
     if (b.t === 'view') {
       if(!visualTools||visualTools.retiredLearningVisual(b))return '';
       const html=viewHTML(b);
@@ -1080,7 +1075,7 @@ __SOURCES_SCRIPT__
     }
     return { objs, tail: depth > 0 ? start : -1 };
   }
-  const parseObjects = (text) => scan(text).objs;
+  const parseObjects = (text) => scan(visualTools?.separateAnswerBlocks(text)??text).objs;
   // 流式显示：把还没写完的对象补上引号和括号，先画出已经到的部分。
   // 先试直接补全（正在写的字也能显示）；不行就退到上一个逗号或闭合括号再补
   function repair(s) {
@@ -1110,7 +1105,7 @@ __SOURCES_SCRIPT__
   function toBlocks(objs, raw) {
     const blocks = [];
     let figures=0;
-    const hold=visualTools?.withholdsVisual(S.pending?.guideAction,S.pending?.q);
+    const hold=visualTools?.visualsDisabled(S.pending?.guideAction,S.pending?.q);
     for(const o of objs){
       if(!o||typeof o!=='object')continue;
       if(o.t==='text'&&str(o.md))blocks.push({t:'text',md:String(o.md)});
@@ -1518,36 +1513,23 @@ __SOURCES_SCRIPT__
     return TOPIC.guided ? pageQAs(t).findLast(qa => qa.guideGoal && !qa.interrupted && !qa.generating) : null;
   }
   function learningChoices(qa) {
-    const options = arr(qa.guideOptions).filter(option => option?.label && option?.prompt);
-    return options.length ? options : [
-      {label:'用一个具体例子继续理解刚才的结论',description:'沿用本轮的概念和条件，算一遍或比较一个相近情境，看看结论怎样使用。',prompt:'请接着上一条回答的结论和条件，用一个具体例子继续讲解。',action:'next'},
-      {label:'先给一条可用的提示，让我自己试一试',description:'针对刚才最关键的一步给提示，暂时保留答案，等我尝试后再核对。',prompt:'请针对上一条回答的关键步骤给一条提示，让我先尝试，不要先给答案。',action:'hint'},
-      {label:'把刚才关键的一步完整展开讲清楚',description:'补上推导中省略的步骤、术语与适用条件，直接说明，不再让我猜。',prompt:'请把上一条回答最关键的一步完整讲清楚，补上步骤与条件。'},
-    ];
+    return arr(qa.guideOptions).filter(option => option?.label && option?.prompt);
   }
   function guidedOptionsHTML(qa) {
     const draft = S.guideDraft?.qa === qa.id ? S.guideDraft : null;
-    const radio = (value,label,description='') => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+esc(label)+(description?'<small class="guide-choice-description">'+esc(description)+'</small>':'')+'</span></label>';
-    const choices = learningChoices(qa).map((option,index)=>radio(String(index),option.label,option.description)).join('');
+    const choiceText = value => window.StudyMath?.inline(SourceUI.dialogueText(value)) ?? esc(value);
+    const radio = (value,label,description='') => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+choiceText(label)+(description?'<small class="guide-choice-description">'+choiceText(description)+'</small>':'')+'</span></label>';
+    const options=learningChoices(qa);
+    if(!options.length)return '';
+    const choices = options.map((option,index)=>radio(String(index),option.label,option.description)).join('');
     const bridge = str(qa.guideBridge);
     return '<form class="guide-next" id="guided-tools" data-guide-qa="'+esc(qa.id)+'" aria-labelledby="guide-next-title">' +
-      '<h2 id="guide-next-title">'+esc(bridge || '接下来怎么学？')+'</h2>' +
+      '<h2 id="guide-next-title">'+choiceText(bridge || '继续探索')+'</h2>' +
       '<p id="guide-current"'+(qa.guideGoal===TOPIC.scope?' hidden':'')+'>当前目标：'+esc(qa.guideGoal)+'</p>' +
       '<div class="guide-options" role="radiogroup" aria-label="可选的学习方向">'+choices +
       '<div class="guide-other">'+radio('other','其他')+'<label class="sr" for="guide-goal">填写追问</label>' +
       '<input id="guide-goal" maxlength="4000" placeholder="写下你的追问" value="'+esc(draft?.value||'')+'"></div></div>' +
       '<div class="guide-actions"><button type="submit" class="btn" id="guide-confirm">发送</button></div></form>';
-  }
-  function diagramControls(qa) {
-    if(qa.guideDiagram?.status!=='running')return '';
-    return '<div class="guide-visual">'+LearningStatus.markup(qa.guideDiagram.startedAt)+'<button type="button" class="btn sm" data-guide-draw-stop>取消画图</button></div>';
-  }
-  function addDrawingHTML(qa){
-    if(isLesson(qa)||qa.generating||qa.interrupted||qa.guideDiagram?.status==='running'||visualTools?.withholdsVisual(qa.guideAction,qa.q))return '';
-    return '<details class="learning-visual-menu"><summary class="linkish">配图与演示</summary><div>'
-      +'<button type="button" class="linkish" data-guide-draw-add="drawing">画示意图</button>'
-      +'<button type="button" class="linkish" data-guide-draw-add="photo">找照片</button>'
-      +'<button type="button" class="linkish" data-guide-draw-add="animation">做交互动画</button></div></details>';
   }
   const COPY_ICON='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
   const REDO_ICON='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6v5h-5M4 18v-5h5"/><path d="M6 9a7 7 0 0 1 11-3l3 5M4 13l3 5a7 7 0 0 0 11-3"/></svg>';
@@ -1565,10 +1547,9 @@ __SOURCES_SCRIPT__
       if (b.t==='view') h=h.replace(/^<figure /,'<figure data-block-index="'+i+'" ');
       if (b.t === 'view' && b.kind === 'steps') h = keySteps(h, qa.id + ':' + i);
       if(guided&&b.t==='view'&&b.kind!=='photo'&&h.includes('class="diagram-fallback"')){
-        const button=i<arr(qa.blocks).length&&qa.guideDiagram?.status!=='running'?'<button type="button" class="linkish" data-guide-draw="'+i+'">重画这张图</button>':'';
-        return '<div class="learning-figure-unavailable">'+(b.alt?'<span>'+esc(SourceUI.dialogueText(b.alt))+'</span>':'<span>图解暂未显示</span>')+button+'</div>';
+        return '<div class="learning-figure-unavailable">'+(b.alt?'<span>'+esc(SourceUI.dialogueText(b.alt))+'</span>':'<span>图解暂未显示</span>')+'</div>';
       }
-      if (guided && b.t === 'view' && b.kind!=='photo') return h + '<button type="button" class="linkish guide-figure" data-guide-figure="'+i+'">'+(b.kind === 'steps' ? '追问这一步' : '追问这张图')+'</button>';
+      if (guided && b.t === 'view' && b.kind==='steps') return h + '<button type="button" class="linkish guide-figure" data-guide-figure="'+i+'">追问这一步</button>';
       if (!inRetell || i >= arr(qa.blocks).length || b.t !== 'view' || b.kind !== 'draw' || !h) return h;
       const on = !!b.kept;
       return h.replace(/^<figure class="view-fig/, '<figure class="view-fig keepable').replace(/<\/figure>$/, '<button type="button" class="ico keep' + (on ? ' on' : '') + '" data-keep="' + esc(qa.id) + '" data-i="' + i + '" aria-label="' + (on ? '已收进思维模型' : '收进思维模型') + '" data-tip="' + (on ? '已收进思维模型' : '收进思维模型') + '">' + iconKeep(on) + '</button></figure>');
@@ -1588,10 +1569,8 @@ __SOURCES_SCRIPT__
     const copyQuestion=!isLesson(qa)?'<div class="question-copy">'+answerIcon('data-copy-question','复制提问',COPY_ICON)+'</div>':'';
     const redo=offline?answerIcon('data-regenerate-answer','重新回答',REDO_ICON):'';
     const retry=qa.interrupted&&qa.taskId?'<button type="button" class="btn sm" data-retry-answer>重试这条</button>':'';
-    const drawing=guided?diagramControls(qa):'';
-    const addDrawing=addDrawingHTML(qa);
     const side = blocks.length && !qa.generating ? '<button type="button" class="linkish" data-side-question>侧边追问</button>' : '';
-    const actions=(offline||copy||retry||drawing||side||addDrawing)?'<div class="answer-actions">'+copy+redo+retry+drawing+addDrawing+side+offline+'</div>':'';
+    const actions=(offline||copy||retry||side)?'<div class="answer-actions">'+copy+redo+retry+side+offline+'</div>':'';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+(qa.reading?'<button type="button" class="linkish" data-reader-locate="'+esc(qa.id)+'">返回原文 · '+(TOPIC.reading?.ext==='pdf'?'第 '+qa.reading.page+' 页':'位置 '+qa.reading.page)+'</button>':'')+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
       '<div class="a">' + ThinkingStatus.reasoningHTML(qa.reasoning,qa.audit) + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
   }
@@ -1730,12 +1709,11 @@ __SOURCES_SCRIPT__
       const copyQuestion=answerIcon('data-copy-question'+id,'复制提问',COPY_ICON);
       const copyAnswer=arr(q.blocks).some(block=>block.t==='text'&&str(block.md))?answerIcon('data-copy-answer'+id,'复制回答',COPY_ICON):'';
       const redo=q.generating||q.interrupted?'':answerIcon('data-regenerate-answer data-answer-side'+id,'重新回答',REDO_ICON);
-      const draw=diagramControls(q)+addDrawingHTML(q);
       const retry=q.interrupted&&q.taskId?'<button type="button" class="linkish" data-retry-answer data-answer-side'+id+'>继续生成</button>':'';
       const source=n.previous&&q.reading?'<button type="button" class="linkish reader-side-source" data-reader-locate="'+esc(q.id)+'">返回原文</button>':'';
       return '<section data-qa="'+esc(q.id)+'">'+source+attachments(q)+'<div class="cq">'+esc(q.q)+'</div>'+copyQuestion+'<div class="ca">'
         +ThinkingStatus.reasoningHTML(q.reasoning,q.audit)+arr(q.blocks).map((block,index)=>keyedBlockHTML(block,q.id+':'+index)).join('')
-        +'<div class="answer-actions">'+copyAnswer+redo+retry+'</div>'+draw+'</div></section>';
+        +'<div class="answer-actions">'+copyAnswer+redo+retry+'</div></div></section>';
     }).join('');
     if(pend&&!replaced)body+=pendingCard(S.pending);
     if(n.previous){
@@ -1759,15 +1737,13 @@ __SOURCES_SCRIPT__
   function pendingInner() {
     return pendingBody() + '<div class="status" id="pending-status">'+ThinkingStatus.reasoningHTML(S.pending.reasoning,S.pending.audit,{started:S.pending.started,phase:S.pending.status})+'</div>';
   }
-  const visualRequest=o=>o?.t==='visual'&&['drawing','interactive','animation'].includes(o.kind)&&str(o.brief);
   function pendingBody() {
-    const { objs, tail } = scan(S.pending.text);
+    const sourceText=visualTools?.separateAnswerBlocks(S.pending.text)??S.pending.text;
+    const { objs, tail } = scan(sourceText);
     // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
-    const hold=visualTools?.withholdsVisual(S.pending.guideAction,S.pending.q);
-    const noFigure=/(?:不要|不用|无需|别|不必)(?:配图|画图|做动画|可视化)|(?:只要|只用|只输出)(?:纯)?文字/.test(String(S.pending.q||''));
-    const waiting=!!visualTools&&!hold&&!noFigure&&objs.some(visualRequest);
+    const hold=visualTools?.visualsDisabled(S.pending.guideAction,S.pending.q);
     const done = toBlocks(objs, '');
-    if(!hold&&visualTools&&!waiting){
+    if(!hold&&visualTools){
       const raw=S.pending.text;
       const source=done.length?done:(!raw.trimStart().startsWith('{')&&/\x60{3}html/i.test(raw)?[{t:'text',md:raw}]:[]);
       const recovered=visualTools.recoverInteractiveBlocks(source,S.pending.q);
@@ -1779,49 +1755,18 @@ __SOURCES_SCRIPT__
       for(let j=0;j<source.length;j++)hash=Math.imul(hash^source.charCodeAt(j),16777619);
       return html.replace(/^<([a-z]+)(?=[\s>])/i,'<$1 data-pending-stable="'+key+':'+source.length+':'+hash+'"');
     }
-    let h='';
-    if(waiting){
-      // The drawing model is still writing: keep a canvas placeholder where each request was made.
-      let index=0;
-      for(const o of objs){
-        if(visualRequest(o)){
-          h+=stable('<figure class="view-fig v-pending" role="status" aria-label="正在绘制图解"><div class="diagram-pending"><span>正在绘图…</span></div></figure>',JSON.stringify(o),'m'+index);
-          continue;
-        }
-        if(o?.t==='text'&&str(o.md)){
-          const b={t:'text',md:String(o.md)};
-          h+=stable('<div class="md a-text">'+md(b.md)+'</div>',JSON.stringify(b),String(index++));
-          continue;
-        }
-        if(o?.t==='view'){
-          const b=visualTools.learningVisualBlock(o);
-          if(b&&Diagram.hasData(b))h+=stable(b.kind==='steps'?keySteps(blockHTML(b),'pending:'+index):blockHTML(b,S.pending.id+':'+index),JSON.stringify(b),String(index++));
-          continue;
-        }
-        if(o?.t==='saved'&&str(o.path)){
-          const b={t:'saved',path:String(o.path),note:String(o.note||'')};
-          h+=stable(blockHTML(b,S.pending.id+':'+index),JSON.stringify(b),String(index++));
-        }
-      }
-    } else {
-      h = done.map((b, i) => {
+    let h = done.map((b, i) => {
         const html=b.t==='view'&&b.kind==='steps'?keySteps(blockHTML(b), 'pending:'+i):blockHTML(b,S.pending.id+':'+i);
         return stable(html,JSON.stringify(b),String(i));
       }).join('');
-    }
-    const unfinished=tail>=0?S.pending.text.slice(tail):'';
+    const unfinished=tail>=0?sourceText.slice(tail):'';
     const o=unfinished?repair(unfinished):null;
     if(o?.t==='text'&&str(o.md))h+='<div class="md a-text typing">'+md(o.md)+'</div>';
-    let previewed=false;
     if(!hold&&unfinished&&visualTools?.streamVisualPreview){
       // Only completed fields and shapes reach the canvas; an unfinished interactive spec mounts after it closes.
       const raw=visualTools.streamVisualPreview(unfinished);
       const preview=raw&&visualTools.learningVisualBlock(raw);
-      if(preview&&Diagram.hasData(preview)){h+=viewHTML(preview,true);previewed=true;}
-    }
-    if(!hold&&!noFigure&&!previewed&&/^\s*\{\s*"t"\s*:\s*"(?:view|visual)"[\s\S]{0,80}?"kind"\s*:\s*"(?:draw|steps|html|chart|photo|scene|plot|space|demo|drawing|interactive|animation)"/.test(unfinished)){
-      // A drawing object written straight into the answer still gets its placeholder while it streams.
-      h+='<figure class="view-fig v-pending" role="status" aria-label="正在绘制图解"><div class="diagram-pending"><span>正在绘图…</span></div></figure>';
+      if(preview&&Diagram.hasData(preview)){h+=viewHTML(preview,true);}
     }
     return h;
   }
@@ -3031,7 +2976,7 @@ __SOURCES_SCRIPT__
     if(exportAction){exportAnswer(exportAction);return;}
     const answerAction=x.closest('[data-copy-answer],[data-copy-question],[data-regenerate-answer],[data-retry-answer]');
     if(answerAction){runAnswerAction(answerAction);return;}
-    const diagram = x.closest('[data-guide-draw], [data-guide-draw-add], [data-guide-draw-stop], [data-guide-figure]');
+    const diagram = x.closest('[data-guide-figure]');
     if (diagram) { handleDiagram(diagram); return; }
     // 删除备注：第一下变成「确定删除」，再点一下才删；点到别处就恢复
     const del = x.closest('[data-del]');
@@ -3209,7 +3154,7 @@ __SOURCES_SCRIPT__
     finally{button.disabled=false;}
   }
 
-  async function handleDiagram(button) {
+  function handleDiagram(button) {
     const qa = qaById(button.closest('[data-qa]')?.dataset.qa);
     if (!qa || button.disabled) return;
     if (button.dataset.guideFigure != null) {
@@ -3222,23 +3167,6 @@ __SOURCES_SCRIPT__
       renderComposer();
       $('ask-input').focus();
       return;
-    }
-    button.disabled = true;
-    const cancel = button.hasAttribute('data-guide-draw-stop');
-    try {
-      const url = cancel ? '/api/tasks/'+encodeURIComponent(qa.guideDiagram.taskId)+'/cancel' : 'api/guide-diagram';
-      const response = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cancel ? {} : {id:qa.id,kind:button.dataset.guideDrawAdd,...(button.dataset.guideDraw!==undefined?{block:Number(button.dataset.guideDraw)}:{})})});
-      const result = await response.json();
-      if (!response.ok) throw Error(result.message || '画图任务未开始');
-      await refreshDiagramQA(qa.id);
-      if (!cancel && result.status === 'running') {
-        try { await S.sample([],{taskId:result.taskId}); } catch { /* 服务会保存失败与取消状态。 */ }
-        await refreshDiagramQA(qa.id);
-      }
-    } catch (error) {
-      toast(error.message || '没能更新图解，请再试一次。');
-    } finally {
-      button.disabled = false;
     }
   }
   async function refreshDiagramQA(id) {
@@ -3376,7 +3304,12 @@ __SOURCES_SCRIPT__
         for (const s of subs) if (sigOf(s) !== s.sig) fire(s);
       } catch { /* 服务暂时连不上，下一轮再试 */ } finally { polling = false; }
     }
-    setInterval(() => { if (document.visibilityState !== 'hidden') poll(); }, 2000);
+    async function pollWhenVisible(){
+      if(document.visibilityState!=='hidden')await poll();
+      const drawing=S.qas.some(qa=>arr(qa.blocks).some(block=>block.t==='visual-slot'&&block.status==='running'));
+      setTimeout(pollWhenVisible,drawing?350:2000);
+    }
+    setTimeout(pollWhenVisible,350);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
     const db = {
       doc: (key) => ({

@@ -2,6 +2,7 @@
 // synthetic teaching questions and a generated chart are sent to the model.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {encodeAnswer} from '../core/answer-stream.mjs';
 import {scanModelObjects} from '../core/model-output.mjs';
 import {complete} from '../core/provider.mjs';
 import {PromptStore} from '../core/prompt-store.mjs';
@@ -67,7 +68,7 @@ export async function evaluateLearning({config,root,fetcher=fetch,onProgress=()=
   const record={...example};report.cases.push(record);await save();
   await call(record,guidedInstruction('start',example.question)+'\n【他现在问】\n'+example.question);
   if(record.status==='completed'){
-   const parsed=scanModelObjects(record.raw),meta=guideOptions(parsed),body=parsed.filter(o=>o.t==='text').map(o=>o.md||'').join('\n');
+   const parsed=scanModelObjects(encodeAnswer(record.raw)),meta=guideOptions(parsed),body=parsed.filter(o=>o.t==='text').map(o=>o.md||'').join('\n');
    record.format={textBlocks:parsed.filter(o=>o.t==='text').length,displayFormula:body.includes('$$'),bridge:meta.bridge,options:meta.options,hasDetailedChoices:meta.options.length>0&&meta.options.every(o=>o.description)};
   }
   await save();

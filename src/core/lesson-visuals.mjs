@@ -59,8 +59,17 @@ function scene(v){
    text:{x:'x',y:'y',value:'value'},rect:{x:'x',y:'y',w:'width',h:'height'},
   };
   for(const [key,attribute] of Object.entries(attributes[a.type]||{})){
-   const expression=controls.length&&plotExpression(a.bind?.[key]);
-   if(expression)bindings.push({id:i,attribute,expression,prefix:text(a.text,100)});
+   if(!controls.length)break;
+   const binding=a.bind?.[key];
+   if(attribute==='value'&&Array.isArray(binding)){
+    const coordinates=binding.slice(0,4).map(plotExpression);
+    if(coordinates.length>=2&&coordinates.every(value=>value!==null)){
+     bindings.push({id:i,attribute,coordinates,prefix:text(a.text,100)});
+    }
+   }else{
+    const expression=plotExpression(binding);
+    if(expression!==null)bindings.push({id:i,attribute,expression,prefix:text(a.text,100)});
+   }
   }
   const state=point=>({dx:num(point.dx),dy:num(point.dy),rotate:num(point.rotate,0,-720,720),
    scale:num(point.scale,1,.05,6),opacity:num(point.opacity,1,0,1)});
@@ -91,15 +100,22 @@ function parameterSceneRuntime(){
  const inputs=[...document.querySelectorAll('[data-parameter]')];
  const state={};
  const targets=bindings.map(binding=>({...binding,element:document.querySelector('[data-shape="'+binding.id+'"]').firstElementChild}));
+ const usable=n=>Number.isFinite(n)&&Math.abs(n)<=10000;
+ const display=n=>Number(n.toPrecision(4));
  function draw(){
   for(const input of inputs){
    state[input.dataset.parameter]=Number(input.value);
-   input.previousElementSibling.value=input.value;
+   input.previousElementSibling.value=display(state[input.dataset.parameter]);
   }
-  for(const {attribute,element,expression,prefix} of targets){
+  for(const {attribute,element,expression,coordinates,prefix} of targets){
+   if(coordinates){
+    const values=coordinates.map(tree=>evaluateExpression(tree,0,state));
+    if(values.every(usable))element.textContent=prefix+'('+values.map(display).join(', ')+')';
+    continue;
+   }
    const value=evaluateExpression(expression,0,state);
-   if(!Number.isFinite(value)||Math.abs(value)>10000)continue;
-   if(attribute==='value')element.textContent=prefix+Number(value.toPrecision(4));
+   if(!usable(value))continue;
+   if(attribute==='value')element.textContent=prefix+display(value);
    else element.setAttribute(attribute,value);
   }
  }
@@ -113,9 +129,12 @@ function parameterControls(v){
   const min=num(c.min,-2,-100,100),max=num(c.max,2,-100,100);
   if(max<=min)return [];
   seen.add(c.id);
-  return [{id:c.id,label:text(c.label||c.id,40),min,max,step:num(c.step,(max-min)/100,.001,max-min),
+  return [{id:c.id,label:text(c.label||c.id,40),min,max,step:sliderStep(c.step,max-min),
    value:num(c.value,Math.min(max,Math.max(min,0)),min,max)}];
  });
+}
+function sliderStep(value,range){
+ return Number.isFinite(value)&&value>0?Math.min(value,range):'any';
 }
 function evaluateExpression(tree,x,state){
  if(typeof tree==='number')return tree;
@@ -168,9 +187,9 @@ export function spaceSvg(v){
  const palette={blue:'#2f6fd0',orange:'#e07b1a',green:'#2f9e62',purple:'#7a5ac8',red:'#d1495b',amber:'#c28a1a',gray:'#6b7a86'};
  const paint=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)?value:palette[value]||palette.blue;
  const width=clamp(Number(v?.width),640,280,900),height=clamp(Number(v?.height),360,200,580);
- const scale=clamp(Number(v?.scale),70,10,220);
+ let scale=clamp(Number(v?.scale),70,10,220);
  const yaw=clamp(Number(v?.yaw),32,-360,720)*Math.PI/180,pitch=clamp(Number(v?.pitch),22,-89,89)*Math.PI/180;
- const cx=width/2,cy=height*.56,cosY=Math.cos(yaw),sinY=Math.sin(yaw),cosP=Math.cos(pitch),sinP=Math.sin(pitch);
+ let cx=width/2,cy=height*.56,cosY=Math.cos(yaw),sinY=Math.sin(yaw),cosP=Math.cos(pitch),sinP=Math.sin(pitch);
  const coord=value=>Array.isArray(value)?[clamp(Number(value[0]),0,-50,50),clamp(Number(value[1]),0,-50,50),clamp(Number(value[2]),0,-50,50)]:[0,0,0];
  const project=point=>{
   const [x,y,z]=coord(point);
@@ -180,6 +199,55 @@ export function spaceSvg(v){
  };
  const f=value=>value.toFixed(1);
  const items=Array.isArray(v?.items)?v.items.slice(0,40):[];
+ // Independent orthographic views. Each camera starts at an oblique angle
+ // to its own plane, then follows the same drag in local coordinates.
+ if(Array.isArray(v.directions)&&v.directions.length===2){
+  const panels=v.directions.map((_,index)=>{
+   const angle=(yaw-32*Math.PI/180)+(index?-.28:.28), tilt=pitch+.15;
+   const ca=Math.cos(angle),sa=Math.sin(angle),ct=Math.cos(tilt),st=Math.sin(tilt);
+   const pt=(x,y,z=0)=>{
+    const right=.8*x-.6*y, up=st*(.6*x+.8*y)+ct*z;
+    return [180+ca*right+sa*up,155+sa*right-ca*up];
+   };
+   const xy=p=>p.map(f).join(',');
+   const path=points=>points.map(xy).join(' ');
+   const tone=index?'#118656':'#2968d8',accent=index?'#8450d3':'#c26409';
+   const base=pt(0,0);
+   const label=index?'输出空间':'输入空间', plane=index?'列空间 C(A)':'行空间 C(Aᵀ)',line=index?'左零空间 N(Aᵀ)':'零空间 N(A)';
+   const segment=(p,q,color,width,extra='')=>'<line x1="'+f(p[0])+'" y1="'+f(p[1])+'" x2="'+f(q[0])+'" y2="'+f(q[1])+'" stroke="'+color+'" stroke-width="'+width+'" '+extra+'/>';
+   let grid='';
+   for(const i of [-60,-30,0,30,60])grid+=segment(pt(i,-89),pt(i,89),tone,.8)+segment(pt(-100,i),pt(100,i),tone,.8);
+   const point=pt(0,0,112);
+   return '<g transform="translate('+(360*index)+' 0)"><text x="180" y="24" text-anchor="middle" font-size="16" font-weight="600" fill="#253449">'+label+' ℝ³</text>'+
+    segment(pt(0,0,-112),base,accent,2.5,'stroke-dasharray="6 5"')+
+    '<polygon points="'+path([pt(-100,-89),pt(100,-89),pt(100,89),pt(-100,89)])+'" fill="'+tone+'" fill-opacity=".12" stroke="'+tone+'" stroke-width="1.8"/><g opacity=".22">'+grid+'</g>'+
+    segment(base,point,accent,3.5)+'<circle cx="'+f(point[0])+'" cy="'+f(point[1])+'" r="4" fill="'+accent+'"/>'+
+    '<polyline points="'+path([pt(15,0),pt(15,0,15),pt(0,0,15)])+'" fill="none" stroke="#4d5b70" stroke-width="1.5"/>'+
+    '<circle cx="180" cy="155" r="4" fill="#1e293b"/>'+
+    '<g font-size="15" text-anchor="middle"><text x="180" y="301" fill="'+tone+'">'+plane+' · 二维平面</text>'+
+    '<text x="180" y="327" fill="'+accent+'">'+line+' · '+escape(v.directions[index])+'</text></g></g>';
+  });
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 344" role="img" aria-label="输入和输出空间的正交分解"><path d="M360 46V322" stroke="#e3e8ee"/>'+panels.join('')+'</svg>';
+ }
+ const geometry=[];
+ for(const i of items){
+  if(!i)continue;
+  if(i.type==='axes'){
+   const len=clamp(i.len,1.4,.2,8);
+   geometry.push([0,0,0],[len,0,0],[0,len,0],[0,0,len]);
+  }else if(Array.isArray(i.points))geometry.push(...i.points.slice(0,12));
+  else if(i.to)geometry.push(i.from||[0,0,0],i.to);
+  else if(i.type==='point')geometry.push(i.p||i.position);
+ }
+ if(geometry.length>1){
+  const projected=geometry.map(project);
+  const xs=projected.map(p=>p[0]),ys=projected.map(p=>p[1]);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const factor=Math.min((width-76)/Math.max(1,x1-x0),(height-66)/Math.max(1,y1-y0),4);
+  scale*=factor;
+  cx=width/2-(.5*(x0+x1)-cx)*factor;
+  cy=height/2-(.5*(y0+y1)-cy)*factor;
+ }
  const layers=[],labels=[];
  let axesSvg='';
  for(const item of items){
@@ -195,7 +263,7 @@ export function spaceSvg(v){
    continue;
   }
   if(type==='point'){
-   const point=project(item.p),radius=clamp(Number(item.r),4,1,14),tone=paint(item.color);
+   const point=project(item.p||item.position),radius=clamp(Number(item.r),4,1,14),tone=paint(item.color);
    layers.push({depth:point[2],svg:'<circle cx="'+f(point[0])+'" cy="'+f(point[1])+'" r="'+radius+'" fill="'+tone+'"/>'});
    if(item.label)labels.push({depth:point[2],svg:'<text x="'+f(point[0]+8)+'" y="'+f(point[1]-8)+'" font-size="'+clamp(Number(item.size),14,11,24)+'" fill="'+tone+'">'+escape(String(item.label).slice(0,60))+'</text>'});
    continue;
@@ -227,12 +295,31 @@ export function spaceSvg(v){
    continue;
   }
   if(type==='label'||type==='text'){
-   const point=project(item.p||item);
+   const point=project(item.p||item.position||item);
    const tone=item.color?paint(item.color):'#1f2937';
    labels.push({depth:point[2],svg:'<text x="'+f(point[0])+'" y="'+f(point[1])+'" font-size="'+clamp(Number(item.size),14,11,24)+'" fill="'+tone+'">'+escape(String(item.label??item.text??'').slice(0,60))+'</text>'});
   }
  }
  if(!axesSvg&&!layers.length&&!labels.length)return null;
+ // Lay out labels in screen coordinates after every rotation.
+ const occupied=[];
+ for(const label of labels){
+  const parts=label.svg.match(/x="([^"]+)" y="([^"]+)".*?font-size="([^"]+)".*?>(.*?)<\/text>/);
+  if(!parts)continue;
+  const size=+parts[3],mid=label.svg.includes('text-anchor="middle"');
+  const len=Array.from(parts[4]).reduce((s,c)=>s+(c.charCodeAt(0)>255?1:.62)*size,0)+6;
+  if(len>width-8)label.svg=label.svg.replace('<text ','<text textLength="'+(width-14)+'" lengthAdjust="spacingAndGlyphs" ');
+  const left=Math.max(4,Math.min(width-len-4,+parts[1]-(mid?len/2:0)));
+  const initial=Math.max(size+5,Math.min(height-8,+parts[2]));
+  for(let i=0;i<60;i++){
+   const y=initial+(i%2?1:-1)*Math.ceil(i/2)*(size+7);
+   if(y<size+4||y>height-6||occupied.some(r=>r.left<left+len&&r.right>left&&y-size<r.bottom&&y+5>r.top))continue;
+   occupied.push({left,right:left+len,top:y-size,bottom:y+5});
+   label.svg=label.svg.replace(/x="[^"]+" y="[^"]+"/,
+    'x="'+f(left+(mid?len/2:0))+'" y="'+f(y)+'"').replace('<text ','<text stroke="white" stroke-width="3" paint-order="stroke" ');
+   break;
+  }
+ }
  layers.sort((a,b)=>b.depth-a.depth);labels.sort((a,b)=>b.depth-a.depth);
  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+escape(v?.alt||v?.title||'三维示意图')+'"><defs><marker id="space-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#64748b"/></marker></defs>'+axesSvg+layers.map(layer=>layer.svg).join('')+labels.map(layer=>layer.svg).join('')+'</svg>';
 }
@@ -241,6 +328,7 @@ function spaceItems(v){
  const vector=value=>[num(value?.[0],0,-50,50),num(value?.[1],0,-50,50),num(value?.[2],0,-50,50)];
  return (Array.isArray(v.items)?v.items:[]).slice(0,40).filter(item=>item&&typeof item==='object').map(item=>{
   const out={};
+  if(Array.isArray(item.position))out.p=vector(item.position);
   for(const key of spaceKeys){
    if(!(key in item))continue;
    if(key==='points')out.points=(Array.isArray(item.points)?item.points:[]).slice(0,12).map(vector);
@@ -254,13 +342,48 @@ function spaceItems(v){
   return out;
  });
 }
+// Recognize an actual pair of labelled orthogonal complements, including
+// older drawings that simulated two viewports by translating the second origin.
+function planePair(items){
+ const diff=(a,b)=>a.map((x,i)=>x-b[i]);
+ const normals=[];
+ for(const [planeName,lineName] of [[/行空间/,/零空间/],[/列空间/,/左零空间/]]){
+  const plane=items.find(item=>item.type==='polygon'&&planeName.test(item.label));
+  const line=items.find(item=>['segment','vector','line'].includes(item.type)&&lineName.test(item.label)&&(normals.length||!item.label.includes('左零空间')));
+  if(!plane?.points?.[2]||!line?.to)return null;
+  const dir=diff(line.to,line.from||[0,0,0]);
+  const len=Math.hypot(...dir);
+  const edges=plane.points.slice(1).map(p=>diff(p,plane.points[0]));
+  const [a,b]=edges;
+  if(!len||Math.hypot(a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])<1e-8)return null;
+  if(edges.some(edge=>Math.abs(edge.reduce((s,x,i)=>s+x*dir[i],0))>1e-5*len*Math.hypot(...edge)))return null;
+  const divisor=Math.min(...dir.filter(x=>Math.abs(x)>len*1e-8).map(Math.abs));
+  normals.push(dir.map(x=>Number((x/divisor).toFixed(3))));
+ }
+ return normals.map(n=>'('+n.join(', ')+')');
+}
+
+export function refreshSpatialBlock(block){
+ if(!block?.spatial||block.kind!=='html'||typeof block.html!=='string'||block.layoutVersion===2)return block;
+ // Parse only the data embedded by the previous renderer, never its script.
+ const data=block.html.match(/<script>const config=([\s\S]+?);const spaceSvg=/)?.[1];
+ if(!data)return block;
+ try{
+  const config=JSON.parse(data);
+  const result=space({...config,title:block.title,alt:block.alt});
+  return result?{...block,...result}:block;
+ }catch{return block;}
+}
+
 function space(v){
  const config={width:num(v.width,640,280,900),height:num(v.height,360,200,580),scale:num(v.scale,70,10,220),
   yaw:num(v.yaw,32,-360,720),pitch:num(v.pitch,22,-89,89),alt:text(v.alt||v.title,240),items:spaceItems(v)};
+ config.directions=planePair(config.items);
+ if(config.directions)Object.assign(config,{width:720,height:344});
  const svg=spaceSvg(config);
  if(!svg)return null;
- const html='<div class="demo-shell"><style>'+css+'.space-stage{touch-action:none;cursor:grab;user-select:none}.space-stage:active{cursor:grabbing}.demo-hint{margin-top:6px;color:#8a97a6;font-size:12px}</style><div id="space-stage" class="space-stage" role="group" aria-label="拖动图形旋转观察">'+svg+'</div><div class="demo-hint">拖动图形旋转观察</div></div><script>const config='+json(config)+';const spaceSvg='+spaceSvg.toString()+';('+spaceRuntime.toString()+')();</script>';
- return {...meta(v),kind:'html',html,compact:true,spatial:true,aspect:Math.round(640*(config.height+26)/config.width)};
+ const html='<div class="demo-shell"><style>body{margin:0!important}.demo-hint{text-align:center}'+css+'.space-stage{touch-action:none;cursor:grab;user-select:none}.space-stage:active{cursor:grabbing}.demo-hint{margin-top:6px;color:#8a97a6;font-size:12px}</style><div id="space-stage" class="space-stage" role="group" aria-label="拖动图形旋转观察">'+svg+'</div><div class="demo-hint">拖动图形旋转观察</div></div><script>const config='+json(config)+';const spaceSvg='+spaceSvg.toString()+';('+spaceRuntime.toString()+')();</script>';
+ return {...meta(v),kind:'html',html,compact:true,layoutVersion:2,spatial:true,aspect:Math.round(640*(config.height+26)/config.width)};
 }
 function spaceRuntime(){
  const stage=document.querySelector('#space-stage');
@@ -313,7 +436,7 @@ function plot(v){
   if(!a||typeof a!=='object')return null;
   const min=num(a.min,0),max=num(a.max,2);
   if(!['a','b','c','d'].includes(a.id)||!(max>min))return null;
-  return {id:a.id,min,max,value:num(a.value,1,min,max),step:num(a.step,(max-min)/100,(max-min)/1000,max-min),label:text(a.label||a.id,35)};
+  return {id:a.id,min,max,value:num(a.value,1,min,max),step:sliderStep(a.step,max-min),label:text(a.label||a.id,35)};
  }).filter(Boolean);
  const yRange=Array.isArray(v.y)&&v.y.length===2&&v.y.every(Number.isFinite)&&v.y[1]>v.y[0]?v.y:null;
  const config={curves,xRange,yRange,controls,xLabel:text(v.xLabel||'x',40),yLabel:text(v.yLabel||'y',40)};
@@ -351,10 +474,110 @@ function plotRuntime(){
  }
  for(const c of config.curves){const span=document.createElement('span');span.style.color=c.color;span.style.marginRight='16px';span.textContent='━ '+c.label;legend.append(span);}
  for(const c of config.controls){
-  state[c.id]=c.value;const l=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output');l.textContent=c.label;input.type='range';input.min=c.min;input.max=c.max;input.step=c.step;input.value=c.value;out.textContent=fmt(c.value);l.append(input,out);controls.append(l);input.oninput=()=>{state[c.id]=Number(input.value);out.textContent=fmt(state[c.id]);draw();};
+  const l=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output');l.textContent=c.label;input.type='range';input.min=c.min;input.max=c.max;input.step=c.step;input.value=c.value;state[c.id]=Number(input.value);out.textContent=fmt(state[c.id]);l.append(input,out);controls.append(l);input.oninput=()=>{state[c.id]=Number(input.value);out.textContent=fmt(state[c.id]);draw();};
  }
  if(!config.controls.length)controls.hidden=true;range=bounds();draw();
 }
+
+// Compact mathematical descriptions expand locally, with no generated script or second model call.
+function normalPlane(v){
+ const n=v.normal;
+ if(!Array.isArray(n)||n.length!==3||!n.every(Number.isFinite))return null;
+ const magnitude=Math.hypot(...n);
+ if(!magnitude||!Number.isFinite(magnitude))return null;
+ const unit=n.map(x=>x/magnitude);
+ const [x,y,z]=unit;
+ const ref=Math.abs(z)<.9?[-y,x,0]:[0,-z,y];
+ const u=ref.map(a=>a/Math.hypot(...ref));
+ const w=[y*u[2]-z*u[1],z*u[0]-x*u[2],x*u[1]-y*u[0]];
+ const point=(a,b,c=0)=>u.map((t,i)=>a*t+b*w[i]+c*unit[i]);
+ const [line,plane]=v.subspaces===true?['行空间','零空间']:['法向量','过原点的平面'];
+ return space({...v,width:640,height:360,scale:65,yaw:Math.atan2(-y,x)*180/Math.PI+25,pitch:15,items:[
+  {type:'polygon',points:[point(-1.8,-1.6),point(1.8,-1.6),point(1.8,1.6),point(-1.8,1.6)],color:'orange'},
+  {type:'segment',from:point(0,0,-1.72),to:[0,0,0],color:'blue',dashed:true},
+  {type:'vector',to:point(0,0,2.25),color:'blue',stroke:4},
+  {type:'polyline',points:[point(.26,0),point(.26,0,.26),point(0,0,.26)],color:'gray'},
+  {type:'point',p:[0,0,0],color:'gray',r:4},
+  {type:'label',p:point(0,0,2.35),label:line,color:'blue',size:16},
+  {type:'label',p:point(-.7,1),label:plane,color:'orange',size:16},
+ ]});
+}
+
+function rankOne(v){
+ const m=v.matrix;
+ if(!Array.isArray(m)||m.length!==2||!m.every(r=>Array.isArray(r)&&r.length===2&&r.every(a=>Number.isFinite(a)&&Math.abs(a)<=1e5)))return null;
+ const [[a,b],[c,d]]=m;
+ const gain=Math.hypot(a,b,c,d);
+ if(gain<1e-6||Math.abs(a*d-b*c)>1e-12*gain*gain)return null;
+ const row=Math.hypot(a,b)>=Math.hypot(c,d)?m[0]:m[1];
+ const u=row.map(x=>x/Math.hypot(...row));
+ const col=m.map(([p,q])=>(p*u[0]+q*u[1])/gain);
+ const config={gain,u,col};
+ const slider=(id,label,tone,value)=>'<label style="--tone:'+tone+'">'+label+'<input type="range" id="'+id+'" min="-3" max="3" step=".1" value="'+value+'"><output></output></label>';
+ const html='<div class="demo-shell"><style>'+css+
+ '.planes{display:flex;gap:4%;text-align:center}.planes section{width:48%}.planes p{margin:0;font-variant-numeric:tabular-nums}.planes small{display:block;margin:6px 0 12px;font-size:13px}.demo-shell label{display:flex;align-items:center;gap:12px;padding:7px 0}.demo-shell input{accent-color:var(--tone);min-width:0;flex:1}.demo-shell output{width:3em;text-align:right} @media(max-width:420px){.demo-shell{font-size:12px}.planes small{font-size:11px}}</style>'+
+ '<div class="planes"><section>输入空间<svg viewBox="-130 -130 260 260" aria-label="输入向量分解"></svg><p></p><small style="color:#2f6fd0">行空间　<span style="color:#b75a00">零空间</span></small></section>'+
+ '<section>输出空间<svg viewBox="-130 -130 260 260" aria-label="输出向量"></svg><p></p><small style="color:#19804e">列空间　<span style="color:#7a5ac8">左零空间</span></small></section></div>'+
+ slider('r','有效分量',colors.blue,num(v.r,1,-3,3))+slider('n','零空间分量',colors.orange,num(v.n,1,-3,3))+
+ '<button id="motion" style="border:0;border-radius:8px;background:#eff5ff;color:#215caa;padding:6px 12px;cursor:pointer">播放零空间变化</button>'+
+ '</div><script>('+rankOneRuntime.toString()+')('+json(config)+');</script>';
+ return {...meta(v),kind:'html',html,compact:true,paired:true,aspect:510};
+}
+
+function rankOneRuntime({gain,u,col}){
+ const sliders=[...document.querySelectorAll('input')];
+ const panes=[...document.querySelectorAll('section')];
+ const pair=p=>'('+p.map(n=>Number(n.toPrecision(5))).join(', ')+')';
+ const perp=([x,y])=>[-y,x];
+ const times=(v,t)=>v.map(x=>x*t);
+ function draw(pane,axis,p,scale,colors,label,projection){
+  const xy=([x,y])=>[x*scale,-y*scale];
+  const line=([x,y],[a,b],color,width,dash='')=>'<line x1="'+x+'" y1="'+y+'" x2="'+a+'" y2="'+b+'" stroke="'+color+'" stroke-width="'+width+'" stroke-dasharray="'+dash+'"/>';
+  let svg='';
+  for(let i=-4;i<=4;i++){
+   const t=i*27;
+   svg+=line([-120,t],[120,t],'#e9edf1',1)+line([t,-120],[t,120],'#e9edf1',1);
+  }
+  svg+='<text x="-119" y="-105" font-size="12" fill="#64748b">每格 '+Number((27/scale).toPrecision(4))+'</text>';
+  const end=xy(p);
+  [axis,perp(axis)].forEach(([x,y],i)=>{svg+=line([-120*x,120*y],[120*x,-120*y],colors[i],3);});
+  if(projection)svg+=line(xy(projection),end,'#667085',1.6,'4 4');
+  const ink=projection?'#151a21':colors[0];
+  svg+=line([0,0],end,ink,4)+'<circle cx="'+end[0]+'" cy="'+end[1]+'" r="6" fill="'+ink+'"/>';
+  pane.querySelector('svg').innerHTML=svg;
+  pane.querySelector('p').textContent=label+' = '+pair(p);
+ }
+ function update(){
+  const [r,n]=sliders.map(s=>{s.nextElementSibling.textContent=s.value;return Number(s.value);});
+  const projection=times(u,r);
+  const x=perp(u).map((v,i)=>v*n+projection[i]);
+  draw(panes[0],u,x,27,['#3478eb','#e69525'],'x',projection);
+  draw(panes[1],col,times(col,r*gain),27/gain,['#199c56','#9456de'],'Ax');
+ }
+ const play=document.querySelector?.('#motion');
+ let frame=0;
+ function pause(){
+  if(frame)cancelAnimationFrame(frame);
+  frame=0;
+  if(play)play.textContent='播放零空间变化';
+ }
+ play?.addEventListener('click',()=>{
+  if(frame){pause();return;}
+  play.textContent='暂停';
+  const start=performance.now(),phase=Math.asin(Number(sliders[1].value)/3);
+  function animate(now){
+   sliders[1].value=(3*Math.sin(phase+(now-start)/1100)).toFixed(1);
+   update();
+   frame=requestAnimationFrame(animate);
+  }
+  frame=requestAnimationFrame(animate);
+ });
+ sliders.forEach(s=>s.addEventListener('input',()=>{pause();update();}));
+ update();
+}
+
 export function lessonVisual(value){
+ if(value?.kind==="rankOne")return rankOne(value);
+ if(value?.kind==="normalPlane")return normalPlane(value);
  return value?.kind==='scene'?scene(value):value?.kind==='space'?space(value):value?.kind==='plot'?plot(value):null;
 }

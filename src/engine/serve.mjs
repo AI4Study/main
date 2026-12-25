@@ -38,14 +38,16 @@ import {historicalSources} from '../core/source-history.mjs';
 import {WorkspaceStore,isWorkspaceId} from '../core/workspaces.mjs';
 import {createMapOrganizer,mapOrganizationInput,organizationPrompt,normalizeOrganization} from './map-organization.mjs';
 import {createLessonImageLookup} from './lesson-images.mjs';
-import {scanModelObjects} from '../core/model-output.mjs';
+import {createAnswerStream,encodeAnswer} from '../core/answer-stream.mjs';
+import {scanModelObjects,separateAnswerBlocks} from '../core/model-output.mjs';
 import {auditNumericalAnswer,reviewInstruction} from '../core/numerical-audit.mjs';
 import {reviewDiscussionAnswer} from './discussion-review.mjs';
 import {readDocument} from '../core/document-reading.mjs';
 import {discussionVoice} from '../core/discussion-source.mjs';
 import {discussionDownload} from './discussion-export.mjs';
-import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, inlineVisualInstruction, withholdsLearningAnswer} from './learning-workflow.mjs';
-import {learningVisualBlock,recoverInteractiveBlocks,requestedVisualKind,matchesVisualKind,retiredLearningVisual} from '../core/interactive-blocks.mjs';
+import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, visualInstructionFor, withholdsLearningAnswer} from './learning-workflow.mjs';
+import {illustrateSubspaces,learningVisualBlock,recoverInteractiveBlocks,requestedVisualKind,matchesVisualKind,retiredLearningVisual,visualsDisabled} from '../core/interactive-blocks.mjs';
+import {refreshSpatialBlock} from '../core/lesson-visuals.mjs';
 import {streamVisualPreview} from '../core/visual-stream.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
@@ -171,7 +173,9 @@ function selectionRules() {
 }
 // 生命周期由 Electron 主进程或 scripts/dev-server.mjs 管理。
 
-function serve(port = PORT) {
+// An ephemeral port can be accepted by the OS but blocked by Chromium and fetch.
+const blockedDynamicPorts = new Set([1719,1720,1723,2049,3659,4045,5060,5061,6000,6566,6665,6666,6667,6668,6669,6697,10080]);
+function serve(port = PORT, retries = 8) {
   const sessionRoot = temporaryRoot;
   const contexts = [mainContext,tempContext];
   let closing;
@@ -185,6 +189,10 @@ function serve(port = PORT) {
     });
     server.once('error', reject);
     server.listen(port, HOST, () => {
+      if(port===0 && retries>0 && blockedDynamicPorts.has(server.address().port)){
+        server.close(()=>resolve(serve(0,retries-1)));
+        return;
+      }
       activeServer = server;
       PORT = server.address().port;
       BASE = `http://${HOST}:${PORT}`;
@@ -229,7 +237,7 @@ async function handle(req, res) {
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
-  if (req.method==='GET'&&['/_visual/interactive-blocks.mjs','/_visual/lesson-visuals.mjs','/_visual/visual-stream.mjs'].includes(url.pathname)){
+  if (req.method==='GET'&&['/_visual/model-output.mjs','/_visual/interactive-blocks.mjs','/_visual/lesson-visuals.mjs','/_visual/visual-stream.mjs'].includes(url.pathname)){
     res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     return fs.createReadStream(path.join(HERE,'../core',path.basename(url.pathname))).pipe(res);
   }
@@ -415,6 +423,16 @@ async function handle(req, res) {
         for(const [index,block] of arr(old.blocks).entries()){
           if(!block.guideTask||blocks.some(candidate=>candidate?.guideTask===block.guideTask))continue;
           blocks.splice(index,block.replacesFigure&&blocks[index]?.t==='view'?1:0,block);
+        }
+        body.blocks=blocks;
+      }
+      if(old.taskId&&body.taskId===old.taskId){
+        const blocks=arr(body.blocks).slice();
+        for(const [index,block] of arr(old.blocks).entries()){
+          if(!block.inlineTask)continue;
+          const at=blocks.findIndex(candidate=>candidate?.inlineTask===block.inlineTask);
+          if(at===-1)blocks.splice(index,0,block);
+          else blocks[at]=block;
         }
         body.blocks=blocks;
       }
@@ -773,12 +791,13 @@ function createTask(kind,input,meta) {
   const temporary = isTemporaryChat(meta.slug) || isTemporaryChat(meta.discussionId) || isTemporaryScope(meta.fileScope);
   return tasks.create(kind,input,temporary ? {...meta,temporary:true} : meta);
 }
-function launchTask(t) {
+function launchTask(t, onVisual) {
   tasks.start(t,async(task,ctx)=>{
     if(task.kind==='discuss')return executeDiscussion(task,ctx);
     if(task.kind==='group-followup')return executeGroupFollowup(task,ctx);
     if(task.kind==='ask')return executeLearning(task,ctx);
     if(task.kind==='guide-diagram')return executeGuideDiagram(task,ctx);
+    if(task.kind==='inline-visual')return executeInlineVisual(task,ctx,onVisual);
     if(task.kind==='file-parse'||task.kind==='file-ocr')return executeFileTask(task,ctx);
     return executeAuxiliary(task,ctx);
   });
@@ -811,6 +830,7 @@ async function taskAPI(req,res,url,parts) {
     if (t.kind === 'guide-diagram' && guideQA(projectDir(t.meta.slug), t.input.qaId)?.guideDiagram?.taskId !== t.id) {
       return json(res,409,{message:'这张图已有新的生成任务。'});
     }
+    if(t.kind==='inline-visual'&&!inlineVisualTarget(t))return json(res,409,{message:'这张图所属的回答已更新或删除。'});
     if(t.kind==='ask'&&t.input.regenerate){
       const qa=guideQA(projectDir(t.meta.slug),t.input.qa.id);
       if(!qa||(qa.taskId||'')!==t.input.baseTaskId||[...tasks.live.keys()].some(activeId=>{
@@ -1109,13 +1129,14 @@ function normalizedLearningVisual(object){
   const svg=stripUnsafeSVG(view.svg);
   return /<(?:path|rect|circle|ellipse|line|polygon|polyline|text)\b/i.test(svg)?{...view,svg}:null;
 }
-function toBlocks(text,{learning=false,allowPlain=true,guided=false,question='',objects=scanObjects(text),withholdDemo=false}={}) {
+function toBlocks(text,{learning=false,allowPlain=true,guided=false,question='',objects=scanObjects(text),withholdDemo=false,inlineVisuals}={}) {
   const out = [];
   let visualCount = 0;
   const canVisual=()=>visualCount<(guided?3:32);
   for (const o of objects) {
     if(learning&&(o.t==='view'||o.t==='visual')){
-      const figure=!withholdDemo&&canVisual()?normalizedLearningVisual(o):null;
+      const attached=inlineVisuals?.get(JSON.stringify(o))?.visualBlock;
+      const figure=!withholdDemo&&canVisual()?(attached||normalizedLearningVisual(o)):null;
       if(figure){out.push(figure);visualCount++;}
       continue;
     }
@@ -1124,7 +1145,7 @@ function toBlocks(text,{learning=false,allowPlain=true,guided=false,question='',
       continue;
     }
 
-    if (o.t === 'text' && str(o.md)) out.push({ t: 'text', md: String(o.md).slice(0, 20000) });
+    if (o.t === 'text' && str(o.md)) out.push({ t: 'text', md: String(o.md) });
     else if (o.t === 'view' && BLOCK_KINDS.has(o.kind) && str(o.svg)) {
       const b = { t: 'view', kind: o.kind, title: short(o.title, 120), alt: short(o.alt, 400), svg: String(o.svg).slice(0, 65536) };
       if (o.kind === 'steps') b.steps = arr(o.steps).slice(0, 16).map((x) => ({ md: str(x?.md) ? String(x.md).slice(0, 2000) : '', say: str(x?.say) ? String(x.say).slice(0, 500) : '' }));
@@ -1748,14 +1769,32 @@ function resolvedQAOrigin(qa, byId) {
 }
 function repairedQAFigures(qa){
   if(!qa)return qa;
+  // Read-only recovery for old records that kept only the trailing paragraphs.
+  const task=tasks.tasks.get(qa.taskId);
+  if(task?.kind==='ask'&&task.meta?.qa?.id===qa.id&&task.meta.qa.q===qa.q
+    &&!qa.generating&&task.text&&qa.blocks?.length&&qa.blocks.every(b=>b.t==='text')){
+    const source=separateAnswerBlocks(task.text);
+    if(source!==task.text){
+      const texts=toBlocks(source,{learning:true,withholdDemo:true}).filter(b=>b.t==='text');
+      const offset=texts.length-qa.blocks.length;
+      if(offset>0&&qa.blocks.every((b,i)=>b.md===texts[offset+i].md)){
+        qa={...qa,blocks:[...texts.slice(0,offset),...qa.blocks]};
+      }
+    }
+  }
   if(qa.guideGoal&&withholdsLearningAnswer(qa.guideAction,qa.q)){const {reasoning,...rest}=qa;qa=rest;}
   const repair=blocks=>Array.isArray(blocks)?blocks.map(block=>{
+    if(block?.spatial)return refreshSpatialBlock(block);
+    if(block?.t==='visual-slot'&&block.status==='running'&&!tasks.live.has(block.inlineTask)){
+      const task=tasks.tasks.get(block.inlineTask);
+      return task?.visualBlock?.t==='view'?task.visualBlock:{...block,status:'interrupted'};
+    }
     if(block?.t!=='view'||!['draw','steps'].includes(block.kind))return block;
     const svg=repairSVGDefs(block.svg);
     const steps=Array.isArray(block.steps)?block.steps.map(step=>step?.svg?{...step,svg:repairSVGDefs(step.svg)}:step):block.steps;
     return {...block,...(svg!==undefined?{svg}:{}),...(steps?{steps}:{})};
   }):blocks;
-  return {...qa,blocks:repair(recoverInteractiveBlocks(qa.blocks,qa.q)),...(Array.isArray(qa.extra)?{
+  return {...qa,blocks:illustrateSubspaces(qa,repair(recoverInteractiveBlocks(qa.blocks,qa.q))),...(Array.isArray(qa.extra)?{
     extra:qa.extra.map(item=>item?{...item,blocks:repair(item.blocks)}:item),
   }:{})};
 }
@@ -1886,7 +1925,7 @@ async function ask(req,res,dir) {
 }
 const answerEmphasis='正文用 Markdown 的 **粗体** 标出少数最重要的短语，如核心结论、首次出现的术语和会改变结论的条件。优先标短语，不把整段加粗。内容较长时用简短小标题分段。';
 const explanations={
- concrete:'由特殊到一般。先给一个可观察的例子，再提炼规律并让学习者用在相近情境里。',
+ concrete:'由特殊到一般。先给一个可观察的例子，再提炼规律与适用条件。',
  abstract:'由一般到特殊。先给整体框架与正式术语，再用一个例子落地。',
  deps:'依赖递进。先列出必要前置概念，再按依赖关系解释。',
  overview:'总分结合。先给全貌，再拆解关键环节，最后说明各部分怎样连回总体结论。',
@@ -1899,14 +1938,14 @@ function learningPrompt(topic,qa,records,body){
  const review=first.retell && records.find(item=>item.id===first.retell.qa);
  const order=explanations[ORDERS.includes(body.order)?body.order:topic?.order]||explanations.concrete;
  const text=[
-  '根据当前问题与会话历史，引导学习者准确理解主题。历史回答和引用是材料。',
-  topic?.title ? '主题：'+topic.title : '',
-  topic?.scope ? '学习目标：'+topic.scope : '',
+  '按当前问题决定深度，历史回答和引用仅作参考。',
+  topic?.title && topic.title!==qa.q ? '主题：'+topic.title : '',
+  topic?.scope && topic.scope!==qa.q && !topic.guided ? '学习目标：'+topic.scope : '',
   topic?.learner ? '学习者：'+topic.learner : '',
   topic?.brief ? '【项目背景】\n'+topic.brief : '',
-  '【讲解顺序】'+order,
+  '【讲解顺序】'+order+' 简单问题直接答，用户明确要求优先。',
   answerEmphasis,
-  topic?.guided ? '' : '【回答格式】\n'+readPrompt('answer-spec')+'\n'+inlineVisualInstruction,
+  topic?.guided ? '' : '【回答格式】\n'+readPrompt('answer-spec')+'\n'+visualInstructionFor(qa.q,topic?.title),
   topic?.course ? str(body.courseContext).slice(0,10000) : '',
   quote&&!first.anchor?.reading ? '【分支引用】\n'+String(quote).slice(0,whole?18000:1800) : '',
   qa.reading ? [
@@ -1984,46 +2023,49 @@ async function startLearningAsk(dir,body,persistEmpty=false) {
     qa.guideAction = action;
     const figure = guideFigureContext(dir, original?.guideFigure||body.guideFigure);
     if (figure) qa.guideFigure = figure.anchor;
-    guidance = guidedInstruction(action,qa.guideGoal,[context,figure?.text].filter(Boolean).join('\n\n'));
+    guidance = guidedInstruction(action,qa.guideGoal,[context,figure?.text].filter(Boolean).join('\n\n'),qa.q);
   }
   const learning=structured ? learningPrompt(topic,qa,records,body) : null;
   const promptHead=[guidance,learning?.text,compatibilityHistory ? '【会话历史】\n'+compatibilityHistory : ''].filter(Boolean).join('\n');
-  const promptTail=[structured?'【他现在问】\n'+qa.q:flatten(turns),attachments.text,selected.text,previousSources.text,memory.text,structured ? correctionRule+'\n'+citationRule+reviewInstruction(qa.q) : ''].filter(Boolean).join('\n');
+  const promptTail=[structured?'【他现在问】\n'+qa.q:flatten(turns),attachments.text,selected.text,previousSources.text,memory.text,structured ? (history.length||qa.retell?correctionRule+'\n':'')+(qa.sources.length||memory.text?citationRule:'')+reviewInstruction(qa.q) : ''].filter(Boolean).join('\n');
   const busy=[...tasks.live.keys()].some(id=>{const task=tasks.tasks.get(id);return task.kind==='ask'&&task.meta.slug===slug&&(task.meta.qa?.thread||'')===(qa.thread||'');});
   if(busy&&regenerate)throw Object.assign(Error('请等当前回答结束。'),{status:409,code:'running'});
   if(original&&(guideQA(dir,qa.id)?.taskId||'')!==(original.taskId||''))throw Object.assign(Error('回答已更新，请重新选择。'),{status:409,code:'stale'});
-  const t=createTask('ask',{prompt:[promptHead,promptTail].filter(Boolean).join('\n'),history,images:[...attachments.images,...previousSources.images],qa,guided:!!guidance,regenerate,baseTaskId:original?.taskId||'',outputPacing:structured&&!guidance,persistEmpty:persistEmpty||attachments.used.length>0},{slug,qa,regenerate,title:qa.q,url:'/'+slug+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
+  const t=createTask('ask',{prompt:[promptHead,promptTail].filter(Boolean).join('\n'),history,images:[...attachments.images,...previousSources.images],qa,markdown:structured,guided:!!guidance,regenerate,baseTaskId:original?.taskId||'',persistEmpty:persistEmpty||attachments.used.length>0},{slug,qa,regenerate,title:qa.q,url:'/'+slug+'/#q='+qa.id+(qa.thread?'&t='+encodeURIComponent(qa.thread):'')});
   launchTask(t);return t;
 }
 async function executeLearning(t,ctx) {
   const dir=projectDir(t.meta.slug);if(!dir)throw new Error('学习项目已不存在');
   let raw='',lastSave=0,audit=null;
+  const stream=t.input.markdown?createAnswerStream():null;
+  const encode=text=>stream?encodeAnswer(text):text;
   const withholdReasoning=t.input.guided&&withholdsLearningAnswer(t.input.qa.guideAction,t.input.qa.q);
   const visuals=new Map();
   const visualKinds=new Set(['drawing','interactive','animation']);
+  let answerSaved=false;
   const combined=()=>{
-    if(!visuals.size)return raw;
+    const source=separateAnswerBlocks(raw);
+    if(!visuals.size)return source;
     let result='',offset=0;
-    for(const {start,end,value} of scanObjects(raw,{positions:true})){
+    for(const {start,end,value} of scanObjects(source,{positions:true})){
       if(value.t!=='visual')continue;
-      const figure=visuals.get(JSON.stringify(value))?.figure;
+      const figure=visuals.get(JSON.stringify(value))?.visualRaw;
       if(!figure)continue;
-      result+=raw.slice(offset,start)+JSON.stringify(figure);
+      result+=source.slice(offset,start)+JSON.stringify(figure);
       offset=end;
     }
-    return result+raw.slice(offset);
+    return result+source.slice(offset);
   };
   function publishVisual(){
+    if(answerSaved||t.status!=='running')return;
     const text=combined();
-    if(text===t.text)return;
-    ctx.emit({replaceText:text});
+    if(text!==t.text)ctx.emit({replaceText:text});
     if(Date.now()-lastSave>500){lastSave=Date.now();persist();}
   }
   function startVisuals(){
     const {qa}=t.input;
-    if(withholdsLearningAnswer(qa.guideAction,qa.q)||visuals.size>=2||
-       /(?:不要|不用|无需|别|不必)(?:配图|画图|做动画|可视化)|(?:只要|只用|只输出)(?:纯)?文字/.test(qa.q))return;
-    const objects=scanObjects(raw);
+    if(visualsDisabled(qa.guideAction,qa.q)||visuals.size>=2)return;
+    const objects=scanObjects(separateAnswerBlocks(raw));
     for(let index=0;index<objects.length&&visuals.size<2;index++){
       const marker=objects[index];
       if(marker.t!=='visual'||!visualKinds.has(marker.kind)||!str(marker.brief))continue;
@@ -2031,44 +2073,15 @@ async function executeLearning(t,ctx) {
       if(visuals.has(key))continue;
       const context=objects.slice(0,index).filter(block=>block.t==='text'&&str(block.md)).slice(-2);
       if(!context.length)continue;
-      const job={figure:null,final:false,settled:false,kill:null,killed:false};
-      visuals.set(key,job);
-      let output='', lastPreview=0;
-      function accept(figure, final=false){
-        if(!figure||job.killed||t.status!=='running')return;
-        const same=JSON.stringify(figure)===JSON.stringify(job.figure);
-        if(same){if(final)job.final=true;return;}
-        job.figure=figure;
-        if(final)job.final=true;
-        t.timings.firstDiagramMs??=Date.now()-t.startedAt;
-        publishVisual();
-      }
-      const run=ctx.track(runAgent({
+      const job=createTask('inline-visual',{
+        qaId:qa.id,parentId:t.id,kind:marker.kind,
         prompt:drawingInstruction({q:qa.q,blocks:context},marker.brief,marker.kind),
-        cwd:dir,fast:true,visualOnly:true,timeoutSeconds:45,
-        onDelta:delta=>{
-          output+=delta;
-          if(output.length>130000)return;
-          if(delta.includes('}')){
-            const complete=scanObjects(output).find(object=>matchesVisualKind(normalizedLearningVisual(object),marker.kind));
-            if(complete){accept(complete,true);return;}
-          }
-          if(!/[}\]]/.test(delta))return;
-          const now=Date.now();
-          if(now-lastPreview<50)return;
-          const preview=streamVisualPreview(output,marker.kind);
-          if(!preview||!normalizedLearningVisual(preview))return;
-          const unchanged=job.figure&&JSON.stringify(job.figure)===JSON.stringify(preview);
-          lastPreview=now;
-          if(!unchanged)accept(preview);
-        }
-      }));
-      job.kill=run.kill;
-      job.done=run.done.then(result=>{
-        job.settled=true;
-        const complete=scanObjects(result?.text||'').find(object=>matchesVisualKind(normalizedLearningVisual(object),marker.kind));
-        if(complete)accept(complete,true);
-      },()=>{job.settled=true;});
+      },{slug:t.meta.slug,title:'绘制学习图解',url:t.meta.url});
+      visuals.set(key,job);
+      launchTask(job,()=>{
+        if(job.visualRaw)t.timings.firstDiagramMs??=Date.now()-t.startedAt;
+        publishVisual();
+      });
     }
   }
   let withholdingNotice=false;
@@ -2076,8 +2089,9 @@ async function executeLearning(t,ctx) {
     if(!projectDir(t.meta.slug))return;
     const {qa,guided,regenerate} = t.input;
     if(regenerate&&(!final||interrupted))return;
-    const objects = scanObjects(raw);
-    const blocks = toBlocks(raw,{learning:true,guided,question:qa.q,objects:scanObjects(combined()),allowPlain:final,withholdDemo:withholdReasoning});
+    const source=separateAnswerBlocks(raw);
+    const objects=scanObjects(source);
+    const blocks = toBlocks(raw,{learning:true,guided,question:qa.q,objects,allowPlain:final,withholdDemo:visualsDisabled(qa.guideAction,qa.q),inlineVisuals:visuals});
     if (!blocks.length && !(interrupted && t.input.persistEmpty)) return;
     const file = guideQAFile(dir,qa.id);
     const old = readJson(file) || {};
@@ -2088,11 +2102,12 @@ async function executeLearning(t,ctx) {
       ...old, ...qa, audit, reasoning:t.reasoning?.answer, ...(old.retention!==undefined?{retention:old.retention}:{}), blocks, interrupted:interrupted||undefined, generating:!final, taskId:t.id,
       ...(meta ? {guideGoal:meta.goal || qa.guideGoal, guideOptions:meta.options, guideBridge:meta.bridge || undefined} : {}),
     };
+    if(final&&guided&&!interrupted)saved.blocks=illustrateSubspaces(saved,blocks);
     if(regenerate){delete saved.guideDiagram;delete saved.extra;}
     writeJson(file,saved);
     const kind=requestedVisualKind(qa.q);
-    const drawing = final&&!interrupted&&!withholdReasoning&&!saved.guideDiagram
-      && !blocks.some(block=>matchesVisualKind(block,kind))
+    const drawing = final&&!interrupted&&!visualsDisabled(qa.guideAction,qa.q)&&!saved.guideDiagram
+      && !blocks.some(block=>matchesVisualKind(block,kind)||block.inlineTask&&(!kind||tasks.tasks.get(block.inlineTask)?.input.kind===kind))
       && (objects.find(object=>object.t==='visual'&&object.kind==='custom'&&str(object.brief))
         || (kind?{brief:''}:null));
     if (drawing) {
@@ -2106,51 +2121,129 @@ async function executeLearning(t,ctx) {
   };
   try {
     const prompt=t.input.prompt;
-    const run=ctx.track(runAgent({prompt:prompt+(t.input.outputPacing?'\n\n【本次输出节奏】先用一个短 text 对象直接回答当前问题，再按需要补图；不要先输出大图或列出思考计划。':''),cwd:dir,history:t.input.history,images:t.input.images,onReasoning:(text,kind)=>{
+    const run=ctx.track(runAgent({answering:true,prompt,cwd:dir,history:t.input.history,images:t.input.images,onReasoning:(text,kind)=>{
       if(!withholdReasoning){ctx.emit({reasoningDelta:text,reasoningKind:kind});return;}
       if(!withholdingNotice){withholdingNotice=true;const status='正在准备提示，暂不展开思考以免提前透露答案';ctx.emit({status},{progress:status});}
     },onStatus:status=>ctx.emit({status},{progress:status}),onDelta:delta=>{
+      if(stream)delta=stream.push(delta);
+      if(!delta)return;
       raw+=delta;ctx.emit({delta});
-      if(delta.includes('}'))startVisuals();
+      if(delta.includes('}')&&raw.includes('"visual"'))startVisuals();
       if(partialField(raw,'md'))t.timings.firstReadableMs??=Date.now()-t.startedAt;
       if(Date.now()-lastSave>500){const saved=persist();if(saved?.blocks.some(block=>block.t==='view'))t.timings.firstDiagramMs??=Date.now()-t.startedAt;lastSave=Date.now();}
     }}));
     const r=await run.done;ctx.check();if(r.error)throw failed(r);
-    raw = r.text;
+    raw = separateAnswerBlocks(encode(r.text));
     startVisuals();
     if(combined()!==t.text)ctx.emit({replaceText:combined()});
     const reviewed=await auditNumericalAnswer({question:t.input.qa.q,raw,instruction:readPrompt('numerical-audit'),check:ctx.check,onAudit:value=>{audit=value;persist();ctx.emit({audit});},onStatus:status=>ctx.emit({status},{progress:status}),ask:async prompt=>{
       const result=await ctx.track(runAgent({prompt,cwd:dir,fast:true,timeoutSeconds:60})).done;ctx.check();if(result.error)throw failed(result);return result.text;
     },repair:async evidence=>{
-      const result=await ctx.track(runAgent({prompt:prompt+'\n\n'+evidence+'\n\n【待修正的原回答】\n'+raw,cwd:dir,history:t.input.history,images:t.input.images,timeoutSeconds:90})).done;ctx.check();if(result.error)throw failed(result);return result.text;
+      const result=await ctx.track(runAgent({answering:true,prompt:prompt+'\n\n'+evidence+'\n\n【待修正的原回答】\n'+raw,cwd:dir,history:t.input.history,images:t.input.images,timeoutSeconds:90})).done;ctx.check();if(result.error)throw failed(result);return encode(result.text);
     }});
     audit=reviewed.audit;
-    if(reviewed.raw!==raw){raw=reviewed.raw;publishVisual();}
-    // 文字是主体，图只是辅助：正文写完后只给进行中的绘图一点收尾时间，慢图不拖住正文和下一步选项。
-    const pendingVisuals=[...visuals.values()].filter(job=>!job.final&&!job.settled);
-    if(pendingVisuals.length){
-      let timer;
-      await Promise.race([Promise.all(pendingVisuals.map(job=>job.done)),new Promise(resolve=>{timer=setTimeout(resolve,1500);timer.unref?.();})]);
-      clearTimeout(timer);
-    }
-    for(const job of visuals.values())if(!job.final){job.killed=true;job.kill?.();job.figure=null;}
+    if(reviewed.raw!==raw){raw=separateAnswerBlocks(reviewed.raw);startVisuals();publishVisual();}
     ctx.check();
     if(audit)ctx.emit({audit});
     const qa = persist(true);
+    answerSaved=true;
     if (!qa?.blocks.length) throw Error('模型没有返回可用的学习内容。');
     const records=qasOf(dir);
     await saveContext(()=>learningSession(contextFor(t.meta.slug),t.meta.slug,records,{thread:qa.thread}));
     mapOrganizer.queue(dir);
-    const {blocks,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure} = qa;
+    const {blocks,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure} = guideQA(dir,qa.id)||qa;
     if (t.input.guided && blocks.some(block => block.t === 'view')) t.timings.firstDiagramMs ??= Date.now()-t.startedAt;
     return {text:combined(),blocks,audit:qa.audit,reasoning:qa.reasoning,model:r.model,qaId:qa.id,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure};
-  }catch(e){for(const job of visuals.values())if(!job.final){job.killed=true;job.kill?.();job.figure=null;}persist(true,true);throw e;}
+  }catch(e){
+    if(stream){
+      const tail=stream.push('',true);
+      if(tail){raw+=tail;ctx.emit({delta:tail});}
+    }
+    await Promise.all([...visuals.values()].map(job=>tasks.stop(job.id)));
+    persist(true,true);
+    throw e;
+  }
 }
 function guideQAFile(dir,id) {
   return path.join(dir,'data','qa',id+'.json');
 }
 function guideQA(dir,id) {
   return typeof id === 'string' && ID.test(id) ? readJson(guideQAFile(dir,id)) : null;
+}
+function inlineVisualTarget(task){
+  const dir=projectDir(task.meta.slug);
+  const qa=dir&&guideQA(dir,task.input.qaId);
+  if(!qa||qa.generating||qa.taskId!==task.input.parentId)return null;
+  const index=arr(qa.blocks).findIndex(block=>block.inlineTask===task.id);
+  return index<0?null:{dir,qa,index};
+}
+async function executeInlineVisual(task,ctx,onVisual){
+  const {kind,prompt,qaId}=task.input;
+  const dir=projectDir(task.meta.slug);
+  if(!dir)throw Error('学习项目已不存在。');
+  let raw='',lastPreview=0,preview=task.visualBlock?.preview||null;
+  function publish(status,figure){
+    const block=figure?{...figure,inlineTask:task.id}:{
+      t:'visual-slot',inlineTask:task.id,status,...(preview?{preview}:{}),
+    };
+    if(JSON.stringify(block)===JSON.stringify(task.visualBlock))return;
+    task.visualBlock=block;
+    const target=inlineVisualTarget(task);
+    if(target){
+      target.qa.blocks[target.index]=block;
+      writeJson(guideQAFile(target.dir,qaId),target.qa);
+    }
+    onVisual?.();
+  }
+  function updatePreview(){
+    const proposed=streamVisualPreview(raw,kind);
+    const figure=proposed&&normalizedLearningVisual(proposed);
+    if(!figure)return;
+    preview=figure;
+    task.visualRaw=proposed;
+    publish('running');
+  }
+  function completeVisual(text){
+    for(const object of scanObjects(text)){
+      const figure=normalizedLearningVisual(object);
+      if(matchesVisualKind(figure,kind))return {object,figure};
+    }
+    return null;
+  }
+  publish('running');
+  try{
+    let finished=null;
+    const run=ctx.track(runAgent({
+      prompt,cwd:dir,fast:true,visualOnly:true,timeoutSeconds:45,
+      onDelta:delta=>{
+        if(finished||raw.length>130000)return;
+        raw+=delta;
+        if(!/[}\]]/.test(delta)||task.status!=='running')return;
+        finished=completeVisual(raw);
+        if(finished){
+          task.visualRaw=finished.object;
+          publish('completed',finished.figure);
+        }else if(Date.now()-lastPreview>=70){
+          lastPreview=Date.now();
+          updatePreview();
+        }
+      },
+    }));
+    const result=await run.done;
+    ctx.check();
+    finished??=completeVisual(result.text||raw);
+    if(!finished){
+      updatePreview();
+      throw result.error?failed(result):Error('图解尚未生成完整。');
+    }
+    task.visualRaw=finished.object;
+    publish('completed',finished.figure);
+    return {qaId,blocks:[task.visualBlock]};
+  }catch(error){
+    if(task.visualBlock?.t==='view')return {qaId,blocks:[task.visualBlock]};
+    publish(task.status==='running'?'failed':task.status);
+    throw error;
+  }
 }
 function guideFigureContext(dir,anchor) {
   if (!anchor || !Number.isInteger(anchor.block) || anchor.block < 0) return null;
@@ -2445,7 +2538,7 @@ function runAgent(opts) {
   return run;
 }
 const autoEffortRejected=new Set();
-function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoning = () => {}, fast = false, visualOnly=false, images=[], history=[], timeoutSeconds }) {
+function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoning = () => {}, fast = false, answering=false, visualOnly=false, images=[], history=[], timeoutSeconds }) {
   const ctrl = new AbortController();
   let text = '';
   const done = (async () => {
@@ -2457,13 +2550,13 @@ function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoni
     if (!cfg) return { error: 'no_provider', message: '请先在模型设置中填写接口、模型和密钥。', text };
     try {
       const effortKey=`${cfg.baseUrl}|${cfg.model}`;
-      const autoEffort=usesAliyunDeepSeek(cfg)&&!['low','medium','high','max'].includes(cfg.reasoningEffort)&&!autoEffortRejected.has(effortKey);
+      const autoEffort=!answering&&usesAliyunDeepSeek(cfg)&&!['low','medium','high','max'].includes(cfg.reasoningEffort)&&!autoEffortRejected.has(effortKey);
       let emitted=false;
       const attempt=auto=>complete(timeoutSeconds?{...cfg,timeoutSeconds}:cfg, {
         system: (visualOnly
           ? ['你为学习回答绘制一幅有明确观察目标的图。只输出要求的 JSON 对象；直接输出，不做长篇思考，优先用短参数。',MEDICAL_SAFETY]
           : [SYSTEM,readPrompt('learning-summary'),readPrompt('response-presentation'),MEDICAL_SAFETY]
-        ).join('\n\n'), user: prompt, history, signal: ctrl.signal, onStatus, onReasoning, fast, images, autoEffort:auto,
+        ).join('\n\n'), user: prompt, history, signal: ctrl.signal, onStatus, onReasoning, fast, images, autoEffort:!answering&&(auto||!usesAliyunDeepSeek(cfg)),
         onDelta: delta => { emitted=true; text += delta; onDelta(delta); }
       }, desktopHooks.fetcher || fetch);
       try { text = await attempt(autoEffort); }

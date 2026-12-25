@@ -1,3 +1,4 @@
+export {separateAnswerBlocks} from './model-output.mjs';
 // Interactive documents are data. Only the sandboxed preview may execute them.
 import {lessonVisual} from './lesson-visuals.mjs';
 export {streamVisualPreview} from './visual-stream.mjs';
@@ -39,7 +40,7 @@ export function learningVisualBlock(value){
  if(value?.t!=='view'||retiredLearningVisual(value))return null;
  if(value.kind==='demo')return quickDemo(value);
  if(value.kind==='html')return interactiveBlock(value);
- if(value.kind==='plot')return lessonVisual(value);
+ if(['rankOne','normalPlane','plot'].includes(value.kind))return lessonVisual(value);
  if(value.kind==='space')return lessonVisual(value);
  if(value.kind==='scene'){
   // Reject scenes where the only job of shapes is to contain text and connect the labels.
@@ -114,6 +115,12 @@ export function wantsInteractive(question='') {
  return /互动|交互|可(?:以)?点击|滑块|拖动|动画|仿真|模拟器/.test(question)
   &&!/(?:只看|只要|只输出|只展示).{0,12}(?:源码|代码)|(?:不要|无需)运行/.test(question);
 }
+export function visualsDisabled(action,question=''){
+ const text=String(question).trim();
+ return withholdsVisual(action,text)
+  ||/(?:不要|不用|无需|别|不必)\s*(?:配图|画图|加图|做动画|生成动画|可视化)(?:$|[，。！？；,.!?;\s])/.test(text)
+  ||/(?:只要|只用|只输出)\s*(?:纯)?(?:文字|文本|源码|代码)/.test(text);
+}
 export function requestedVisualKind(question=''){
  const text=String(question);
  if(withholdsVisual('',text)||/^(?:请|帮我)?\s*(?:翻译|润色|校对|抄写|改写)/.test(text)
@@ -144,4 +151,33 @@ export function recoverInteractiveBlocks(blocks,question) {
   found=true;const before=block.md.slice(0,match.index).trim(),after=block.md.slice(match.index+match[0].length).trim();
   return [...(before?[{...block,md:before}]:[]),page,...(after?[{...block,md:after}]:[])];
  });
+}
+
+// Add explicitly labelled, independent examples only to conceptual overviews.
+export function illustrateSubspaces(qa,blocks){
+ if(!Array.isArray(blocks)||!qa?.q||qa.thread||qa.interrupted||qa.generating||qa.reading||
+    visualsDisabled(qa.guideAction,qa.q)||!/四(?:大|个)(?:基本)?子空间|four fundamental subspaces/i.test(qa.q)||
+    /简短|简述|简答|一句|不要|不用|无需|不画|纯文本|仅|只|求解|计算|[0-9]|[=＝]/.test(qa.q))return blocks;
+ const count=blocks.filter(b=>b.t==='view'||b.t==='visual-slot').length;
+ if(count>=2)return blocks;
+ const body=blocks.filter(b=>b.t==='text').map(b=>b.md).join('\n');
+ if(!['行空间','列空间','零空间','左零空间'].every(term=>body.includes(term)))return blocks;
+ const result=[...blocks];
+ if(!count){
+  const index=result.findIndex(b=>b.t==='text'&&/正交|垂直/.test(b.md));
+  if(index>=0){
+   const original=result[index];
+   const boundary=original.md.indexOf('\n\n',original.md.search(/正交|垂直/));
+   const plane=lessonVisual({kind:'normalPlane',normal:[1,2,3],subspaces:true,title:'几何示例 · 行空间由 (1, 2, 3) 张成，零空间是与它垂直的平面'});
+   const head=original.md.slice(0,boundary);
+   if(boundary>0&&!/~~~|```/.test(head)&&head.split('$$').length%2===1){
+    result.splice(index,1,{...original,md:head},plane,{t:'text',md:original.md.slice(boundary+2)});
+   }else result.splice(index+1,0,plane);
+  }
+ }
+ if(!result.some(b=>b.paired||b.kind==='html'&&!b.spatial)){
+  result.push(lessonVisual({kind:'rankOne',matrix:[[2,0],[0,0]],r:2.3,n:.9,
+   title:'换一个二维例子 · A = diag(2, 0)',alt:'拖动第二个滑块，比较输入与输出。'}));
+ }
+ return result;
 }

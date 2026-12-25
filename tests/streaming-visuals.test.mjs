@@ -141,7 +141,7 @@ test('scene controls accept four parameters and keep the teaching palette', () =
   assert.match(visualInstruction, /a、b、c、d/);
   assert.match(visualInstruction, /orange/);
   assert.match(drawingInstruction({}, '', 'interactive'), /可拖拽旋转的 space/);
-  assert.match(inlineVisualInstruction, /文字是主体/);
+  assert.match(inlineVisualInstruction, /正常提问也主动配图.*在相关段落之后另起一行/);
   assert.match(inlineVisualInstruction, /"t":"visual"/);
   assert.equal(requestedVisualKind('帮我看空间结构'), '');
   assert.equal(requestedVisualKind('画一个函数图像'), 'drawing');
@@ -215,13 +215,99 @@ test('a streamed scene accumulates shapes while prose continues and ends as an i
   assert.match(final.blocks[1].html, /addEventListener/);
 });
 
-test('the learning page places a placeholder where a figure request was made', async () => {
+test('the learning page shows actual visual content without a waiting panel', async () => {
   const template = await fs.readFile(new URL('../src/engine/template.html', import.meta.url), 'utf8');
-  assert.match(template, /view-fig v-pending/);
-  assert.match(template, /正在绘图/);
+  assert.doesNotMatch(template, /v-pending|正在绘图|停止绘图|diagram-pending|取消画图/);
   assert.match(template, /streamVisualPreview/);
-  assert.match(template, /\.view-fig\.v-draw, \.view-fig\.v-chart, \.view-fig\.v-pending \{ background: #fff;/);
-  assert.ok(template.includes('"t"\\s*:\\s*"(?:view|visual)"'), 'an inline drawing object also gets a placeholder while it streams');
+  assert.match(template, /b.preview \? blockHTML\(b.preview,key\) : ''/);
+  assert.doesNotMatch(template, /配图与演示|data-guide-draw-add|learning-visual-menu/);
+});
+
+test('an ordinary chat question can automatically interleave geometry and a linked matrix demo', async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-auto-visual-'));
+  const question='讲讲矩阵的四大基本子空间';
+  assert.equal(requestedVisualKind(question),'');
+  await fs.mkdir(path.join(root,'sample'));
+  await fs.writeFile(path.join(root,'sample','topic.json'),JSON.stringify({slug:'sample',title:'基本子空间',guided:true}));
+  const modelCalls=[];
+  const projection={
+    t:'view',kind:'space',title:'行空间与零空间的正交关系',
+    items:[
+      {type:'polygon',points:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],fill:'orange'},
+      {type:'vector',to:[0,0,1],color:'blue',label:'行空间'},
+    ],
+  };
+  const mapping={
+    t:'view',kind:'scene',title:'输入空间与输出空间',
+    controls:[{id:'a',label:'有效输入 x₁',min:-3,max:3,value:2.3},{id:'b',label:'零空间分量 x₂',min:-3,max:3,value:.9}],
+    items:[
+      {type:'axes',x:150,y:150,w:240},{type:'axes',x:470,y:150,w:240},
+      {type:'circle',x:150,y:150,bind:{x:'150+30*a',y:'150-30*b'}},
+      {type:'circle',x:470,y:150,bind:{x:'470+15*(2*a)'}},
+      {type:'text',x:150,y:285,text:'x = ',bind:{value:['a','b']}},
+      {type:'text',x:470,y:285,text:'Ax = ',bind:{value:['2*a','0']}},
+    ],
+  };
+  const engine=await startLearningEngine({
+    root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'})},
+    fetcher:async(_,options)=>{
+      const prompt=JSON.parse(options.body).messages.at(-1).content;
+      if(prompt.startsWith(drawingPrefix)){
+        modelCalls.push(prompt);
+        return response(prompt.includes('绘图重点：画垂直于平面')?projection:mapping);
+      }
+      if(prompt.includes('【他现在问】\n'+question))return response(
+        text('行空间是零空间的正交补。'),
+        {t:'visual',kind:'drawing',brief:'画垂直于平面的方向'},
+        text('换用 A = diag(2, 0) 看输入与输出。'),
+        {t:'visual',kind:'interactive',brief:'并排展示输入和输出。滑块分别改变 x₁ 与 x₂。'},
+        text('只移动第二个滑块时，输出保持不变。'),
+      );
+      return response(text('一个标量是单个数。'));
+    },
+  });
+  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:50});});
+  async function ask(question,id){
+    const reply=await fetch(engine.origin+'/sample/api/ask',{
+      method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},
+      body:JSON.stringify({question,qa:{id}}),
+    });
+    assert.ok(reply.ok);
+    const result=(await reply.text()).trim().split('\n').map(JSON.parse).at(-1);
+    assert.ok(result.done,JSON.stringify(result));
+    for(const block of result.blocks.filter(block=>block.t==='visual-slot')){
+      const task=await fetch(engine.origin+'/api/tasks/'+block.inlineTask+'/stream');
+      assert.ok((await task.text()).trim().split('\n').map(JSON.parse).at(-1).done);
+    }
+    return (await (await fetch(engine.origin+'/sample/api/doc?path=qa/'+id)).json()).data.blocks;
+  }
+  const blocks=await ask(question,'autovisual');
+  assert.deepEqual(blocks.map(block=>block.title||block.md),[
+    '行空间是零空间的正交补。','行空间与零空间的正交关系',
+    '换用 A = diag(2, 0) 看输入与输出。','输入空间与输出空间','只移动第二个滑块时，输出保持不变。',
+  ]);
+  const script=blocks[3].html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const inputs=[['a','2.3'],['b','0.9']].map(([parameter,value])=>({
+    dataset:{parameter},value,previousElementSibling:{},addEventListener(_type,listener){this.change=listener;},
+  }));
+  const targets=new Map();
+  vm.runInNewContext(script,{document:{
+    querySelectorAll:()=>inputs,
+    querySelector:selector=>{
+      if(!targets.has(selector))targets.set(selector,{setAttribute(name,value){this[name]=value;}});
+      return {firstElementChild:targets.get(selector)};
+    },
+  }});
+  const node=id=>targets.get('[data-shape="'+id+'"]');
+  assert.equal(node(4).textContent,'x = (2.3, 0.9)');
+  assert.equal(node(5).textContent,'Ax = (4.6, 0)');
+  inputs[1].value='-1.5';inputs[1].change();
+  assert.equal(node(4).textContent,'x = (2.3, -1.5)');
+  assert.equal(node(5).textContent,'Ax = (4.6, 0)');
+  inputs[0].value='-1';inputs[0].change();
+  assert.equal(node(5).textContent,'Ax = (-2, 0)');
+  assert.deepEqual(await ask('标量是什么意思','plain'),[text('一个标量是单个数。')]);
+  assert.equal(modelCalls.length,2);
 });
 
 test('Aliyun DeepSeek answers start with low reasoning unless the user chose a level', async () => {
@@ -246,7 +332,7 @@ test('Aliyun DeepSeek answers start with low reasoning unless the user chose a l
   assert.equal('reasoning_effort' in bodies[2], false);
 });
 
-test('an endpoint that rejects reasoning_effort is retried once without it and remembered', {timeout: 8000}, async t => {
+test('ordinary answers leave reasoning effort to the model without a low-effort trial', {timeout: 8000}, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yiwen-effort-'));
   await fs.mkdir(path.join(root, 'sample'));
   await fs.writeFile(path.join(root, 'sample', 'topic.json'), JSON.stringify({slug: 'sample', title: '矩阵映射'}));
@@ -291,12 +377,11 @@ test('an endpoint that rejects reasoning_effort is retried once without it and r
   const final = events.at(-1);
   assert.ok(!final.error, JSON.stringify(final));
   assert.match(final.blocks[0].md, /正文照常生成/);
-  assert.equal(questionCalls, 2, 'one rejected attempt, one retry');
-  assert.equal(bodies[0].reasoning_effort, 'low');
-  assert.equal('reasoning_effort' in bodies[1], false);
+  assert.equal(questionCalls, 1);
+  assert.equal('reasoning_effort' in bodies[0], false);
 });
 
-test('a slow drawing is left out instead of holding the finished answer', {timeout: 12000}, async t => {
+test('a late drawing stays inline after the answer completes, survives a stale save and updates in place', {timeout: 12000}, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yiwen-slow-visual-'));
   await fs.mkdir(path.join(root, 'sample'));
   await fs.writeFile(path.join(root, 'sample', 'topic.json'), JSON.stringify({slug: 'sample', title: '矩阵映射', guided: true}));
@@ -346,8 +431,110 @@ test('a slow drawing is left out instead of holding the finished answer', {timeo
   const final = await until(event => event.done);
   const waited = performance.now() - ended;
   assert.ok(waited < 6000, 'the answer did not wait for the unfinished drawing: ' + Math.round(waited) + 'ms');
-  assert.deepEqual(final.blocks.map(block => block.md || block.title), ['零空间的分量不会传到输出。', '拖动滑块观察输出。']);
-  assert.equal(final.blocks.some(block => block.t === 'view'), false, 'an unfinished figure is not saved');
-  assert.equal(drawingSignal?.aborted, true, 'the unfinished drawing was cancelled');
-  await art.end().catch(() => {});
+  assert.deepEqual(final.blocks.map(block => block.md || block.t), ['零空间的分量不会传到输出。', 'visual-slot', '拖动滑块观察输出。']);
+  const slot=final.blocks[1];
+  assert.equal(slot.status,'running');
+  assert.equal(slot.preview.kind,'draw');
+  assert.equal(drawingSignal?.aborted,false);
+  const docURL=engine.origin+'/sample/api/doc?path=qa/slow';
+  const stale=(await (await fetch(docURL)).json()).data;
+  const statusURL=engine.origin+'/api/tasks/'+slot.inlineTask+'/stream';
+  const stream=await fetch(statusURL);
+  await art.send(',{"type":"circle","x":155,"y":170,"r":5,"bind":{"x":"155+40*a"}}],"controls":[{"id":"a","min":-2,"max":2,"value":0.9}]}');
+  await art.end();
+  const events=(await stream.text()).trim().split('\n').map(JSON.parse);
+  assert.ok(events.at(-1).done,JSON.stringify(events.at(-1)));
+  assert.equal((await fetch(docURL,{
+    method:'PUT',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(stale),
+  })).status,200);
+  const {data:updated}=await (await fetch(docURL)).json();
+  assert.deepEqual(updated.blocks.map(block=>block.md||block.title),['零空间的分量不会传到输出。','矩阵映射','拖动滑块观察输出。']);
+  assert.equal(updated.blocks[1].inlineTask,slot.inlineTask);
+  assert.match(updated.blocks[1].html,/data-parameter="a"[^>]+step="any" value="0.9"/);
+});
+
+test('joined text and visual records retain prose in new answers and recover missing history', async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'joined-answer-'));
+  const q='两个方向如何变化？';
+  const first='先看矩阵。\n\n|输入|输出|\n|---|---|\n|x|Ax|';
+  const last='第二个方向改变。';
+  const raw=JSON.stringify(text(first)).slice(0,-1)+',"t":"visual","kind":"drawing","brief":"画出方向"}\n'+JSON.stringify(text(last));
+  const qa={q,id:'older',taskId:'previous',blocks:[text(last)]};
+  await fs.mkdir(path.join(root,'sample/data/qa'),{recursive:true});
+  await fs.mkdir(path.join(root,'_tasks'));
+  await fs.writeFile(path.join(root,'sample/topic.json'),JSON.stringify({slug:'sample',title:q,guided:true}));
+  await fs.writeFile(path.join(root,'sample/data/qa/older.json'),JSON.stringify(qa));
+  await fs.writeFile(path.join(root,'_tasks/previous.json'),JSON.stringify({id:'previous',kind:'ask',status:'done',meta:{qa,slug:'sample'},text:raw}));
+  const engine=await startLearningEngine({
+    root,port:0,provider:{config:()=>({baseUrl:'https://fake.test/v1',model:'test',apiKey:'synthetic'})},
+    fetcher:async(_,options)=>{
+      const prompt=JSON.parse(options.body).messages.at(-1).content;
+      if(prompt.startsWith(drawingPrefix))return response({t:'view',kind:'space',title:'方向',items:[{type:'vector',to:[1,1,0],label:'x'}]});
+      return Response.json({choices:[{message:{content:raw}}]});
+    }
+  });
+  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:50});});
+  const read=async id=>(await (await fetch(engine.origin+'/sample/api/doc?path=qa/'+id)).json()).data.blocks;
+  assert.deepEqual(await read('older'),[text(first),text(last)]);
+  const reply=await fetch(engine.origin+'/sample/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:q,qa:{id:'newer'}})});
+  const result=(await reply.text()).trim().split('\n').map(JSON.parse).at(-1);
+  assert.ok(result.done,JSON.stringify(result));
+  assert.deepEqual(result.blocks.filter(b=>b.t==='text'),[text(first),text(last)]);
+  if(result.blocks[1].inlineTask)await (await fetch(engine.origin+'/api/tasks/'+result.blocks[1].inlineTask+'/stream')).text();
+  assert.deepEqual((await read('newer')).map(b=>b.t),['text','view','text']);
+});
+
+test('compact geometry and matrix instructions produce working local figures',()=>{
+  const plane=learningVisualBlock({t:'view',kind:'normalPlane',normal:[1,2,3],subspaces:true});
+  assert.match(plane.html,/行空间/);
+  assert.match(plane.html,/零空间/);
+  assert.match(plane.html,/<polygon/);
+  const build=matrix=>learningVisualBlock({t:'view',kind:'rankOne',matrix,r:2.3,n:.9});
+  assert.equal(build([[1,0],[0,1]]),null);
+  assert.equal(build([[0,0],[0,0]]),null);
+  assert.equal(learningVisualBlock({t:'view',kind:'normalPlane',normal:[0,0,0]}),null);
+  const controls=['2.3','.9'].map(value=>({value,nextElementSibling:{},addEventListener(type,cb){this.input=cb;}}));
+  const panes=[0,1].map(()=>({p:{},svg:{},querySelector(k){return this[k];}}));
+  const draw=matrix=>vm.runInNewContext(build(matrix).html.match(/<script>([\s\S]*?)<\/script>/)[1],{document:{querySelectorAll:k=>k==='input'?controls:panes}});
+  draw([[2,0],[0,0]]);
+  assert.equal(panes[0].p.textContent,'x = (2.3, 0.9)');
+  assert.equal(panes[1].p.textContent,'Ax = (4.6, 0)');
+  controls[1].value='-1.2';controls[1].input();
+  assert.equal(panes[0].p.textContent,'x = (2.3, -1.2)');
+  assert.equal(panes[1].p.textContent,'Ax = (4.6, 0)');
+  controls[0].value='1';draw([[3,4],[6,8]]);
+  assert.equal(panes[1].p.textContent,'Ax = (5, 10)');
+  assert.match(inlineVisualInstruction,/rankOne/);
+});
+
+test('two translated orthogonal pairs use separate panels and legacy scenes can be refreshed',async()=>{
+  const {refreshSpatialBlock}=await import('../src/core/lesson-visuals.mjs');
+  const items=[
+    {type:'polygon',label:'行空间',points:[[0,0,0],[1,0,0],[0,1,0]]},
+    {type:'segment',label:'零空间',to:[0,0,2]},
+    {type:'polygon',label:'列空间',points:[[9,0,0],[9,1,0],[9,0,1]]},
+    {type:'segment',label:'左零空间',from:[9,0,0],to:[10,0,0]},
+  ];
+  const old={t:'view',kind:'html',spatial:true,html:'<script>const config='+JSON.stringify({items})+';const spaceSvg=old;</script>'};
+  const block=refreshSpatialBlock(old);
+  assert.match(block.html,/输入空间 ℝ³/);
+  assert.match(block.html,/输出空间 ℝ³/);
+  assert.match(block.html,/左零空间 N\(Aᵀ\) · \(1, 0, 0\)/);
+  assert.equal(refreshSpatialBlock(block),block);
+  const svg=spaceSvg({items:[{type:'label',position:[1,2,0],text:'L'},{type:'label',position:[1,2,0],text:'R'}]});
+  const coords=[...svg.matchAll(/<text [^>]*?x="([^"]+)" y="([^"]+)"/g)];
+  assert.equal(coords.length,2);
+  assert.notEqual(coords[0][2],coords[1][2]);
+});
+
+test('subspace overview supplies geometry and playback without overriding user restrictions',async()=>{
+  const {illustrateSubspaces}=await import('../src/core/interactive-blocks.mjs');
+  const q='介绍四大基本子空间';
+  const body=[text('行空间与零空间正交。\n\n列空间与左零空间正交。')];
+  const blocks=illustrateSubspaces({q},body);
+  assert.equal(blocks.filter(b=>b.kind==='html').length,2);
+  assert.match(blocks.at(-1).html,/播放零空间变化/);
+  assert.equal(illustrateSubspaces({q},blocks),blocks);
+  assert.equal(illustrateSubspaces({q:q+'，不要配图'},body),body);
+  assert.equal(illustrateSubspaces({q,guideAction:'hint'},body),body);
 });

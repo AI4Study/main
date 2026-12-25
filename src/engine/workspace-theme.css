@@ -934,7 +934,3 @@ body.chat-sidebar-collapsed .chat-sidebar .chat-new-row > .chat-new { border-rad
 
 .lesson-photo-status{font-size:.875rem;color:var(--ink-2);margin:.35rem 0}
 .lesson-photo-status button{margin-inline-start:.4em}
-
-.learning-visual-menu{display:inline-block;font-size:.875rem;margin:4px 0}
-.learning-visual-menu summary{cursor:pointer;color:var(--ink-2)}
-.learning-visual-menu>div{display:flex;flex-wrap:wrap;gap:4px 14px;padding:5px 0 2px}

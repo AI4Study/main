@@ -9,7 +9,7 @@
  function render(block) {
   if(typeof block?.html!=='string'||!block.html.trim()||block.html.length>120000)return '<p role="status">互动网页未能显示：内容缺失或过长。</p>';
   const aspect=Number.isFinite(block.aspect)?Math.min(1200,Math.max(260,block.aspect)):400;
-  const size=block.compact?'height:auto;aspect-ratio:640 / '+aspect+';min-height:300px;':'height:520px;';
+  const size=block.paired?'height:calc(min(48cqi, 365px) + 212px);min-height:355px;':block.compact?'height:auto;aspect-ratio:640 / '+aspect+';min-height:300px;':'height:520px;';
   return '<iframe class="interactive-page" sandbox="allow-scripts" referrerpolicy="no-referrer" allow="camera \'none\'; microphone \'none\'; geolocation \'none\'; clipboard-read \'none\'; clipboard-write \'none\'" title="'+esc(block.title||'互动演示')+'" srcdoc="'+esc(documentHTML(block.html))+'" style="display:block;width:100%;'+size+'max-width:100%;border:1px solid #e3e9f0;border-radius:12px;background:white;resize:vertical"></iframe>';
  }
  window.InteractivePage={render,documentHTML};

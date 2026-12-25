@@ -409,7 +409,7 @@ test('an explicit animation request gets a playable fallback after a text-only a
     body:JSON.stringify({question:'请做一个摆球运动的动画',qa:{id:'motion'}}),
   }))).at(-1);
   assert.equal(answered.done,true);
-  assert.deepEqual(answered.blocks,[text('摆球从左向右运动。')]);
+  assert.deepEqual(answered.blocks[0],text('摆球从左向右运动。'));
   assert.deepEqual(answered.guideOptions,[]);
   assert.ok(answered.guideDiagram?.taskId);
   const fallback=(await events(await fetch(engine.origin+'/api/tasks/'+answered.guideDiagram.taskId+'/stream'))).at(-1);
