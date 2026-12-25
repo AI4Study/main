@@ -22,7 +22,7 @@ import { standaloneHTML, stripUnsafeSVG } from './standalone.mjs';
 import {repairSVGDefs} from '../core/svg.mjs';
 import {answerHTML,attachLessonImages,selectedAnswersHTML,exportSnapshot,htmlExport,markdownExport,projectFiles,retainedAnswers} from './export.mjs';
 
-import { complete, listProviderModels, safeError } from '../core/provider.mjs';
+import { complete, listProviderModels, safeError, usesAliyunDeepSeek } from '../core/provider.mjs';
 import {discussionLinks,discussionRevision,integrateDiscussion} from '../core/discussion-links.mjs';
 import {answer,learningOrigin,materialContext,citationRule,branchCitationRule,projectMemory,branchInput,saveBranchDraft,acceptBranchDraft,discussionHistory,discussionRecords,discussionRevision as contentRevision} from '../core/workflow-state.mjs';
 import {FileStore} from '../core/files.mjs';
@@ -2031,24 +2031,27 @@ async function executeLearning(t,ctx) {
       if(visuals.has(key))continue;
       const context=objects.slice(0,index).filter(block=>block.t==='text'&&str(block.md)).slice(-2);
       if(!context.length)continue;
-      const job={figure:null};
+      const job={figure:null,final:false,settled:false,kill:null,killed:false};
       visuals.set(key,job);
       let output='', lastPreview=0;
-      function accept(figure){
-        if(!figure||t.status!=='running'||JSON.stringify(figure)===JSON.stringify(job.figure))return;
+      function accept(figure, final=false){
+        if(!figure||job.killed||t.status!=='running')return;
+        const same=JSON.stringify(figure)===JSON.stringify(job.figure);
+        if(same){if(final)job.final=true;return;}
         job.figure=figure;
+        if(final)job.final=true;
         t.timings.firstDiagramMs??=Date.now()-t.startedAt;
         publishVisual();
       }
       const run=ctx.track(runAgent({
         prompt:drawingInstruction({q:qa.q,blocks:context},marker.brief,marker.kind),
-        cwd:dir,fast:true,visualOnly:true,timeoutSeconds:20,
+        cwd:dir,fast:true,visualOnly:true,timeoutSeconds:45,
         onDelta:delta=>{
           output+=delta;
           if(output.length>130000)return;
           if(delta.includes('}')){
             const complete=scanObjects(output).find(object=>matchesVisualKind(normalizedLearningVisual(object),marker.kind));
-            if(complete){accept(complete);return;}
+            if(complete){accept(complete,true);return;}
           }
           if(!/[}\]]/.test(delta))return;
           const now=Date.now();
@@ -2060,10 +2063,12 @@ async function executeLearning(t,ctx) {
           if(!unchanged)accept(preview);
         }
       }));
+      job.kill=run.kill;
       job.done=run.done.then(result=>{
-        const complete=scanObjects(result.text).find(object=>matchesVisualKind(normalizedLearningVisual(object),marker.kind));
-        if(complete)accept(complete);
-      });
+        job.settled=true;
+        const complete=scanObjects(result?.text||'').find(object=>matchesVisualKind(normalizedLearningVisual(object),marker.kind));
+        if(complete)accept(complete,true);
+      },()=>{job.settled=true;});
     }
   }
   let withholdingNotice=false;
@@ -2121,7 +2126,14 @@ async function executeLearning(t,ctx) {
     }});
     audit=reviewed.audit;
     if(reviewed.raw!==raw){raw=reviewed.raw;publishVisual();}
-    await Promise.all([...visuals.values()].map(job=>job.done));
+    // 文字是主体，图只是辅助：正文写完后只给进行中的绘图一点收尾时间，慢图不拖住正文和下一步选项。
+    const pendingVisuals=[...visuals.values()].filter(job=>!job.final&&!job.settled);
+    if(pendingVisuals.length){
+      let timer;
+      await Promise.race([Promise.all(pendingVisuals.map(job=>job.done)),new Promise(resolve=>{timer=setTimeout(resolve,1500);timer.unref?.();})]);
+      clearTimeout(timer);
+    }
+    for(const job of visuals.values())if(!job.final){job.killed=true;job.kill?.();job.figure=null;}
     ctx.check();
     if(audit)ctx.emit({audit});
     const qa = persist(true);
@@ -2132,7 +2144,7 @@ async function executeLearning(t,ctx) {
     const {blocks,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure} = qa;
     if (t.input.guided && blocks.some(block => block.t === 'view')) t.timings.firstDiagramMs ??= Date.now()-t.startedAt;
     return {text:combined(),blocks,audit:qa.audit,reasoning:qa.reasoning,model:r.model,qaId:qa.id,sources,memoryCoverage,knowledge,guideGoal,guideAction,guideOptions,guideBridge,guideDiagram,guideFigure};
-  }catch(e){persist(true,true);throw e;}
+  }catch(e){for(const job of visuals.values())if(!job.final){job.killed=true;job.kill?.();job.figure=null;}persist(true,true);throw e;}
 }
 function guideQAFile(dir,id) {
   return path.join(dir,'data','qa',id+'.json');
@@ -2342,7 +2354,7 @@ async function executeAuxiliary(t,ctx) {
 // ---------- 本机的 AI ----------
 // 模型仅接收拼好的文字材料，不具备文件读取、联网检索或命令执行工具。
 // 返回 { done: Promise<{ text, model } 或 { error, message, text }>, kill }
-const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。你没有读文件和上网的工具，只根据用户消息里的材料回答。';
+const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。你没有读文件和上网的工具，只根据用户消息里的材料回答。直接按规则作答，不要在思考里复述规则或逐字规划输出。';
 const MEDICAL_SAFETY = fs.readFileSync(new URL('../prompts/medical-safety.md', import.meta.url), 'utf8');
 async function settings() { return await (desktopHooks.provider?.configAsync?.() ?? desktopHooks.provider?.config()) || {}; }
 async function providerConfig() {
@@ -2432,6 +2444,7 @@ function runAgent(opts) {
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
+const autoEffortRejected=new Set();
 function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoning = () => {}, fast = false, visualOnly=false, images=[], history=[], timeoutSeconds }) {
   const ctrl = new AbortController();
   let text = '';
@@ -2443,13 +2456,24 @@ function startAgent({ prompt, onDelta = () => {}, onStatus = () => {}, onReasoni
     if(ctrl.signal.aborted)return {error:'cancelled',message:'已停止生成',text};
     if (!cfg) return { error: 'no_provider', message: '请先在模型设置中填写接口、模型和密钥。', text };
     try {
-      text = await complete(timeoutSeconds?{...cfg,timeoutSeconds}:cfg, {
+      const effortKey=`${cfg.baseUrl}|${cfg.model}`;
+      const autoEffort=usesAliyunDeepSeek(cfg)&&!['low','medium','high','max'].includes(cfg.reasoningEffort)&&!autoEffortRejected.has(effortKey);
+      let emitted=false;
+      const attempt=auto=>complete(timeoutSeconds?{...cfg,timeoutSeconds}:cfg, {
         system: (visualOnly
-          ? ['你为学习回答绘制一幅有明确观察目标的图。只输出要求的 JSON 对象。',MEDICAL_SAFETY]
+          ? ['你为学习回答绘制一幅有明确观察目标的图。只输出要求的 JSON 对象；直接输出，不做长篇思考，优先用短参数。',MEDICAL_SAFETY]
           : [SYSTEM,readPrompt('learning-summary'),readPrompt('response-presentation'),MEDICAL_SAFETY]
-        ).join('\n\n'), user: prompt, history, signal: ctrl.signal, onStatus, onReasoning, fast, images,
-        onDelta: delta => { text += delta; onDelta(delta); }
+        ).join('\n\n'), user: prompt, history, signal: ctrl.signal, onStatus, onReasoning, fast, images, autoEffort:auto,
+        onDelta: delta => { emitted=true; text += delta; onDelta(delta); }
       }, desktopHooks.fetcher || fetch);
+      try { text = await attempt(autoEffort); }
+      catch (error) {
+        if (!autoEffort || emitted || ctrl.signal.aborted || error.httpStatus !== 400) throw error;
+        // This endpoint rejects reasoning_effort: use the provider default, and skip the trial next time.
+        text='';
+        text = await attempt(false);
+        autoEffortRejected.add(effortKey);
+      }
       return { text, model: cfg.model };
     } catch (e) {
       return { error: ctrl.signal.aborted ? 'cancelled' : 'upstream_error', message: safeError(e, cfg.apiKey), httpStatus:e.httpStatus, text };

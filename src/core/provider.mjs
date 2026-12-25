@@ -46,6 +46,23 @@ const messageText=message=>message.content.filter(block=>block.type==='text').ma
 
 export const providerRoute=config=>config.protocol==='responses'?RESPONSES:CHAT;
 
+function hostnameOf(config){try{return new URL(config.baseUrl).hostname.toLowerCase();}catch{return '';}}
+function isMoonshotKimi(config){
+  return providerRoute(config)===CHAT&&['api.moonshot.cn','api.moonshot.ai'].includes(hostnameOf(config))&&/^kimi-k3\.1-pro(?:-highspeed)?$/.test(config.model);
+}
+// Alibaba Cloud MaaS hosts DeepSeek hybrid models that think by default. With no level chosen,
+// low keeps the first visible sentence fast; callers retry without it if the endpoint rejects the field.
+export function usesAliyunDeepSeek(config){
+  const host=hostnameOf(config);
+  return providerRoute(config)===CHAT&&(host==='aliyuncs.com'||host.endsWith('.aliyuncs.com'))&&/^deepseek-/i.test(String(config.model||''));
+}
+export function resolveReasoningEffort(config,{fast=false,auto=true}={}){
+  const chosen=['low','medium','high','max'].includes(config.reasoningEffort)?config.reasoningEffort:undefined;
+  if((fast||!chosen)&&isMoonshotKimi(config))return 'low';
+  if(auto&&!chosen&&usesAliyunDeepSeek(config))return 'low';
+  return chosen;
+}
+
 export function withModelProvider(config,options,run) {
   return configuredRequest.run({config,fetcher:options.fetcher??fetch,onStatus:options.onStatus??(()=>{}),onReasoning:options.onReasoning??(()=>{}),images:options.images??[]},run);
 }
@@ -169,14 +186,13 @@ class StudioAdapter extends LlmAdapter {
 
 let sharedLlm;
 export async function complete(config,{
-  system,user,history=[],signal,onDelta=()=>{},onStatus=()=>{},onReasoning=()=>{},onUsage=()=>{},fast=false,images=[],
+  system,user,history=[],signal,onDelta=()=>{},onStatus=()=>{},onReasoning=()=>{},onUsage=()=>{},fast=false,images=[],autoEffort=true,
 },fetcher=fetch){
   if(!config.apiKey||!config.model)throw Error('请先在设置中填写模型名称和API密钥');
   if(!Array.isArray(images)||images.length>6||images.some(i=>!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(i.url)||i.url.length>8e6))throw Error('图片输入无效或过大');
   const timeoutSeconds=Number.isInteger(config.timeoutSeconds)&&config.timeoutSeconds>=30&&config.timeoutSeconds<=900?config.timeoutSeconds:600;
   const timeout=AbortSignal.timeout(timeoutSeconds*1000);
-  let reasoningEffort=['low','medium','high','max'].includes(config.reasoningEffort)?config.reasoningEffort:undefined;
-  if((fast||!reasoningEffort)&&providerRoute(config)===CHAT&&['api.moonshot.cn','api.moonshot.ai'].includes(new URL(config.baseUrl).hostname)&&/^kimi-k3\.1-pro(?:-highspeed)?$/.test(config.model))reasoningEffort='low';
+  const reasoningEffort=resolveReasoningEffort(config,{fast,auto:autoEffort});
   const assembler=new BlockAssembler();
   try {
     sharedLlm??=attachLlm(new Context());

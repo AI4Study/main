@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import {startLearningEngine} from '../src/engine/serve.mjs';
-import {drawingInstruction, visualInstruction} from '../src/engine/learning-workflow.mjs';
+import {drawingInstruction, inlineVisualInstruction, visualInstruction} from '../src/engine/learning-workflow.mjs';
 import {streamVisualPreview} from '../src/core/visual-stream.mjs';
 import {learningVisualBlock, matchesVisualKind, requestedVisualKind} from '../src/core/interactive-blocks.mjs';
 import {spaceSvg, plotExpression} from '../src/core/lesson-visuals.mjs';
@@ -141,6 +141,8 @@ test('scene controls accept four parameters and keep the teaching palette', () =
   assert.match(visualInstruction, /a、b、c、d/);
   assert.match(visualInstruction, /orange/);
   assert.match(drawingInstruction({}, '', 'interactive'), /可拖拽旋转的 space/);
+  assert.match(inlineVisualInstruction, /文字是主体/);
+  assert.match(inlineVisualInstruction, /"t":"visual"/);
   assert.equal(requestedVisualKind('帮我看空间结构'), '');
   assert.equal(requestedVisualKind('画一个函数图像'), 'drawing');
 });
@@ -219,4 +221,133 @@ test('the learning page places a placeholder where a figure request was made', a
   assert.match(template, /正在绘图/);
   assert.match(template, /streamVisualPreview/);
   assert.match(template, /\.view-fig\.v-draw, \.view-fig\.v-chart, \.view-fig\.v-pending \{ background: #fff;/);
+  assert.ok(template.includes('"t"\\s*:\\s*"(?:view|visual)"'), 'an inline drawing object also gets a placeholder while it streams');
+});
+
+test('Aliyun DeepSeek answers start with low reasoning unless the user chose a level', async () => {
+  const {resolveReasoningEffort, usesAliyunDeepSeek, complete} = await import('../src/core/provider.mjs');
+  const config = {baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', model: 'deepseek-v4.1-flash-1214', apiKey: 'synthetic', protocol: 'chat'};
+  assert.equal(usesAliyunDeepSeek(config), true);
+  assert.equal(usesAliyunDeepSeek({...config, baseUrl: 'https://api.deepseek.com/v1'}), false);
+  assert.equal(usesAliyunDeepSeek({...config, protocol: 'responses'}), false);
+  assert.equal(resolveReasoningEffort(config), 'low');
+  assert.equal(resolveReasoningEffort({...config, reasoningEffort: 'high'}), 'high', 'an explicit level is kept');
+  assert.equal(resolveReasoningEffort(config, {auto: false}), undefined);
+  assert.equal(resolveReasoningEffort({baseUrl: 'https://example.test/v1', model: 'deepseek-v4'}), undefined);
+  assert.equal(resolveReasoningEffort({baseUrl: 'https://api.moonshot.cn/v1', model: 'kimi-k3.1-pro'}), 'low');
+  assert.equal(resolveReasoningEffort({baseUrl: 'https://api.moonshot.cn/v1', model: 'kimi-k3.1-pro', reasoningEffort: 'max'}, {fast: true}), 'low');
+  const bodies = [];
+  const reply = () => Response.json({choices: [{message: {content: 'OK'}}]});
+  await complete(config, {system: 's', user: 'u'}, async (_, options) => { bodies.push(JSON.parse(options.body)); return reply(); });
+  assert.equal(bodies[0].reasoning_effort, 'low');
+  await complete({...config, reasoningEffort: 'high'}, {system: 's', user: 'u'}, async (_, options) => { bodies.push(JSON.parse(options.body)); return reply(); });
+  assert.equal(bodies[1].reasoning_effort, 'high');
+  await complete(config, {system: 's', user: 'u', autoEffort: false}, async (_, options) => { bodies.push(JSON.parse(options.body)); return reply(); });
+  assert.equal('reasoning_effort' in bodies[2], false);
+});
+
+test('an endpoint that rejects reasoning_effort is retried once without it and remembered', {timeout: 8000}, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yiwen-effort-'));
+  await fs.mkdir(path.join(root, 'sample'));
+  await fs.writeFile(path.join(root, 'sample', 'topic.json'), JSON.stringify({slug: 'sample', title: '矩阵映射'}));
+  const bodies = [];
+  let questionCalls = 0;
+  const engine = await startLearningEngine({
+    root, port: 0,
+    provider: {config: () => ({baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', model: 'deepseek-v4.1-flash-fallback', apiKey: 'synthetic', protocol: 'chat'})},
+    fetcher: async (_, options) => {
+      const body = JSON.parse(options.body);
+      const prompt = body.messages.at(-1).content;
+      if (prompt.includes('【他现在问】')) {
+        questionCalls++;
+        bodies.push(body);
+        if (body.reasoning_effort) return new Response('{"error":{"message":"unsupported reasoning_effort"}}', {status: 400, headers: {'content-type': 'application/json'}});
+        return response(text('正文照常生成。'));
+      }
+      return response({});
+    },
+  });
+  t.after(async () => { await engine.close(); await fs.rm(root, {recursive: true, force: true, maxRetries: 5, retryDelay: 50}); });
+  const rpc = await fetch(engine.origin + '/sample/api/ask', {
+    method: 'POST', headers: {Origin: engine.origin, 'Content-Type': 'application/json'},
+    body: JSON.stringify({question: '什么是零空间', qa: {id: 'effort'}}),
+  });
+  assert.ok(rpc.ok);
+  const events = [];
+  const reader = rpc.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffered = '';
+  for (;;) {
+    const boundary = buffered.indexOf('\n');
+    if (boundary >= 0) {
+      const line = buffered.slice(0, boundary); buffered = buffered.slice(boundary + 1);
+      if (line) events.push(JSON.parse(line));
+      if (events.at(-1).done || events.at(-1).error) break;
+      continue;
+    }
+    const {done, value} = await reader.read();
+    assert.equal(done, false);
+    buffered += value;
+  }
+  const final = events.at(-1);
+  assert.ok(!final.error, JSON.stringify(final));
+  assert.match(final.blocks[0].md, /正文照常生成/);
+  assert.equal(questionCalls, 2, 'one rejected attempt, one retry');
+  assert.equal(bodies[0].reasoning_effort, 'low');
+  assert.equal('reasoning_effort' in bodies[1], false);
+});
+
+test('a slow drawing is left out instead of holding the finished answer', {timeout: 12000}, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'yiwen-slow-visual-'));
+  await fs.mkdir(path.join(root, 'sample'));
+  await fs.writeFile(path.join(root, 'sample', 'topic.json'), JSON.stringify({slug: 'sample', title: '矩阵映射', guided: true}));
+  const prose = modelStream(), art = modelStream();
+  let drawingSignal = null;
+  const engine = await startLearningEngine({
+    root, port: 0,
+    provider: {config: () => ({baseUrl: 'https://fake.test/v1', model: 'test', apiKey: 'synthetic'})},
+    fetcher: async (_, options) => {
+      const prompt = JSON.parse(options.body).messages.at(-1).content;
+      if (prompt.startsWith(drawingPrefix)) { drawingSignal = options.signal; return art.response; }
+      return prompt.includes('【他现在问】') ? prose.response : response({});
+    },
+  });
+  t.after(async () => { await engine.close(); await fs.rm(root, {recursive: true, force: true, maxRetries: 5, retryDelay: 50}); });
+  const rpc = await fetch(engine.origin + '/sample/api/ask', {
+    method: 'POST', headers: {Origin: engine.origin, 'Content-Type': 'application/json'},
+    body: JSON.stringify({question: '讲解矩阵如何把零空间压成零', qa: {id: 'slow'}}),
+  });
+  assert.ok(rpc.ok);
+  const reader = rpc.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffered = '';
+  async function until(predicate) {
+    for (;;) {
+      const boundary = buffered.indexOf('\n');
+      if (boundary >= 0) {
+        const line = buffered.slice(0, boundary); buffered = buffered.slice(boundary + 1);
+        if (!line) continue;
+        const event = JSON.parse(line);
+        assert.ok(!event.error, JSON.stringify(event));
+        if (predicate(event)) return event;
+        continue;
+      }
+      const {done, value} = await reader.read();
+      assert.equal(done, false, 'event stream ended before expected result');
+      buffered += value;
+    }
+  }
+  const marker = {t: 'visual', kind: 'interactive', brief: '矩阵映射：两个坐标系联动'};
+  await prose.send(JSON.stringify(text('零空间的分量不会传到输出。')) + '\n' + JSON.stringify(marker) + '\n');
+  await prose.send(JSON.stringify(text('拖动滑块观察输出。')) + '\n');
+  // The drawing has only drawn its first shape when the prose ends.
+  await art.send('{"t":"view","kind":"scene","title":"矩阵映射","alt":"观察输入与输出","items":[{"type":"axes","x":155,"y":170,"w":240}');
+  await until(event => event.replaceText?.includes('"type":"axes"'));
+  const ended = performance.now();
+  await prose.end();
+  const final = await until(event => event.done);
+  const waited = performance.now() - ended;
+  assert.ok(waited < 6000, 'the answer did not wait for the unfinished drawing: ' + Math.round(waited) + 'ms');
+  assert.deepEqual(final.blocks.map(block => block.md || block.title), ['零空间的分量不会传到输出。', '拖动滑块观察输出。']);
+  assert.equal(final.blocks.some(block => block.t === 'view'), false, 'an unfinished figure is not saved');
+  assert.equal(drawingSignal?.aborted, true, 'the unfinished drawing was cancelled');
+  await art.end().catch(() => {});
 });

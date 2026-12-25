@@ -64,17 +64,18 @@ export function guideOptions(objects) {
 }
 
 export const inlineVisualInstruction=[
-  '【配图】有助于观察几何、结构、运动或参数变化时，在相关段落后输出一行 {"t":"visual","kind":"interactive","brief":"要画的量、初始条件、用户能改变什么、图中如何联动"}，接着写正文。静态示意图用 drawing，可播放的变化用 animation，可改变变量的演示用 interactive。最多两处，关系文字用正文。提示阶段不提前揭晓答案。',
+  '【配图】文字是主体，图只是辅助，好出就出：确实能帮助观察几何、结构、运动或参数变化时，才在相关段落后另起一行写 {"t":"visual","kind":"interactive","brief":"要画的量、初始条件、用户能改变什么、图中如何联动"}，写完立刻继续正文，不用等图。简单的静态示意图用 drawing，可播放的变化用 animation，可改变变量的演示用 interactive。一般概念、定义、推导和文字关系不配图，不必每轮都配，最多两处。不要在自己的回答里直接输出 {"t":"view",...}、SVG 或 HTML 代码画图，也不要输出配图数据；页面会在请求处出现占位并同时绘制。提示阶段不提前揭晓答案。',
   '实物照片直接输出 {"t":"view","kind":"photo","title":"照片主题","alt":"观察重点","query":"简短公开英文实体名"}。查询只用公开名词，不发送私有材料。',
 ].join('\n');
 
 export const visualInstruction=[
-  '【视觉输出】图只放在能看出几何、结构、运动或数据的地方。有用的图首段后立即给完整对象，再继续写正文。关系词、概念名、比较结论用正文或表格表达，不画互连文字框、卡片表格或文字步骤。提示阶段不揭晓答案。',
+  '【视觉输出】文字是主体，图只是辅助：只有一眼能看出的几何、结构、运动或数据关系才配图，容易讲清再画，不强行配图。有用的图首段后立即给完整对象，再继续写正文。关系词、概念名、比较结论用正文或表格表达，不画互连文字框、卡片表格或文字步骤。提示阶段不揭晓答案。',
+  '输出尽量精简：有联动的演示优先用带 controls 的 scene，函数用 plot，三维用 space，数据比较用 chart，这些都由本机渲染；只有它们表达不了时才用 kind:"html"，并把 HTML、CSS、JS 合计控制在约 3000 字符以内，不写外部库、框架式大段样式或装饰。',
   '示意图用 {"t":"view","kind":"scene","title":"图名","alt":"图中要观察什么","items":[{"type":"axes","x":320,"y":165,"w":400,"h":240},{"type":"line","x":150,"y":250,"x2":490,"y2":80,"color":"blue"},{"type":"text","x":490,"y":74,"text":"方向"}]}。默认640×340；形状axes/circle/rect/ellipse/line/arrow/path/polygon/text。用轮廓、比例、坐标和少量标签说明关系。items 按先坐标系或背景平面、再图形、最后文字标注的顺序输出，图会边生成边显示。颜色用 blue、orange、green、purple、red、gray 或六位色值，同一概念全文同色。透视平面用 polygon、fill 与 fillOpacity，虚线用 dashed:true。不能把示意当成实测或题给数据。也可用 kind:"draw" 加含 viewBox 的简短 svg。',
   '有联动的图优先用 scene：在 items 前给 controls:[{id:"a",label:"有效输入",min:-2,max:2,value:0.9}]。控件可用 a、b、c、d，最多4个；图元用 bind:{x:"160+40*a",y:"150-40*b"}，连线用 x2/y2 绑定终点，文字用 bind:{value:"2*a"} 在 text 后显示实时数值。共享参数可联动多组坐标和读数。',
   '三维立体、空间结构或旋转观察用 {"t":"view","kind":"space","title":"图名","alt":"观察目标","items":[{"type":"axes"},{"type":"vector","to":[1,0,0],"color":"blue","label":"v"},{"type":"polygon","points":[[0,0,0],[1,0,0],[1,1,0],[0,1,0]],"fill":"blue","fillOpacity":0.16,"label":"平面"},{"type":"segment","from":[0,0,0],"to":[0,0,1],"color":"purple","dashed":true}]}。x 向右、z 向上，可拖拽旋转；项类型有 axes、point、vector、segment、polygon、label。',
   '实物或地点用 {"t":"view","kind":"photo","title":"照片主题","alt":"观察重点","query":"公开英文实体名"}。只写公共名词，不发送私有材料、原句或模型编造的图片网址。',
-  '动画用 scene 的 dx/dy/rotate 或 keyframes:[{at:0.5,dx:120,opacity:0.5}]。周期现象可指定 playback:"loop"。函数用 kind:"plot"，x 为横轴范围，curves:[{expr:"sin(a*x)",label:"波形"}]，controls:[{id:"a",label:"频率",min:0.5,max:3,value:1}]，表达式可用 x、a、b、c、d、pi、e。复杂互动用 {"t":"view","kind":"html","title":"演示","alt":"观察任务","html":"自包含 HTML"}，不访问网络。给一个可以操作和观察的量。',
+  '动画用 scene 的 dx/dy/rotate 或 keyframes:[{at:0.5,dx:120,opacity:0.5}]。周期现象可指定 playback:"loop"。函数用 kind:"plot"，x 为横轴范围，curves:[{expr:"sin(a*x)",label:"波形"}]，controls:[{id:"a",label:"频率",min:0.5,max:3,value:1}]，表达式可用 x、a、b、c、d、pi、e。复杂互动才用 {"t":"view","kind":"html","title":"演示","alt":"观察任务","html":"简短自包含 HTML"}，不访问网络。给一个可以操作和观察的量。',
   '确需逐步对照原图可用 kind:"steps"，svg 为共享图形，steps:[{md:"说明"}]，用 data-step="2" 控制图中元素出现，用 data-visual-step="2" 将部位连到第二步。不同条件的数值比较用 kind:"chart"、xLabel、yLabel、points:[[0,1],[1,2]] 及 note；不要编造观测数据。',
 ].join('\n');
 
@@ -86,7 +87,7 @@ export function drawingInstruction(qa, brief = '', kind = '') {
     interactive:'输出可操作演示。使用可调参数的 plot、含运动的 scene、可拖拽旋转的 space 或有控件的自包含 HTML。',
   };
   return [
-    '根据学习问题及目前已有的解答绘制一张图或互动演示，只返回一个 JSON 对象。图的标注和相关讲解使用相同术语。尽早输出可用图元。',
+    '根据学习问题及目前已有的解答绘制一张图或互动演示，只返回一个 JSON 对象。图的标注和相关讲解使用相同术语。直接输出最短可用的图，不做长篇思考；尽早输出可用图元。',
     required[kind],visualInstruction,
     '原问题：' + trim(qa.q, 1800),
     '现有回答：\n' + list(qa.blocks).filter(block=>block.t==='text').map(block=>block.md).join('\n').slice(0,3200),

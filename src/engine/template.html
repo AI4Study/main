@@ -1764,7 +1764,8 @@ __SOURCES_SCRIPT__
     const { objs, tail } = scan(S.pending.text);
     // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
     const hold=visualTools?.withholdsVisual(S.pending.guideAction,S.pending.q);
-    const waiting=!!visualTools&&!hold&&objs.some(visualRequest);
+    const noFigure=/(?:不要|不用|无需|别|不必)(?:配图|画图|做动画|可视化)|(?:只要|只用|只输出)(?:纯)?文字/.test(String(S.pending.q||''));
+    const waiting=!!visualTools&&!hold&&!noFigure&&objs.some(visualRequest);
     const done = toBlocks(objs, '');
     if(!hold&&visualTools&&!waiting){
       const raw=S.pending.text;
@@ -1811,11 +1812,16 @@ __SOURCES_SCRIPT__
     const unfinished=tail>=0?S.pending.text.slice(tail):'';
     const o=unfinished?repair(unfinished):null;
     if(o?.t==='text'&&str(o.md))h+='<div class="md a-text typing">'+md(o.md)+'</div>';
+    let previewed=false;
     if(!hold&&unfinished&&visualTools?.streamVisualPreview){
       // Only completed fields and shapes reach the canvas; an unfinished interactive spec mounts after it closes.
       const raw=visualTools.streamVisualPreview(unfinished);
       const preview=raw&&visualTools.learningVisualBlock(raw);
-      if(preview&&Diagram.hasData(preview))h+=viewHTML(preview,true);
+      if(preview&&Diagram.hasData(preview)){h+=viewHTML(preview,true);previewed=true;}
+    }
+    if(!hold&&!noFigure&&!previewed&&/^\s*\{\s*"t"\s*:\s*"(?:view|visual)"[\s\S]{0,80}?"kind"\s*:\s*"(?:draw|steps|html|chart|photo|scene|plot|space|demo|drawing|interactive|animation)"/.test(unfinished)){
+      // A drawing object written straight into the answer still gets its placeholder while it streams.
+      h+='<figure class="view-fig v-pending" role="status" aria-label="正在绘制图解"><div class="diagram-pending"><span>正在绘图…</span></div></figure>';
     }
     return h;
   }
