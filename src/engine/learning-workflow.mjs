@@ -70,19 +70,20 @@ export const inlineVisualInstruction=[
 
 export const visualInstruction=[
   '【视觉输出】图只放在能看出几何、结构、运动或数据的地方。有用的图首段后立即给完整对象，再继续写正文。关系词、概念名、比较结论用正文或表格表达，不画互连文字框、卡片表格或文字步骤。提示阶段不揭晓答案。',
-  '示意图用 {"t":"view","kind":"scene","title":"图名","alt":"图中要观察什么","items":[{"type":"axes","x":320,"y":165,"w":400,"h":240},{"type":"line","x":150,"y":250,"x2":490,"y2":80,"color":"blue"},{"type":"text","x":490,"y":74,"text":"方向"}]}。默认640×340；形状axes/circle/rect/ellipse/line/arrow/path/polygon/text。用轮廓、比例、坐标和少量标签说明关系。例如线性代数用穿过原点的子空间方向与垂直标记。不能把示意当成实测或题给数据。也可用 kind:"draw" 加含 viewBox 的简短 svg。',
-  '有联动的图优先用 scene：在 items 前给 controls:[{id:"a",label:"有效输入",min:-2,max:2,value:0.9}]。控件可用 a、b；图元用 bind:{x:"160+40*a",y:"150-40*b"}，连线用 x2/y2 绑定终点，文字用 bind:{value:"2*a"} 在 text 后显示实时数值。共享参数可联动多组坐标和读数。先输出背景网格、坐标轴或透视平面，再给向量和标注。透视平面用 polygon、fill 与 fillOpacity，虚线用 dashed:true。',
+  '示意图用 {"t":"view","kind":"scene","title":"图名","alt":"图中要观察什么","items":[{"type":"axes","x":320,"y":165,"w":400,"h":240},{"type":"line","x":150,"y":250,"x2":490,"y2":80,"color":"blue"},{"type":"text","x":490,"y":74,"text":"方向"}]}。默认640×340；形状axes/circle/rect/ellipse/line/arrow/path/polygon/text。用轮廓、比例、坐标和少量标签说明关系。items 按先坐标系或背景平面、再图形、最后文字标注的顺序输出，图会边生成边显示。颜色用 blue、orange、green、purple、red、gray 或六位色值，同一概念全文同色。透视平面用 polygon、fill 与 fillOpacity，虚线用 dashed:true。不能把示意当成实测或题给数据。也可用 kind:"draw" 加含 viewBox 的简短 svg。',
+  '有联动的图优先用 scene：在 items 前给 controls:[{id:"a",label:"有效输入",min:-2,max:2,value:0.9}]。控件可用 a、b、c、d，最多4个；图元用 bind:{x:"160+40*a",y:"150-40*b"}，连线用 x2/y2 绑定终点，文字用 bind:{value:"2*a"} 在 text 后显示实时数值。共享参数可联动多组坐标和读数。',
+  '三维立体、空间结构或旋转观察用 {"t":"view","kind":"space","title":"图名","alt":"观察目标","items":[{"type":"axes"},{"type":"vector","to":[1,0,0],"color":"blue","label":"v"},{"type":"polygon","points":[[0,0,0],[1,0,0],[1,1,0],[0,1,0]],"fill":"blue","fillOpacity":0.16,"label":"平面"},{"type":"segment","from":[0,0,0],"to":[0,0,1],"color":"purple","dashed":true}]}。x 向右、z 向上，可拖拽旋转；项类型有 axes、point、vector、segment、polygon、label。',
   '实物或地点用 {"t":"view","kind":"photo","title":"照片主题","alt":"观察重点","query":"公开英文实体名"}。只写公共名词，不发送私有材料、原句或模型编造的图片网址。',
-  '动画用 scene 的 dx/dy/rotate 或 keyframes:[{at:0.5,dx:120,opacity:0.5}]。周期现象可指定 playback:"loop"。函数用 kind:"plot"，x 为横轴范围，curves:[{expr:"sin(a*x)",label:"波形"}]，controls:[{id:"a",label:"频率",min:0.5,max:3,value:1}]。复杂互动用 {"t":"view","kind":"html","title":"演示","alt":"观察任务","html":"自包含 HTML"}，不访问网络。给一个可以操作和观察的量。',
+  '动画用 scene 的 dx/dy/rotate 或 keyframes:[{at:0.5,dx:120,opacity:0.5}]。周期现象可指定 playback:"loop"。函数用 kind:"plot"，x 为横轴范围，curves:[{expr:"sin(a*x)",label:"波形"}]，controls:[{id:"a",label:"频率",min:0.5,max:3,value:1}]，表达式可用 x、a、b、c、d、pi、e。复杂互动用 {"t":"view","kind":"html","title":"演示","alt":"观察任务","html":"自包含 HTML"}，不访问网络。给一个可以操作和观察的量。',
   '确需逐步对照原图可用 kind:"steps"，svg 为共享图形，steps:[{md:"说明"}]，用 data-step="2" 控制图中元素出现，用 data-visual-step="2" 将部位连到第二步。不同条件的数值比较用 kind:"chart"、xLabel、yLabel、points:[[0,1],[1,2]] 及 note；不要编造观测数据。',
 ].join('\n');
 
 export function drawingInstruction(qa, brief = '', kind = '') {
   const required={
-    drawing:'输出一张静态的示意图、几何图或数据图。用实际形状、坐标、方向或比例表达这里的关系。',
+    drawing:'输出一张静态的示意图、几何图或数据图。用实际形状、坐标、方向或比例表达这里的关系；三维立体可用 kind:"space"。',
     photo:'输出 kind:"photo"。query 使用简短、准确的公开英文实体名，避免通用后缀、个人信息和材料原句。',
     animation:'本次必须是可播放和暂停的动画。用有实际位移、旋转或分时变化的 scene 或自包含 HTML。',
-    interactive:'输出可操作演示。使用可调参数的 plot、含运动的 scene 或有控件的自包含 HTML。',
+    interactive:'输出可操作演示。使用可调参数的 plot、含运动的 scene、可拖拽旋转的 space 或有控件的自包含 HTML。',
   };
   return [
     '根据学习问题及目前已有的解答绘制一张图或互动演示，只返回一个 JSON 对象。图的标注和相关讲解使用相同术语。尽早输出可用图元。',

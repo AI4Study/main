@@ -46,6 +46,7 @@ import {discussionVoice} from '../core/discussion-source.mjs';
 import {discussionDownload} from './discussion-export.mjs';
 import {drawingInstruction, guidedInstruction, guidedThreadState, correctionRule, guideOptions, inlineVisualInstruction, withholdsLearningAnswer} from './learning-workflow.mjs';
 import {learningVisualBlock,recoverInteractiveBlocks,requestedVisualKind,matchesVisualKind,retiredLearningVisual} from '../core/interactive-blocks.mjs';
+import {streamVisualPreview} from '../core/visual-stream.mjs';
 
 // 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
 let ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(HERE, 'data');
@@ -228,7 +229,7 @@ async function handle(req, res) {
   if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
-  if (req.method==='GET'&&['/_visual/interactive-blocks.mjs','/_visual/lesson-visuals.mjs'].includes(url.pathname)){
+  if (req.method==='GET'&&['/_visual/interactive-blocks.mjs','/_visual/lesson-visuals.mjs','/_visual/visual-stream.mjs'].includes(url.pathname)){
     res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     return fs.createReadStream(path.join(HERE,'../core',path.basename(url.pathname))).pipe(res);
   }
@@ -2016,7 +2017,7 @@ async function executeLearning(t,ctx) {
     const text=combined();
     if(text===t.text)return;
     ctx.emit({replaceText:text});
-    persist();
+    if(Date.now()-lastSave>500){lastSave=Date.now();persist();}
   }
   function startVisuals(){
     const {qa}=t.input;
@@ -2044,25 +2045,19 @@ async function executeLearning(t,ctx) {
         cwd:dir,fast:true,visualOnly:true,timeoutSeconds:20,
         onDelta:delta=>{
           output+=delta;
-          if(!delta.includes('}')||output.length>130000)return;
-          const complete=scanObjects(output).find(object=>matchesVisualKind(normalizedLearningVisual(object),marker.kind));
-          if(complete){accept(complete);return;}
-          if(job.figure?.kind==='html'||Date.now()-lastPreview<75)return;
-          const items=/"kind"\s*:\s*"scene"[\s\S]*?"items"\s*:\s*\[/.exec(output);
-          if(!items)return;
-          const start=output.lastIndexOf('{',items.index);
-          if(start<0)return;
-          const primitives=scanObjects(output.slice(items.index+items[0].length));
-          if(marker.kind!=='drawing'&&!primitives.some(item=>item.type==='axes'||item.type==='polygon'))return;
-          const preview=scanObjects(output.slice(start,items.index+items[0].length)+JSON.stringify(primitives).slice(1)+'}')[0];
-          if(preview){
-            delete preview.controls;
-            preview.items=primitives.map(({keyframes,dx,dy,rotate,scale,opacity,...shape})=>shape);
+          if(output.length>130000)return;
+          if(delta.includes('}')){
+            const complete=scanObjects(output).find(object=>matchesVisualKind(normalizedLearningVisual(object),marker.kind));
+            if(complete){accept(complete);return;}
           }
-          if(preview&&normalizedLearningVisual(preview)?.kind==='draw'){
-            lastPreview=Date.now();
-            accept(preview);
-          }
+          if(!/[}\]]/.test(delta))return;
+          const now=Date.now();
+          if(now-lastPreview<50)return;
+          const preview=streamVisualPreview(output,marker.kind);
+          if(!preview||!normalizedLearningVisual(preview))return;
+          const unchanged=job.figure&&JSON.stringify(job.figure)===JSON.stringify(preview);
+          lastPreview=now;
+          if(!unchanged)accept(preview);
         }
       }));
       job.done=run.done.then(result=>{

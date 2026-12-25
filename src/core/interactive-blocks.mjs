@@ -1,5 +1,6 @@
 // Interactive documents are data. Only the sandboxed preview may execute them.
 import {lessonVisual} from './lesson-visuals.mjs';
+export {streamVisualPreview} from './visual-stream.mjs';
 const list=value=>Array.isArray(value)?value:[];
 const text=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
 const label=(value,max)=>text(value,max).replace(/\s+/g,' ');
@@ -39,6 +40,7 @@ export function learningVisualBlock(value){
  if(value.kind==='demo')return quickDemo(value);
  if(value.kind==='html')return interactiveBlock(value);
  if(value.kind==='plot')return lessonVisual(value);
+ if(value.kind==='space')return lessonVisual(value);
  if(value.kind==='scene'){
   // Reject scenes where the only job of shapes is to contain text and connect the labels.
   const items=list(value.items);
@@ -88,7 +90,7 @@ export function quickDemo(value) {
  const title=String(value.title||'互动演示').slice(0,100);
  const alt=String(value.alt||'调节滑块，观察曲线与参数变化。').slice(0,240);
  const initial=Number.isFinite(value.value)?Math.min(3,Math.max(.1,value.value)):1;
- const html=`<div style="max-width:680px;margin:auto;color:#294638"><canvas width="640" height="300" style="width:100%;height:auto"></canvas><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><label id="label">参数 <input id="param" type="range" min="0.1" max="3" step="0.05" value="1"></label><output id="value">1</output><button id="play">播放</button><button id="reset">重置</button></div><script>
+ const html=`<div style="max-width:680px;margin:auto;color:#1f2937"><canvas width="640" height="300" style="width:100%;height:auto"></canvas><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><label id="label">参数 <input id="param" type="range" min="0.1" max="3" step="0.05" value="1"></label><output id="value">1</output><button id="play">播放</button><button id="reset">重置</button></div><script>
  const kind=${JSON.stringify(kind)},canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),p=document.querySelector('#param'),out=document.querySelector('#value'),play=document.querySelector('#play');
  const initial=${initial};p.value=initial;let phase=0,running=false,raf=0;
  const names={wave:'相位差 / rad',oscillator:'角频率 / rad·s⁻¹',slope:'割线间距 Δx',quadratic:'二次项系数'};
@@ -97,11 +99,11 @@ export function quickDemo(value) {
  function line(points,color){ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(X(x),Y(y)):ctx.moveTo(X(x),Y(y)));ctx.stroke();}
  function curve(fn,color){line(Array.from({length:241},(_,i)=>{const x=-6+i*.05;return [x,fn(x)];}),color);}
  function dot(x,y,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(X(x),Y(y),5,0,Math.PI*2);ctx.fill();}
- function draw(){const a=Number(p.value);out.value=a.toFixed(2);ctx.clearRect(0,0,640,300);ctx.strokeStyle='#dce5dd';ctx.lineWidth=1;for(let x=-6;x<=6;x++){ctx.beginPath();ctx.moveTo(X(x),10);ctx.lineTo(X(x),290);ctx.stroke();}for(let y=-3;y<=3;y++){ctx.beginPath();ctx.moveTo(12,Y(y));ctx.lineTo(628,Y(y));ctx.stroke();}line([[-6,0],[6,0]],'#829787');line([[0,-3],[0,3]],'#829787');ctx.font='13px system-ui';ctx.fillStyle='#40584a';ctx.fillText('x',620,145);ctx.fillText('y',326,18);
- if(kind==='wave'){curve(x=>Math.sin(x-phase),'#4278a2');curve(x=>Math.sin(x-phase+a),'#b38b3d');curve(x=>Math.sin(x-phase)+Math.sin(x-phase+a),'#28634d');ctx.fillText('蓝：波1   黄：波2   绿：叠加',16,22);}
- if(kind==='oscillator'){curve(x=>Math.cos(a*x-phase),'#28634d');dot(0,Math.cos(phase),'#b38b3d');ctx.fillText('位移 cos(ωt)；横轴时间，黄点为当前相位',16,22);}
- if(kind==='quadratic'){curve(x=>a*x*x/4,'#28634d');ctx.fillText('y = a x² / 4',16,22);}
- if(kind==='slope'){const f=x=>x*x/4;curve(f,'#28634d');const x1=1,x2=1+a,m=(f(x2)-f(x1))/a;line([[-4,f(x1)+m*(-5)],[5,f(x1)+m*4]],'#b38b3d');dot(x1,f(x1),'#28634d');dot(x2,f(x2),'#b38b3d');ctx.fillText('割线斜率 = '+m.toFixed(3)+'，切线斜率 = 0.5',16,22);}
+ function draw(){const a=Number(p.value);out.value=a.toFixed(2);ctx.clearRect(0,0,640,300);ctx.strokeStyle='#e8edf3';ctx.lineWidth=1;for(let x=-6;x<=6;x++){ctx.beginPath();ctx.moveTo(X(x),10);ctx.lineTo(X(x),290);ctx.stroke();}for(let y=-3;y<=3;y++){ctx.beginPath();ctx.moveTo(12,Y(y));ctx.lineTo(628,Y(y));ctx.stroke();}line([[-6,0],[6,0]],'#94a3b8');line([[0,-3],[0,3]],'#94a3b8');ctx.font='13px system-ui';ctx.fillStyle='#475569';ctx.fillText('x',620,145);ctx.fillText('y',326,18);
+ if(kind==='wave'){curve(x=>Math.sin(x-phase),'#2f6fd0');curve(x=>Math.sin(x-phase+a),'#e07b1a');curve(x=>Math.sin(x-phase)+Math.sin(x-phase+a),'#2f9e62');ctx.fillText('蓝：波1   橙：波2   绿：叠加',16,22);}
+ if(kind==='oscillator'){curve(x=>Math.cos(a*x-phase),'#2f9e62');dot(0,Math.cos(phase),'#e07b1a');ctx.fillText('位移 cos(ωt)；横轴时间，橙点为当前相位',16,22);}
+ if(kind==='quadratic'){curve(x=>a*x*x/4,'#2f9e62');ctx.fillText('y = a x² / 4',16,22);}
+ if(kind==='slope'){const f=x=>x*x/4;curve(f,'#2f9e62');const x1=1,x2=1+a,m=(f(x2)-f(x1))/a;line([[-4,f(x1)+m*(-5)],[5,f(x1)+m*4]],'#e07b1a');dot(x1,f(x1),'#2f9e62');dot(x2,f(x2),'#e07b1a');ctx.fillText('割线斜率 = '+m.toFixed(3)+'，切线斜率 = 0.5',16,22);}
  }
  function tick(){phase+=.04;draw();if(running)raf=requestAnimationFrame(tick);}
  p.oninput=draw;play.hidden=!['wave','oscillator'].includes(kind);play.onclick=()=>{running=!running;play.textContent=running?'暂停':'播放';if(running)tick();else cancelAnimationFrame(raf);};document.querySelector('#reset').onclick=()=>{running=false;cancelAnimationFrame(raf);play.textContent='播放';p.value=initial;phase=0;draw();};draw();
@@ -126,7 +128,7 @@ export function requestedVisualKind(question=''){
 export function matchesVisualKind(block,kind){
  if(block?.t!=='view')return false;
  if(kind==='photo')return block.kind==='photo';
- if(kind==='drawing')return ['draw','steps','chart'].includes(block.kind);
+ if(kind==='drawing')return ['draw','steps','chart'].includes(block.kind)||block.spatial===true;
  if(kind==='animation')return block.kind==='html'&&/(?:requestAnimationFrame|setInterval|setTimeout|\.animate\(|@keyframes|<animate\b)/i.test(block.html);
  if(kind==='interactive')return block.kind==='html'&&/\b(?:on(?:input|change|click|pointerdown|keydown|mousedown|touchstart)|addEventListener)\b/i.test(block.html);
  return true;

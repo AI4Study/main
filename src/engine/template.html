@@ -415,6 +415,15 @@ button.relation-card:hover,a.relation-card:hover { border-color:var(--accent); }
 .v-bottom { margin: 0; font-size: 14px; color: var(--ink-2); }
 small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5; font-weight: 400; }
 
+/* 教学图形有自己的配色体系：白底、细边、轻微圆角，不跟随应用的浅绿主题 */
+.view-fig.v-draw, .view-fig.v-chart, .view-fig.v-pending { background: #fff; border: 1px solid #e3e9f0; border-radius: 12px; padding: 14px 16px; }
+.view-fig.v-draw .dw { overflow-x: auto; }
+.view-fig.v-draw .dw svg { fill: #1f2937; }
+.diagram-pending { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 132px; color: #6b7a86; font-size: 13px; }
+.diagram-pending::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #dbe3ec; border-top-color: #2f6fd0; animation: diagram-spin .9s linear infinite; }
+@keyframes diagram-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .diagram-pending::before { animation: none; } }
+
 /* draw：模型自己画的图（SVG）。颜色、字体从页面继承，图里写 style="fill:var(--accent)" 这样的颜色变量 */
 .dw svg { display: block; width: 100%; height: auto; margin: 0 auto; overflow: visible; fill: var(--ink); font-family: var(--f-body); font-size: 14px; }
 .card .dw { cursor: zoom-in; }
@@ -1750,36 +1759,63 @@ __SOURCES_SCRIPT__
   function pendingInner() {
     return pendingBody() + '<div class="status" id="pending-status">'+ThinkingStatus.reasoningHTML(S.pending.reasoning,S.pending.audit,{started:S.pending.started,phase:S.pending.status})+'</div>';
   }
+  const visualRequest=o=>o?.t==='visual'&&['drawing','interactive','animation'].includes(o.kind)&&str(o.brief);
   function pendingBody() {
     const { objs, tail } = scan(S.pending.text);
     // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
-    const done = toBlocks(objs, '');
     const hold=visualTools?.withholdsVisual(S.pending.guideAction,S.pending.q);
-    if(!hold&&visualTools){
+    const waiting=!!visualTools&&!hold&&objs.some(visualRequest);
+    const done = toBlocks(objs, '');
+    if(!hold&&visualTools&&!waiting){
       const raw=S.pending.text;
       const source=done.length?done:(!raw.trimStart().startsWith('{')&&/\x60{3}html/i.test(raw)?[{t:'text',md:raw}]:[]);
       const recovered=visualTools.recoverInteractiveBlocks(source,S.pending.q);
       if(recovered.some(block=>block.kind==='html')&&!done.some(block=>block.kind==='html'))done.splice(0,done.length,...recovered);
     }
-    let h = done.map((b, i) => {
-      const html=b.t==='view'&&b.kind==='steps'?keySteps(blockHTML(b), 'pending:'+i):blockHTML(b,S.pending.id+':'+i);
-      // Complete blocks can stay mounted while the next paragraph streams.
-      const source=JSON.stringify(b);
+    // Complete blocks can stay mounted while the next paragraph streams.
+    function stable(html,source,key){
       let hash=2166136261;
       for(let j=0;j<source.length;j++)hash=Math.imul(hash^source.charCodeAt(j),16777619);
-      return html.replace(/^<([a-z]+)(?=[\s>])/i,'<$1 data-pending-stable="'+i+':'+source.length+':'+hash+'"');
-    }).join('');
+      return html.replace(/^<([a-z]+)(?=[\s>])/i,'<$1 data-pending-stable="'+key+':'+source.length+':'+hash+'"');
+    }
+    let h='';
+    if(waiting){
+      // The drawing model is still writing: keep a canvas placeholder where each request was made.
+      let index=0;
+      for(const o of objs){
+        if(visualRequest(o)){
+          h+=stable('<figure class="view-fig v-pending" role="status" aria-label="正在绘制图解"><div class="diagram-pending"><span>正在绘图…</span></div></figure>',JSON.stringify(o),'m'+index);
+          continue;
+        }
+        if(o?.t==='text'&&str(o.md)){
+          const b={t:'text',md:String(o.md)};
+          h+=stable('<div class="md a-text">'+md(b.md)+'</div>',JSON.stringify(b),String(index++));
+          continue;
+        }
+        if(o?.t==='view'){
+          const b=visualTools.learningVisualBlock(o);
+          if(b&&Diagram.hasData(b))h+=stable(b.kind==='steps'?keySteps(blockHTML(b),'pending:'+index):blockHTML(b,S.pending.id+':'+index),JSON.stringify(b),String(index++));
+          continue;
+        }
+        if(o?.t==='saved'&&str(o.path)){
+          const b={t:'saved',path:String(o.path),note:String(o.note||'')};
+          h+=stable(blockHTML(b,S.pending.id+':'+index),JSON.stringify(b),String(index++));
+        }
+      }
+    } else {
+      h = done.map((b, i) => {
+        const html=b.t==='view'&&b.kind==='steps'?keySteps(blockHTML(b), 'pending:'+i):blockHTML(b,S.pending.id+':'+i);
+        return stable(html,JSON.stringify(b),String(i));
+      }).join('');
+    }
     const unfinished=tail>=0?S.pending.text.slice(tail):'';
     const o=unfinished?repair(unfinished):null;
     if(o?.t==='text'&&str(o.md))h+='<div class="md a-text typing">'+md(o.md)+'</div>';
-    if(!hold&&o?.t==='view'&&o.kind==='scene'&&visualTools?.requestedVisualKind(S.pending.q)!=='animation'){
-      // Only complete drawing primitives reach the canvas. Playable scenes mount after their spec closes.
-      const itemList=/"items"\s*:\s*\[/.exec(unfinished);
-      const items=itemList?scan(unfinished.slice(itemList.index+itemList[0].length)).objs:[];
-      if(items.some(item=>['axes','circle','ellipse','line','arrow','path','polygon'].includes(item.type))){
-        const preview=visualTools?.learningVisualBlock({...o,items});
-        if(preview?.kind==='draw'&&Diagram.hasData(preview))h+=viewHTML(preview,true);
-      }
+    if(!hold&&unfinished&&visualTools?.streamVisualPreview){
+      // Only completed fields and shapes reach the canvas; an unfinished interactive spec mounts after it closes.
+      const raw=visualTools.streamVisualPreview(unfinished);
+      const preview=raw&&visualTools.learningVisualBlock(raw);
+      if(preview&&Diagram.hasData(preview))h+=viewHTML(preview,true);
     }
     return h;
   }
