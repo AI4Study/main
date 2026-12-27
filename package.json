@@ -1,6 +1,6 @@
 {
   "name": "vibe-learning-desktop",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "description": "一问生枝｜探索式学习工作台",
   "author": "Vibe Learning contributors",
@@ -50,7 +50,7 @@
         "zip"
       ],
       "icon": "assets/icon.icns",
-      "artifactName": "Yiwen-Shengzhi-${version}-public-beta-mac-${arch}.${ext}",
+      "artifactName": "Yiwen-Shengzhi-${version}-mac-${arch}.${ext}",
       "identity": "-",
       "hardenedRuntime": false
     },
@@ -70,10 +70,10 @@
       "shortcutName": "一问生枝",
       "perMachine": false,
       "runAfterFinish": true,
-      "artifactName": "Yiwen-Shengzhi-Setup-${version}-public-beta-${arch}.${ext}"
+      "artifactName": "Yiwen-Shengzhi-Setup-${version}-windows-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "Yiwen-Shengzhi-Portable-${version}-public-beta-${arch}.${ext}"
+      "artifactName": "Yiwen-Shengzhi-Portable-${version}-windows-${arch}.${ext}"
     },
     "afterPack": "scripts/mac-after-pack.cjs"
   },

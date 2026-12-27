@@ -35,8 +35,8 @@ Mac 与 Windows 安装包由相同的 `v2.0.0` 源码标签分别构建，构建
 
 | 系统 | 安装方式 |
 | --- | --- |
-| Windows x64 | [下载安装版](https://github.com/AI4Study/main/releases/download/v2.0.0/Yiwen-Shengzhi-Setup-2.0.0-public-beta-x64.exe)，可选择安装位置。也可下载[免安装版](https://github.com/AI4Study/main/releases/download/v2.0.0/Yiwen-Shengzhi-Portable-2.0.0-public-beta-x64.exe)直接运行。 |
-| Apple 芯片 Mac | [下载 DMG](https://github.com/AI4Study/main/releases/download/v2.0.0/Yiwen-Shengzhi-2.0.0-public-beta-mac-arm64.dmg)，打开后将「一问生枝」拖入「应用程序」。 |
+| Windows x64 | [下载安装版](https://github.com/AI4Study/main/releases/download/v3.0.0/Yiwen-Shengzhi-Setup-3.0.0-windows-x64.exe)，可选择安装位置。也可下载[免安装版](https://github.com/AI4Study/main/releases/download/v3.0.0/Yiwen-Shengzhi-Portable-3.0.0-windows-x64.exe)直接运行。 |
+| Apple 芯片 Mac | [下载 DMG](https://github.com/AI4Study/main/releases/download/v3.0.0/Yiwen-Shengzhi-3.0.0-mac-arm64.dmg)，打开后将「一问生枝」拖入「应用程序」。 |
 
 ### Windows：首次运行出现“Windows 已保护你的电脑”
 

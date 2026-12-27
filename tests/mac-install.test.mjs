@@ -5,10 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {replaceBundle,macArtifactName} from '../scripts/lib/mac-install.mjs';
 
-test('Mac build and update resolve the configured public beta artifact names',async()=>{
+test('Mac build and update resolve the configured formal release artifact names',async()=>{
   const pkg=JSON.parse(await fs.readFile(new URL('../package.json',import.meta.url),'utf8'));
   for(const arch of ['arm64','x64'])for(const extension of ['zip','dmg']){
-    assert.equal(macArtifactName(pkg,arch,extension),`Yiwen-Shengzhi-${pkg.version}-public-beta-mac-${arch}.${extension}`);
+    assert.equal(macArtifactName(pkg,arch,extension),`Yiwen-Shengzhi-${pkg.version}-mac-${arch}.${extension}`);
   }
 });
 async function fixture(t){
