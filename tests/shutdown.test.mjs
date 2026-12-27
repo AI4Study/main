@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createWindowClose,finishQuit} from '../electron/shutdown.cjs';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createExitRequest,createWindowClose,finishQuit} from '../electron/shutdown.cjs';
 
 test('app exits only after the local engine has finished closing',async()=>{
   const events=[];let release;
@@ -72,4 +73,69 @@ test('a saved exit choice skips the prompt and quits',async()=>{
  });
  await close({hide:()=>actions.push('hide'),isDestroyed:()=>false});
  assert.deepEqual(actions,['quit']);
+});
+
+test('closing while tasks run hides the window even with a saved exit preference',async()=>{
+ const actions=[];
+ let busy=true;
+ const window={hide:()=>actions.push('hide'),isDestroyed:()=>false};
+ const close=createWindowClose({
+  rememberedChoice:1,hasActiveWork:()=>busy,isQuitting:()=>false,
+  quit:()=>actions.push('quit'),
+  confirm:async()=>{throw Error('a remembered preference needs no prompt');},
+ });
+ await close(window);
+ assert.deepEqual(actions,['hide']);
+ busy=false;
+ await close(window);
+ assert.deepEqual(actions,['hide','quit']);
+});
+
+test('a task starting during the close prompt takes precedence over the response',async()=>{
+ const actions=[];
+ let busy=false,respond;
+ const choice=new Promise(resolve=>{respond=resolve;});
+ const window={hide:()=>actions.push('hide'),isDestroyed:()=>false};
+ const close=createWindowClose({
+  hasActiveWork:()=>busy,isQuitting:()=>false,confirm:()=>choice,
+  rememberChoice:async()=>actions.push('remember'),quit:()=>actions.push('quit'),
+ });
+ const closing=close(window);
+ busy=true;
+ respond({response:1,checkboxChecked:true});
+ await closing;
+ assert.deepEqual(actions,['hide']);
+});
+
+test('deferred quit is canceled by reopening and only exits once work has drained',async t=>{
+ const actions=[];
+ let busy=true,markQuit;
+ const quitting=new Promise(resolve=>{markQuit=resolve;});
+ const controller=createExitRequest({
+  hasActiveWork:()=>busy,confirm:async()=>({response:0}),interval:5,
+  hide:()=>actions.push('hide'),quit:()=>{actions.push('quit');markQuit();},
+ });
+ t.after(controller.cancel);
+ await controller.request();
+ assert.deepEqual(actions,['hide']);
+ controller.cancel();
+ busy=false;
+ await delay(25);
+ assert.deepEqual(actions,['hide']);
+ busy=true;
+ await controller.request();
+ assert.deepEqual(actions,['hide','hide']);
+ busy=false;
+ await quitting;
+ assert.deepEqual(actions,['hide','hide','quit']);
+});
+
+test('explicit quit can leave all tasks in the background',async()=>{
+ const controller=createExitRequest({
+  hasActiveWork:()=>true,confirm:async()=>({response:1}),
+  hide:()=>assert.fail('the current view should remain open'),
+  quit:()=>assert.fail('the service should remain running'),
+ });
+ await controller.request();
+ controller.cancel();
 });

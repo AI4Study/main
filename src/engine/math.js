@@ -99,7 +99,33 @@
       },
     ]});
   }
+  function streamPrefix(value){
+    const text=String(value??'');
+    const delimiters=/(\x60{3,}|~{3,})|(\x60+)|(?<!\\)(?:\$\$|\$|\\[()[\]])/g;
+    const closing={'\\(': '\\)', '\\[': '\\]', '$$':'$$', '$':'$'};
+    let code='';
+    for(let match=delimiters.exec(text);match;match=delimiters.exec(text)){
+      const token=match[0];
+      if(match[1]||match[2]){
+        code=code===token?'':code||token;
+        continue;
+      }
+      if(code||!closing[token])continue;
+      const tail=text.slice(match.index);
+      const complete=(token==='$'||token==='\\(')?inlinePattern.exec(tail):doubled.exec(tail);
+      if(complete){
+        delimiters.lastIndex=match.index+complete[0].length;
+        continue;
+      }
+      const inline=token==='$'||token==='\\(';
+      if(inline&&/[\r\n]/.test(tail))continue;
+      if(token==='$'&&(/^\$\s/.test(tail)||/^\$\d[\d,.]*(?:\s|[。！？；，]|$)/u.test(tail)))continue;
+      return text.slice(0,match.index);
+    }
+    return text;
+  }
   window.StudyMath = {
+    streamPrefix,
     markdown(value) {
       const text = String(value ?? '');
       try {

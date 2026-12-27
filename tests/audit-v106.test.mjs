@@ -32,7 +32,13 @@ test('damaged derived session log does not block reconstruction from original sa
  });
 });
 test('learning keeps sent file snapshots and images at the exact branch cut, and preserves retention during streaming',async t=>{
- const root=await temporary(t),write=async(file,value)=>{const p=path.join(root,file);await fs.mkdir(path.dirname(p),{recursive:true});await fs.writeFile(p,JSON.stringify(value));};
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-audit-'));
+ let engine;
+ t.after(async()=>{
+  await engine?.close();
+  await fs.rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:40});
+ });
+ const write=async(file,value)=>{const p=path.join(root,file);await fs.mkdir(path.dirname(p),{recursive:true});await fs.writeFile(p,JSON.stringify(value));};
  await write('sample/topic.json',{slug:'sample',title:'审计隔离项目',guided:true});
  const file='12345678-1234-4234-8234-123456789abc';
  const sources=[{scope:'sample',id:file,name:'示意图.jpg',units:[{index:1,key:'F-'+file+'-1',label:'原材料',text:'SENT-FILE-FACT：桥臂电阻为 120Ω。'}],previews:[{key:'F-'+file+'-I1',name:'image.jpg',label:'原图'}],images:['原图']}];
@@ -41,11 +47,11 @@ test('learning keeps sent file snapshots and images at the exact branch cut, and
  await write('sample/data/qa/source.json',{id:'source',q:'说明这张电桥图',at:'2026-01-01',blocks:[{t:'text',md:'电桥可以用于电阻测量。'}],sources});
  await write('sample/data/qa/future.json',{id:'future',q:'主线后来的材料',at:'2026-01-02',blocks:[{t:'text',md:'新的主题'}],sources:[{type:'material',id:'future',name:'未来材料',units:[{key:'M-future-1',text:'FUTURE-SOURCE-MUST-NOT-LEAK'}]}]});
  const calls=[];let streaming=false,release;
- const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,o)=>{
+ engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,o)=>{
   const body=JSON.parse(o.body);calls.push(body);
   if(!streaming||body.messages.at(-1).content?.startsWith?.('【学习地图后台整理】'))return reply('{"t":"text","md":"固定回答"}');
   const encoder=new TextEncoder();return new Response(new ReadableStream({start(c){c.enqueue(encoder.encode('data: '+JSON.stringify({choices:[{delta:{content:'{"t":"text","md":"先保存的内容"}\n'}}]})+'\n\n'));release=()=>{c.enqueue(encoder.encode('data: [DONE]\n\n'));c.close();};}}),{headers:{'Content-Type':'text/event-stream'}});
- }});t.after(()=>engine.close());
+ }});
  const post=(url,body,method='POST')=>fetch(engine.origin+url,{method,headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
  await t.test('a branch followup receives only the original transmitted attachment, including its image',async()=>{
   const response=await post('/sample/api/ask',{question:'这张图的电阻是多少？',qa:{id:'branch',thread:'branch',anchor:{qa:'source',text:'电桥'},retention:'temporary'}});
@@ -91,7 +97,7 @@ test('learning waits report the real stage and elapsed time instead of inventing
  vm.runInNewContext(script,{window,Date:{now:()=>now},setInterval:fn=>{tick=fn;},document:{hidden:false,querySelectorAll:()=>[el]}});
  window.ThinkingStatus.start(el,1000,'服务已响应，等待正文','learning');
  now=61000;tick();assert.match(el.textContent,/服务已响应，等待正文/);assert.match(el.textContent,/60 秒/);assert.doesNotMatch(el.textContent,/检索相关材料|生成可视化/);
- const html=window.ThinkingStatus.reasoningHTML({text:'<img src=x onerror=alert(1)>',kind:'reasoning'});assert.match(html,/思考概要/);assert.doesNotMatch(html,/<img/);
- assert.match(window.ThinkingStatus.reasoningHTML({text:'简短摘要',kind:'summary'}),/接口返回的思考摘要/);
+ const html=window.ThinkingStatus.reasoningHTML({text:'<img src=x onerror=alert(1)>',kind:'reasoning'});assert.equal(html,'');
+ assert.equal(window.ThinkingStatus.reasoningHTML({text:'简短摘要',kind:'summary'}),'');
  window.ThinkingStatus.stop(el);assert.equal(el.dataset.thinkingMode,undefined);
 });

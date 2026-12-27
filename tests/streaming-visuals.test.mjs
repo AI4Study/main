@@ -67,7 +67,8 @@ test('plot, draw and html previews wait for their own complete pieces', () => {
 
   const html = '<div style="max-width:200px"><button id="go">开始</button></div><script>document.querySelector("#go").onclick=()=>{};</script></div>';
   const htmlHead = `{"t":"view","kind":"html","title":"演示","html":${JSON.stringify(html)}`;
-  assert.equal(streamVisualPreview(htmlHead, 'interactive').kind, 'html');
+  assert.equal(streamVisualPreview(htmlHead, 'interactive'), null);
+  assert.equal(streamVisualPreview(htmlHead+'}', 'interactive').kind, 'html');
   assert.equal(streamVisualPreview('{"t":"view","kind":"html","title":"演示","html":"<div><button>', 'interactive'), null);
 
   assert.equal(streamVisualPreview('{"t":"text","md":"说明"}', 'interactive'), null);
@@ -219,7 +220,8 @@ test('the learning page shows actual visual content without a waiting panel', as
   const template = await fs.readFile(new URL('../src/engine/template.html', import.meta.url), 'utf8');
   assert.doesNotMatch(template, /v-pending|正在绘图|停止绘图|diagram-pending|取消画图/);
   assert.match(template, /streamVisualPreview/);
-  assert.match(template, /b.preview \? blockHTML\(b.preview,key\) : ''/);
+  assert.match(template,/data-visual-preview/);
+  assert.match(template,/data-retry-visual/);
   assert.doesNotMatch(template, /配图与演示|data-guide-draw-add|learning-visual-menu/);
 });
 
@@ -504,7 +506,8 @@ test('compact geometry and matrix instructions produce working local figures',()
   assert.equal(panes[1].p.textContent,'Ax = (4.6, 0)');
   controls[0].value='1';draw([[3,4],[6,8]]);
   assert.equal(panes[1].p.textContent,'Ax = (5, 10)');
-  assert.match(inlineVisualInstruction,/rankOne/);
+  assert.match(inlineVisualInstruction,/scene.*space.*chart/);
+  assert.doesNotMatch(inlineVisualInstruction,/rankOne|normalPlane/);
 });
 
 test('two translated orthogonal pairs use separate panels and legacy scenes can be refreshed',async()=>{
@@ -527,14 +530,74 @@ test('two translated orthogonal pairs use separate panels and legacy scenes can 
   assert.notEqual(coords[0][2],coords[1][2]);
 });
 
-test('subspace overview supplies geometry and playback without overriding user restrictions',async()=>{
-  const {illustrateSubspaces}=await import('../src/core/interactive-blocks.mjs');
-  const q='介绍四大基本子空间';
-  const body=[text('行空间与零空间正交。\n\n列空间与左零空间正交。')];
-  const blocks=illustrateSubspaces({q},body);
-  assert.equal(blocks.filter(b=>b.kind==='html').length,2);
-  assert.match(blocks.at(-1).html,/播放零空间变化/);
-  assert.equal(illustrateSubspaces({q},blocks),blocks);
-  assert.equal(illustrateSubspaces({q:q+'，不要配图'},body),body);
-  assert.equal(illustrateSubspaces({q,guideAction:'hint'},body),body);
+test('model-provided geometry uses its parameters and no question receives fixed examples',async()=>{
+  const {learningVisualBlock,recoverInteractiveBlocks}=await import('../src/core/interactive-blocks.mjs');
+  const body=[text('行空间和零空间正交。')];
+  assert.deepEqual(recoverInteractiveBlocks(body,'介绍四大基本子空间'),body);
+  const block=learningVisualBlock({t:'view',kind:'rankOne',matrix:[[1,2],[2,4]]});
+  assert.equal(block.kind,'html');
+  assert.match(block.html,/输入空间|输入/);
+  const scene=learningVisualBlock({t:'view',kind:'scene',controls:[{id:'a',min:-3,max:3,value:2}],panels:[
+    {title:'输入',items:[{type:'circle',x:80,y:90,bind:{x:'80+20*a'}}]},
+    {title:'输出',items:[{type:'arrow',x:30,y:90,x2:130,y2:90,dx:70,bind:{x2:'130+20*a'}}]},
+  ]});
+  assert.equal(scene.paired,true);
+  assert.match(scene.html,/scene-panels/);
+  assert.match(scene.html,/data-parameter="a"/);
+  assert.match(scene.html,/id="play"/);
+});
+
+
+test('replayed answers report actual visible body and figure without timing model completion again', async()=>{
+  const html=await fs.readFile(new URL('../src/engine/template.html',import.meta.url),'utf8');
+  const source=html.slice(html.indexOf('  const decodedPhotos='),html.indexOf('  function ready(thread='));
+  const handlers={},events=[],frames=new Map(),timers=new Map();
+  let now=200,ticket=0;
+  const bounds={left:4,right:90,top:4,bottom:45,width:86,height:41};
+  const svg={isConnected:true,checkVisibility:()=>true,getBoundingClientRect:()=>bounds,closest:()=>null};
+  const body={...svg,textContent:'正文已画出'};
+  const graphic={closest:()=>null,querySelector:selector=>selector==='svg,canvas,table'?svg:null};
+  const root={querySelector:()=>null,querySelectorAll:selector=>selector==='.a-text'?[body]:[graphic]};
+  const document={
+    hidden:false,querySelector:()=>root,
+    createTreeWalker:()=>{let first=true;return {nextNode(){if(!first)return false;first=false;this.currentNode={data:'正文',parentElement:{closest:()=>null}};return true;}};},
+    createRange:()=>({selectNodeContents(){},getClientRects:()=>[bounds]}),
+    addEventListener:(name,handler)=>{handlers[name]=handler;},
+  };
+  const context=vm.createContext({
+    document,addEventListener:(name,handler)=>{handlers[name]=handler;},
+    performance:{timeOrigin:1000,now:()=>now},CSS:{escape:value=>value},
+    innerWidth:500,innerHeight:500,NodeFilter:{SHOW_TEXT:4},
+    pendingElement:()=>null,qaById:()=>({id:'qa',taskId:'task',blocks:[{t:'view'}]}),arr:value=>value||[],
+    setTimeout:fn=>{timers.set(++ticket,fn);return ticket;},clearTimeout:id=>timers.delete(id),
+    requestAnimationFrame:fn=>{frames.set(++ticket,fn);return ticket;},cancelAnimationFrame:id=>frames.delete(id),
+    fetch:async(_url,{body})=>events.push(JSON.parse(body)),
+  });
+  vm.runInContext(source+'\nobserveAnswerTiming({id:"qa",taskId:"task",requestId:"request",sentAt:1000,bodyCompletedAt:1100,streamState:"completed",observation:"replayed"});',context);
+  assert.ok(!events.some(event=>Object.hasOwn(event,'firstVisibleBodyMs')));
+  for(let frame=0;frame<2;frame++){
+    now+=16;
+    const current=[...frames.values()];frames.clear();
+    current.forEach(run=>run());
+  }
+  const seen=events.at(-1);
+  assert.equal(seen.firstVisibleBodyMs,232);
+  assert.equal(seen.firstUsableVisualMs,232);
+  assert.equal(seen.bodyObservation,'replayed');
+  assert.equal(seen.visualObservation,'replayed');
+  assert.equal(seen.visualState,'visible');
+  assert.ok(!Object.hasOwn(seen,'bodyCompleteMs'));
+  document.hidden=true;
+  handlers.visibilitychange();
+  assert.equal(timers.size,0);
+});
+
+test('streaming math holds a partial delimiter while completed equations and prices remain visible',async()=>{
+  const context=vm.createContext({window:{}});
+  vm.runInContext(await fs.readFile(new URL('../src/engine/math.js',import.meta.url),'utf8'),context);
+  const prefix=context.window.StudyMath.streamPrefix;
+  assert.equal(prefix('先看结论。\\n\\n$$\\nA='),'先看结论。\\n\\n');
+  assert.equal(prefix('结论 $2+2$。'),'结论 $2+2$。');
+  assert.equal(prefix('价格 $25。'),'价格 $25。');
+  assert.equal(prefix('形式：\\(x^2'),'形式：');
 });

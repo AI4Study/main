@@ -5,19 +5,21 @@ test('updated engine integrates desktop, roles, materials, temporary retention a
 const engine=await startLearningEngine({root:data,port:0,token:'test-token',provider,readPrompt:id=>prompts.read(id),homePage:desktopHome,onRequest:desktopHTTP(prompts,data),fetcher:async(_url,opt)=>{const body=JSON.parse(opt.body);const prompt=body.messages?.[1]?.content||body.input;systems.push(body.messages?.[0]?.content||'');if(prompt.startsWith('【学习地图后台整理】'))return Response.json({choices:[{message:{content:'{}'}}]});requests.push(prompt);let text;if(prompt.includes('你只扮演「'))text=JSON.stringify({claim:'独立陈述-'+requests.length,premises:['共同材料'],evidence:['材料'],scope:'边界',uncertainty:'待检验'});else if(prompt.includes('你是整理者'))text=JSON.stringify({agreement:true,consensus:[{point:'确实一致',ids:['humanities','science','practice']}],premise:[],evidence:[],terms:[],open:[]});else text=blocks.map(b=>JSON.stringify(b)).join('\n');return new Response(JSON.stringify({choices:[{message:{content:text}}]}),{headers:{'content-type':'application/json'}});}});t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
 const get=(url,headers={})=>fetch(engine.origin+url,{headers:{'X-Vibe-Token':'test-token',...headers}});const post=(url,body)=>fetch(engine.origin+url,{method:'POST',headers:{'X-Vibe-Token':'test-token',Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
 await t.test('private desktop server rejects missing token and cross origin',async()=>{assert.equal((await fetch(engine.origin)).status,403);assert.equal((await fetch(engine.origin+'/api/provider',{method:'POST',headers:{'X-Vibe-Token':'test-token',Origin:'https://evil.test','Content-Type':'application/json'},body:'{}'})).status,403);});
-await t.test('workbench modes switch around one main composer with attachments',async()=>{
+await t.test('workbench centers the two original mode choices above their composers',async()=>{
   const html=await (await get('/')).text();
   const sidebar=html.match(/<aside[^>]+>[\s\S]*?<\/aside>/)?.[0] || '';
-  assert.doesNotMatch(sidebar,/data-workspace/);
-  assert.match(html,/aria-label="选择学习模式"/);
-  assert.match(html,/data-workspace="discussion" aria-pressed="true"/);
-  assert.match(html,/data-workspace="learning" aria-pressed="false"/);
-  assert.doesNotMatch(sidebar,/<(?:form|textarea|select)/);
+  const picker=html.match(/<div class="workspace-mode-picker"[^>]*>[\s\S]*?<\/div>/)?.[0] || '';
+  assert.match(picker,/data-workspace="discussion" aria-controls="discussion-composer" aria-pressed="true">分枝/);
+  assert.match(picker,/data-workspace="learning" aria-controls="learning-composer" aria-pressed="false">延伸/);
+  assert.equal((html.match(/data-workspace="/g)||[]).length,2);
+  assert.doesNotMatch(sidebar,/data-workspace|<(?:form|textarea|select)/);
   const composer=html.match(/<form[^>]*id="workspace-form"[\s\S]*?<\/form>/)?.[0] || '';
   assert.match(composer,/id="workspace-question"/);
   assert.match(composer,/data-chat-file-list/);
   assert.match(composer,/data-chat-attachments/);
-  assert.equal((html.match(/<textarea/g)||[]).length,1);
+  assert.match(composer,/id="modes"/);
+  assert.match(html,/id="learning-order"/);
+  assert.equal((html.match(/<textarea/g)||[]).length,2);
   assert.doesNotMatch(html,/生成离线学习页|id="factory"/);
   assert.doesNotMatch(await (await get('/learn/')).text(),/factory-form/);
   const project=await (await get('/sample/')).text();

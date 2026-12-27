@@ -33,10 +33,16 @@ test('expanded reasoning follows the latest streamed text and scrolls to bottom 
  let toggle;const browser=vm.createContext({window:{},setInterval(){},document:{addEventListener:(name,fn)=>{if(name==='toggle')toggle=fn;}}});
  vm.runInContext(await fs.readFile(new URL('../src/engine/thinking.js',import.meta.url),'utf8'),browser);
  const pre={textContent:'旧内容',scrollTop:0,scrollHeight:900},source={};const details={open:true,matches:selector=>selector==='.model-reasoning',querySelector:selector=>selector==='pre'?pre:source};
- browser.window.ThinkingStatus.updateReasoningText(details,{text:'追加后的思考',kind:'reasoning'});assert.equal(pre.textContent,'追加后的思考');assert.equal(pre.scrollTop,900);
+ browser.window.ThinkingStatus.updateReasoningText(details,{text:'追加后的思考',kind:'public-summary'});assert.equal(pre.textContent,'追加后的思考');assert.equal(pre.scrollTop,900);
  pre.scrollTop=0;toggle({target:details});assert.equal(pre.scrollTop,900);
+ const summary={text:'公开摘要 <script>',kind:'public-summary'};
+ assert.match(browser.window.ThinkingStatus.reasoningHTML(summary,null,{started:1}),/<details[^>]+ open>/);
+ assert.match(browser.window.ThinkingStatus.reasoningHTML(summary,null,{started:1,phase:'正在接收正文'}),/<details[^>]+ open>/);
+ const collapsed=browser.window.ThinkingStatus.reasoningHTML(summary,null);
+ assert.doesNotMatch(collapsed,/<details[^>]+ open>/);assert.match(collapsed,/&lt;script&gt;/);
+ assert.equal(browser.window.ThinkingStatus.reasoningHTML({text:'私有推理',kind:'reasoning'},null),'');
  const html=browser.window.ThinkingStatus.reasoningHTML(null,{status:'checked',checks:[{ok:true}]},{started:Date.now(),phase:'正在复算关键数值'});
- assert.match(html,/data-thinking/);assert.match(html,/思考概要/);assert.match(html,/正在复算/);assert.doesNotMatch(html,/class="numerical-audit|<li>/);
+ assert.match(html,/data-thinking/);assert.doesNotMatch(html,/思考概要/);assert.match(html,/正在复算/);assert.doesNotMatch(html,/class="numerical-audit|<li>/);
 });
 
 test('a final learning event containing audit metadata completes instead of being discarded as progress',async()=>{

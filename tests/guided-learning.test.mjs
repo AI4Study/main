@@ -251,9 +251,9 @@ test('guided chat saves inline charts and photo queries while interactive export
       if(hostname==='upload.wikimedia.org')return new Response(Buffer.from(asset,'base64'),{headers:{'content-type':'image/png'}});
       calls.images++;
       assert.equal(searchParams.get('gsrsearch'),'Newton cradle apparatus');
-      return Response.json({query:{pages:[{title:'File:Cradle.png',imageinfo:[{
-        thumburl:'https://upload.wikimedia.org/wikipedia/commons/thumb/9/90/Cradle.png/640px-Cradle.png',
-        descriptionurl:'https://commons.wikimedia.org/wiki/File:Cradle.png',
+      return Response.json({query:{pages:[{title:'File:Newtons_cradle.png',imageinfo:[{
+        thumburl:'https://upload.wikimedia.org/wikipedia/commons/thumb/9/90/Newtons_cradle.png/640px-Newtons_cradle.png',
+        descriptionurl:'https://commons.wikimedia.org/wiki/File:Newtons_cradle.png',
         extmetadata:{Artist:{value:'<b>测试作者</b>'},LicenseShortName:{value:'CC BY-SA 4.0'}},
       }]}]}});
     },
@@ -291,6 +291,9 @@ test('guided chat saves inline charts and photo queries while interactive export
   const [first,second]=await Promise.all([post('/api/lesson-image',{q:picture.query}),post('/api/lesson-image',{q:picture.query})]);
   assert.equal((await first.json()).image.credit,'测试作者');
   assert.equal((await second.json()).image.dataURL,'data:image/png;base64,'+asset);
+  assert.equal(calls.images,1);
+  const unusable=await post('/api/lesson-image',{q:'private@example.test'});
+  assert.equal((await unusable.json()).image,null);
   assert.equal(calls.images,1);
   const select=async ids=>{
     const result=await post('/sample/api/answer-html',{ids,interactive:true});
@@ -381,7 +384,7 @@ test('extension repairs missing SVG defs, replaces one reply safely and applies 
   assert.equal((await(await get('/sample/api/topic')).json()).topic.order,'overview');
 });
 
-test('an explicit animation request gets a playable fallback after a text-only answer without guide options',async t=>{
+test('an explicitly requested figure-only animation needs no prose placeholder',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-animation-fallback-'));
   const dir=path.join(root,'sample');
   await fs.mkdir(dir);
@@ -395,7 +398,7 @@ test('an explicit animation request gets a playable fallback after a text-only a
     fetcher:async(_,options)=>{
       const prompt=JSON.parse(options.body).messages.at(-1).content;
       if(prompt.includes('本次必须是可播放和暂停的动画'))return response(animated);
-      if(prompt.includes('【他现在问】'))return response(text('摆球从左向右运动。'));
+      if(prompt.includes('【他现在问】'))return response({t:'visual',kind:'animation',brief:'画出摆球与这段位移的可播放动画。'});
       return response({});
     },
   });
@@ -409,14 +412,15 @@ test('an explicit animation request gets a playable fallback after a text-only a
     body:JSON.stringify({question:'请做一个摆球运动的动画',qa:{id:'motion'}}),
   }))).at(-1);
   assert.equal(answered.done,true);
-  assert.deepEqual(answered.blocks[0],text('摆球从左向右运动。'));
   assert.deepEqual(answered.guideOptions,[]);
-  assert.ok(answered.guideDiagram?.taskId);
-  const fallback=(await events(await fetch(engine.origin+'/api/tasks/'+answered.guideDiagram.taskId+'/stream'))).at(-1);
+  assert.equal(answered.blocks.length,1);
+  const inlineTask=answered.blocks[0]?.inlineTask;
+  assert.ok(inlineTask);
+  const fallback=(await events(await fetch(engine.origin+'/api/tasks/'+inlineTask+'/stream'))).at(-1);
   assert.equal(fallback.done,true,JSON.stringify(fallback));
   assert.equal(fallback.blocks[0].kind,'html');
   assert.match(fallback.blocks[0].html,/requestAnimationFrame/);
-  const saved=JSON.parse(await fs.readFile(path.join(dir,'data','qa','motion.json'),'utf8'));
-  assert.equal(saved.guideDiagram.status,'completed');
-  assert.deepEqual(saved.blocks.map(block=>block.kind||block.t),['text','html']);
+  const saved=(await (await fetch(engine.origin+'/sample/api/doc?path=qa/motion')).json()).data;
+  assert.equal(saved.blocks[0].inlineTask,inlineTask);
+  assert.deepEqual(saved.blocks.map(block=>block.kind||block.t),['html']);
 });

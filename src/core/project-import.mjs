@@ -2,8 +2,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 const allowed = new Set(['topic.json','data','files','materials','media','source','discussions','reading-state.json','迁移说明.txt']);
+async function ordinaryEntry(file) {
+  const stat=await fs.lstat(file);
+  if(stat.isSymbolicLink())throw new Error('导入不接受符号链接，请先把内容复制成普通文件');
+  return stat;
+}
 export async function importProject(source, root) {
-  const topic = JSON.parse(await fs.readFile(path.join(source,'topic.json'),'utf8'));
+  const topicFile=path.join(source,'topic.json');
+  if(!(await ordinaryEntry(source)).isDirectory()||!(await ordinaryEntry(topicFile)).isFile()){
+    throw new Error('请选择包含 topic.json 的学习项目文件夹');
+  }
+  const topic = JSON.parse(await fs.readFile(topicFile,'utf8'));
   if (!topic || typeof topic.title !== 'string') throw new Error('请选择包含 topic.json 的学习项目文件夹');
   const previousSlug=topic.slug;
   if (topic.course?.video) delete topic.course.video;
@@ -13,8 +22,7 @@ export async function importProject(source, root) {
   let size=0;
   const createdDiscussions=[];
   async function copy(from,to) {
-    const st=await fs.lstat(from);
-    if(st.isSymbolicLink()) throw new Error('导入不接受符号链接，请先把内容复制成普通文件');
+    const st=await ordinaryEntry(from);
     if(st.isDirectory()) {
       await fs.mkdir(to,{recursive:true});
       for(const name of await fs.readdir(from)) await copy(path.join(from,name),path.join(to,name));

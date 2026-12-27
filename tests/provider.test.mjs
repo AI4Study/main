@@ -91,6 +91,76 @@ test('branch keyword fallback selects relevant built-in disciplines in ranked or
  assert.equal(capped.length,3);assert.ok(!capped.includes('discipline-philosophy'));
 });
 test('SVG sanitizer preserves step attributes and removes executable and remote content',()=>{const svg=sanitizeSVG('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200"><script>alert(1)</script><foreignObject><div>bad</div></foreignObject><image href="https://evil.test/a"/><g data-step="2" onclick="evil()"><text x="10" y="20">中文</text><path d="M0 0L1 1" style="fill:var(--accent);background:url(https://evil.test)"/></g></svg>');assert.match(svg,/data-step="2"/);assert.match(svg,/中文/);assert.ok(!/script|foreignObject|onclick|evil.test|image/.test(svg));assert.equal(sanitizeSVG('<!DOCTYPE svg [<!ENTITY x "bad">]><svg/>'),'');});
-test('project import keeps schema, replaces slug, omits credentials and rejects symlinks',async t=>{const root=await temp(t);const source=path.join(root,'source'),target=path.join(root,'data');await fs.mkdir(source);await fs.mkdir(target);await fs.writeFile(path.join(source,'topic.json'),JSON.stringify({schema:2,slug:'old',title:'test',course:{video:'/private/file'}}));await fs.writeFile(path.join(source,'settings.json'),'secret');await fs.mkdir(path.join(source,'data','qa'),{recursive:true});await fs.writeFile(path.join(source,'data','qa','q1.json'),'{}');const imported=await importProject(source,target);assert.notEqual(imported.slug,'old');const topic=JSON.parse(await fs.readFile(path.join(target,imported.slug,'topic.json'),'utf8'));assert.equal(topic.course.video,undefined);await assert.rejects(fs.access(path.join(target,imported.slug,'settings.json')));await fs.symlink(root,path.join(source,'files'),process.platform==='win32'?'junction':'dir');await assert.rejects(importProject(source,target),/符号链接/);});
+test('project import keeps schema, replaces slug and omits credentials',async t=>{
+ const root=await temp(t),source=path.join(root,'source'),target=path.join(root,'data');
+ await fs.mkdir(path.join(source,'data','qa'),{recursive:true});
+ await fs.mkdir(target);
+ await fs.writeFile(path.join(source,'topic.json'),JSON.stringify({schema:2,slug:'old',title:'test',course:{video:'/private/file'}}));
+ await fs.writeFile(path.join(source,'settings.json'),'secret');
+ await fs.writeFile(path.join(source,'data','qa','q1.json'),'{}');
+ const imported=await importProject(source,target);
+ assert.notEqual(imported.slug,'old');
+ const topic=JSON.parse(await fs.readFile(path.join(target,imported.slug,'topic.json'),'utf8'));
+ assert.equal(topic.schema,2);
+ assert.equal(topic.slug,imported.slug);
+ assert.equal(topic.course.video,undefined);
+ assert.deepEqual(await fs.readdir(path.join(target,imported.slug,'data','qa')),['q1.json']);
+ await assert.rejects(fs.access(path.join(target,imported.slug,'settings.json')),{code:'ENOENT'});
+});
+
+async function importLinkFixture(t,target,file,type){
+ try{await fs.symlink(target,file,type);return true;}
+ catch(error){
+  if(process.platform!=='win32'||error.syscall!=='symlink'||!['EPERM','EACCES'].includes(error.code))throw error;
+  t.skip('当前 Windows 环境禁止创建测试用链接 '+error.code);
+  return false;
+ }
+}
+
+test('project import rejects nested junctions and removes partial projects',async t=>{
+ const root=await temp(t),source=path.join(root,'source'),target=path.join(root,'data');
+ await fs.mkdir(source);
+ await fs.mkdir(target);
+ await fs.writeFile(path.join(source,'topic.json'),JSON.stringify({schema:2,slug:'old',title:'test'}));
+ if(!await importLinkFixture(t,root,path.join(source,'files'),process.platform==='win32'?'junction':'dir'))return;
+ await assert.rejects(importProject(source,target),/符号链接/);
+ assert.deepEqual(await fs.readdir(target),[]);
+});
+
+test('project import rejects a linked topic.json before reading it',async t=>{
+ const root=await temp(t),source=path.join(root,'source'),target=path.join(root,'data');
+ const outside=path.join(root,'shared-topic.json');
+ await fs.mkdir(source);
+ await fs.mkdir(target);
+ await fs.writeFile(outside,JSON.stringify({schema:2,slug:'old',title:'test'}));
+ if(!await importLinkFixture(t,outside,path.join(source,'topic.json'),'file'))return;
+ await assert.rejects(importProject(source,target),/符号链接/);
+ assert.deepEqual(await fs.readdir(target),[]);
+});
 
 test('imported discussion sources remain linked under new IDs',async t=>{const root=await temp(t),source=path.join(root,'source'),target=path.join(root,'target');await fs.mkdir(path.join(source,'data','qa'),{recursive:true});await fs.mkdir(path.join(source,'discussions'));await fs.mkdir(target);await fs.writeFile(path.join(source,'topic.json'),JSON.stringify({schema:2,slug:'old',title:'带讨论的项目'}));await fs.writeFile(path.join(source,'discussions','old-discuss.json'),JSON.stringify({id:'old-discuss',question:'观点',statements:[],origin:{slug:'old',qa:'q1'}}));await fs.writeFile(path.join(source,'data','qa','q1.json'),JSON.stringify({id:'q1',origin:{discussionId:'old-discuss'},blocks:[]}));const imported=await importProject(source,target);const qa=JSON.parse(await fs.readFile(path.join(target,imported.slug,'data','qa','q1.json'),'utf8'));assert.notEqual(qa.origin.discussionId,'old-discuss');const discussion=JSON.parse(await fs.readFile(path.join(target,'discussions',qa.origin.discussionId+'.json'),'utf8'));assert.equal(discussion.origin.slug,imported.slug);});
+
+
+test('an identical Chat thinking field stays internal outside the documented Model Studio route', async () => {
+  const valid='https://fixture.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
+  const packets=[
+    {choices:[{delta:{reasoning_content:'synthetic text'}}]},
+    {choices:[{delta:{content:'OK'}}]},
+  ];
+  const fetcher=async()=>new Response(packets.map(packet=>'data: '+JSON.stringify(packet)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
+  for(const [baseUrl,model,expected] of [
+    [valid,'deepseek-v4.1-flash-1214','published'],
+    [valid+'/chat/completions','deepseek-v4.1-flash-1017','published'],
+    [valid,'deepseek-custom','reasoning'],
+    ['https://fixture.cn-beijing.maas.aliyuncs.com.example.test/compatible-mode/v1','deepseek-v4.1-flash-1214','reasoning'],
+    ['https://fixture.cn-beijing.maas.aliyuncs.com/another-route/v1','deepseek-v4.1-flash-1214','reasoning'],
+    ['https://api.deepseek.com/v1','deepseek-v4.1-flash-1214','reasoning'],
+  ]){
+    const reasoning=[];
+    const text=await complete({...cfg,baseUrl,model},{
+      user:'合成接口检查',onReasoning:(value,kind)=>reasoning.push({value,kind}),
+    },fetcher);
+    assert.equal(text,'OK');
+    assert.deepEqual(reasoning,[{value:'synthetic text',kind:expected}]);
+  }
+});

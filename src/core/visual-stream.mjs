@@ -30,7 +30,7 @@ function parseValue(text, at, depth) {
   const char = text[at];
   if (char === '"') return readString(text, at);
   if (char === '{') {
-    const children = {};
+    const children = Object.create(null);
     const node = (end, complete) => ({
       type: 'object', children, end, complete,
       value: Object.fromEntries(Object.entries(children).filter(([, child]) => child.complete && 'value' in child).map(([key, child]) => [key, child.value])),
@@ -95,6 +95,22 @@ export function streamVisualPreview(source, request = '') {
   const kind = read('kind');
   if (typeof kind !== 'string' || !kind) return null;
   const base = { t: 'view', kind, title: label(read('title'), 120), alt: label(read('alt'), 320) };
+  if(kind==='scene'&&root.children.panels?.type==='array'){
+    const panels=list(read('panels')).filter(panel=>panel&&list(panel.items).length)
+      .slice(0,2).map(panel=>({title:label(panel.title,72),width:panel.width,height:panel.height,items:panel.items}));
+    if(!panels.length)return null;
+    const preview={...base,panels};
+    if(has('width'))preview.width=read('width');
+    if(has('height'))preview.height=read('height');
+    if(!root.complete||request==='drawing'){
+      for(const panel of panels)panel.items=panel.items.map(item=>{
+        if(!item||typeof item!=='object')return item;
+        const {keyframes,dx,dy,rotate,scale,opacity,bind,...shape}=item;
+        return shape;
+      });
+    }else if(has('controls'))preview.controls=list(read('controls'));
+    return preview;
+  }
   if (kind === 'scene' || kind === 'space') {
     const items = list(read('items')).filter(item => item && typeof item === 'object' && !Array.isArray(item));
     if (!items.length) return null;
@@ -149,8 +165,11 @@ export function streamVisualPreview(source, request = '') {
     return typeof query === 'string' && query.trim().length >= 2 ? { ...base, query: query.trim() } : null;
   }
   if (kind === 'html') {
-    const html = read('html');
-    return typeof html === 'string' && /<\/(?:html|body|script|svg|div)\s*>/i.test(html) ? { ...base, html } : null;
+    if(!root.complete)return null;
+    try {
+      const {html}=JSON.parse(text.slice(start,root.end));
+      return typeof html==='string'&&/<\/(?:html|body|script|svg|div)\s*>/i.test(html)?{...base,html}:null;
+    }catch{return null;}
   }
   if (kind === 'demo') {
     const preset = read('preset');

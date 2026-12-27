@@ -40,34 +40,48 @@
     const note=failed.length?'发现 '+failed.length+' 项计算不一致，请核对对应结论。':audit.status==='checked'||audit.status==='corrected'?'已用本机计算器复算本轮提取的关键数值。':'本轮仍有需要核对的内容。';
     return '<div class="reasoning-review" role="note"><p>'+esc(label)+'。'+esc(note)+'</p>'+(audit.message?'<p>'+esc(audit.message)+'</p>':'')+'</div>';
   }
+  const publicSummary=item=>item?.kind==='public-summary'&&typeof item.text==='string'?item.text:'';
   function reasoningHTML(item,audit,state){
-    if(!item?.text&&!auditLabel(audit)&&!state)return '';
-    const progress=state?markup(state.started,state.phase,'learning'):esc(auditLabel(audit));
-    return '<details class="model-reasoning"><summary><span class="thinking-name">思考概要</span><span class="thinking-progress">'+progress+'</span></summary><p class="reasoning-source"'+(!item?.text?' hidden':'')+'>'+(item?.kind==='summary'?'以下为模型接口返回的思考摘要。':'以下为模型接口返回的思考内容。')+'</p><pre'+(!item?.text?' hidden':'')+'>'+esc(item?.text||'')+'</pre><div class="reasoning-review-host">'+auditHTML(audit)+'</div></details>';
+    const summary=publicSummary(item),review=auditLabel(audit);
+    if(!summary&&!review)return state?markup(state.started,state.phase,'learning'):'';
+    const progress=state?markup(state.started,state.phase,'learning'):esc(review);
+    return '<details class="model-reasoning"'+(summary?' data-public-thinking':'')+(summary&&state?' open':'')+'><summary><span class="thinking-name">'+(summary?'思考过程':'数值复核')+'</span><span class="thinking-progress">'+progress+'</span></summary><pre'+(!summary?' hidden':'')+'>'+esc(summary)+'</pre><div class="reasoning-review-host">'+auditHTML(audit)+'</div></details>';
   }
   function followReasoning(details){
     const pre=details?.querySelector('pre');if(pre)pre.scrollTop=pre.scrollHeight;
   }
   function updateReasoningText(details,item){
     const pre=details?.querySelector('pre');if(!pre)return;
-    pre.hidden=!item?.text;
-    if(pre.textContent!==(item?.text||''))pre.textContent=item?.text||'';
-    const source=details.querySelector('.reasoning-source');
-    if(source){source.hidden=!item?.text;source.textContent=item?.kind==='summary'?'以下为模型接口返回的思考摘要。':'以下为模型接口返回的思考内容。';}
-    followReasoning(details);
+    const summary=publicSummary(item);
+    pre.hidden=!summary;
+    if(pre.textContent!==summary){pre.textContent=summary;if(details.open)followReasoning(details);}
   }
   function update(host,item,audit,state){
     if(!host)return;
+    const summary=publicSummary(item),review=auditLabel(audit);
+    if(!summary&&!review){
+      if(state){
+        const clock=host.querySelector('[data-thinking]');
+        if(clock)start(clock,state.started,state.phase,'learning');
+        else host.innerHTML=markup(state.started,state.phase,'learning');
+      }else host.replaceChildren();
+      return;
+    }
     let details=host.querySelector('.model-reasoning');
-    if(!details){host.insertAdjacentHTML('beforeend',reasoningHTML(item,audit,state));details=host.querySelector('.model-reasoning');}
+    if(!details){host.innerHTML=reasoningHTML(item,audit,state);details=host.querySelector('.model-reasoning');}
     if(!details)return;
+    if(summary&&!details.hasAttribute('data-public-thinking')){
+      details.setAttribute('data-public-thinking','');
+      if(state)details.open=true;
+    }
     updateReasoningText(details,item);
+    details.querySelector('.thinking-name').textContent=summary?'思考过程':'数值复核';
     const progress=details.querySelector('.thinking-progress');
     if(state){
       let clock=progress.querySelector('[data-thinking]');
       if(!clock){progress.innerHTML=markup(state.started,state.phase,'learning');clock=progress.querySelector('[data-thinking]');}
       start(clock,state.started,state.phase,'learning');
-    }else progress.textContent=auditLabel(audit);
+    }else progress.textContent=review;
     details.querySelector('.reasoning-review-host').innerHTML=auditHTML(audit);
   }
   window.ThinkingStatus = {start,stop,markup,reasoningHTML,auditHTML,update,updateReasoningText,followReasoning};

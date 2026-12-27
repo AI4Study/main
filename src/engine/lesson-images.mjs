@@ -3,6 +3,13 @@ const MAX_IMAGE_BYTES=480*1024;
 const COMMONS='https://commons.wikimedia.org';
 const imageName=/\.(?:jpe?g|png|webp)$/i;
 const USER_AGENT='Yiwen-Shengzhi/1.1 (https://github.com/AI4Study/main)';
+const publicEntityQuery=value=>{
+  if(typeof value!=='string')return '';
+  const normalized=value.normalize('NFKC').trim();
+  if(normalized.length>100||/[^\p{L}\p{N} .'’-]/u.test(normalized)||/(?:\d[ .-]*){4,}/.test(normalized))return '';
+  const query=lessonImageQuery(normalized.replace(/['’]/g,''));
+  return /\p{L}/u.test(query)&&query.split(' ').length<=8?query:'';
+};
 const description=text=>String(text??'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim().slice(0,180);
 
 function commonsFile(value,hostnames,pathPrefix){
@@ -16,7 +23,7 @@ export function createLessonImageLookup(fetcher=fetch){
   const cache=new Map();
   let active=0;
   return function lookup(value,{retry=false}={}){
-    const query=lessonImageQuery(value),key=query.toLowerCase();
+    const query=publicEntityQuery(value),key=query.toLowerCase();
     if(query.length<2)return Promise.resolve(null);
     const cached=cache.get(key);
     if(cached&&cached.expires>Date.now()&&(!retry||cached.expires===Infinity))return cached.promise;
@@ -41,7 +48,13 @@ async function search(query,fetcher){
   const shorter=query.replace(/\s+(?:apparatus|photograph|photo|picture|real life)\s*$/i,'');
   const simplify=value=>value.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   const exact=simplify(shorter);
-  const tokens=shorter.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+  const tokens=(shorter.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[])
+    .filter(word=>word.length>2&&!['the','and','for','with','from','photo','image'].includes(word));
+  const matchTitle=title=>{
+    if(!imageName.test(title||'')||/(?:simulation|diagram|schematic|rendering)/i.test(title))return false;
+    const core=simplify(title.replace(/^File:/i,'').replace(imageName,''));
+    return exact.length>=3&&core.includes(exact)||tokens.length>0&&tokens.every(word=>core.includes(word));
+  };
   const score=title=>{
     const core=simplify(String(title||'').replace(/^File:/i,''));
     return (exact.length>=3?(core.startsWith(exact)?10:core.includes(exact)?5:0):0)
@@ -56,13 +69,13 @@ async function search(query,fetcher){
     iiurlwidth:'480',iiextmetadatafilter:'Artist|LicenseShortName'};
   async function actionSearch(){
     const data=await request('/w/api.php',{...info,generator:'search',gsrnamespace:'6',gsrsearch:query,gsrlimit:'6'});
-    const pages=(data?.query?.pages||[]).sort((a,b)=>score(b.title)-score(a.title)||(a.index||0)-(b.index||0));
+    const pages=(data?.query?.pages||[]).filter(page=>matchTitle(page.title)).sort((a,b)=>score(b.title)-score(a.title)||(a.index||0)-(b.index||0));
     return firstImage(pages,fetcher,options);
   }
   async function restSearch(){
     const data=await request('/w/rest.php/v1/search/page',{q:shorter,limit:'16'});
     const titles=[...new Set((data?.pages||[]).map(page=>page.title))]
-      .filter(title=>typeof title==='string'&&title.startsWith('File:')&&imageName.test(title));
+      .filter(title=>typeof title==='string'&&title.startsWith('File:')&&matchTitle(title));
     const ranked=titles.sort((a,b)=>score(b)-score(a)).slice(0,8);
     if(!ranked.length)return null;
     const metadata=await request('/w/api.php',{...info,titles:ranked.join('|')});

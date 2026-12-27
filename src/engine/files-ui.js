@@ -7,7 +7,9 @@
  let explicitSelection=false;let selected={};try{if(!privateScope(scope))selected=JSON.parse(localStorage.getItem('file-selection:'+scope)||'{}');}catch{}
  let defaultScope=scope;
  const draftSelections=new Map();
- const persist=()=>{try{if(!privateScope(scope))localStorage.setItem('file-selection:'+scope,JSON.stringify(selected));}catch{}paintBar();};
+ let composerKey='chat';
+ const selectionKey=()=>JSON.stringify([scope,composerKey]);
+ const persist=()=>{try{if(!privateScope(scope)&&composerKey==='chat')localStorage.setItem('file-selection:'+scope,JSON.stringify(selected));}catch{}paintBar();};
  const css=document.createElement('link');css.rel='stylesheet';css.href='/files-ui.css';document.head.append(css);
  const compact=document.querySelector('[data-chat-attachments]');
  const maxFiles=50,maxSelected=12,maxBytes=100*1024*1024;
@@ -39,14 +41,15 @@
  }
  const label={queued:'等待解析',parsing:'本机解析中',ready:'可用于提问',failed:'解析未完成'};
  const fileLabel=file=>file.opaque?'仅文件名':label[file.status]||file.status;
- function refs(){
+ function refs(chosen=selected,source=scope,list=items){
   if(busy)throw Error('文件仍在上传，请稍后发送。');
-  const attached=items.filter(f=>selected[f.id]?.on);
+  const attached=list.filter(f=>chosen[f.id]?.on);
   if(attached.length>maxSelected)throw Error('一次最多可以发送 12 份附件，请移除多余的文件。');
   return attached.map(f=>{
    if(f.status==='failed')throw Error('「'+f.name+'」解析失败，请移除附件或重新解析。');
    if(f.status!=='ready')throw Error('请等待「'+f.name+'」解析完成，或移除附件。');
-   return {scope,id:f.id,vision:!!selected[f.id].vision,units:selected[f.id].units||[],...(selected[f.id].vision&&selected[f.id].region?{region:selected[f.id].region}:{})};
+   const pick=chosen[f.id];
+   return {scope:source,id:f.id,vision:!!pick.vision,units:pick.units||[],...(pick.vision&&pick.region?{region:pick.region}:{})};
   });
  }
  function paintBar(){
@@ -244,14 +247,39 @@
   persist();
   paintList();
  }
- window.FileUI={importFiles:list=>upload(()=>picked(list),{attach:false}),selection:refs,open,view:preview,refresh,clearSelection,get scope(){return scope;},isUploading:()=>busy,hasSelection:()=>Object.values(selected).some(item=>item.on),useDraftScope(nextScope){
+ function switchSelection(nextScope,nextKey){
+  if(nextScope===scope&&nextKey===composerKey)return;
+  draftSelections.set(selectionKey(),{selected,explicitSelection});
+  scope=nextScope;composerKey=nextKey;
+  const saved=draftSelections.get(selectionKey());
+  selected=saved?.selected||{};
+  explicitSelection=saved?.explicitSelection??nextKey!=='chat';
+ }
+ window.FileUI={captureSelection(){
+  const chosen=selected,source=scope,ready=window.FileUI.ready;
+  return {
+   async refs(){
+    await ready;
+    const list=source===scope?items:(await call('/api/files?scope='+encodeURIComponent(source))).files||[];
+    return refs(chosen,source,list);
+   },
+   clear(list){
+    for(const ref of list)if(ref.scope===source&&chosen[ref.id])chosen[ref.id].on=false;
+    if(selected===chosen){persist();paintList();}
+   },
+  };
+ },setComposer(form,key){
+  if(!compact||!chips)return;
+  if(key!==composerKey){switchSelection(scope,key);paintList();}
+  const tools=form.querySelector('[data-attachment-mount],[data-chat-attachments]');
+  const chipHost=form.querySelector('[data-file-chip-mount]');
+  if(tools&&bar.parentNode!==tools)tools.append(bar);
+  if(chipHost){if(chips.parentNode!==chipHost)chipHost.append(chips);}
+  else if(chips.parentNode!==form)form.insertBefore(chips,form.querySelector('.chat-controls'));
+ },importFiles:list=>upload(()=>picked(list),{attach:false}),selection:refs,open,view:preview,refresh,clearSelection,get scope(){return scope;},isUploading:()=>busy,hasSelection:()=>Object.values(selected).some(item=>item.on),useDraftScope(nextScope){
   const next=nextScope||defaultScope;
   if(next===scope)return;
-  draftSelections.set(scope,{selected,explicitSelection});
-  scope=next;
-  const cached=draftSelections.get(scope);
-  selected=cached?.selected||{};
-  explicitSelection=!!cached?.explicitSelection;
+  switchSelection(next,composerKey);
   items=[];detailId='';lastSignature='';paintList();scopeHint();
   window.FileUI.ready=reloadAfterChange();
  },async setSelection(refs,nextScope='library'){
@@ -284,11 +312,13 @@
   bar.querySelector('[data-folder-pick]').onclick=()=>{menu.open=false;folder.click();};
   document.addEventListener('click',event=>{if(menu.open&&!menu.contains(event.target))menu.open=false;});
   menu.addEventListener('keydown',event=>{if(event.key==='Escape'&&menu.open){event.stopPropagation();menu.open=false;uploadButton.focus();}});
-  const composer=compact.closest('form,[data-attachment-composer]');
-  dropTarget(composer);
-  composer?.addEventListener('paste',event=>{
-   if(event.clipboardData?.files.length){event.preventDefault();upload(()=>picked(event.clipboardData.files));}
-  });
+  const composers=document.querySelectorAll('[data-home-mode]');
+  for(const composer of composers.length?composers:[compact.closest('form,[data-attachment-composer]')]){
+   dropTarget(composer);
+   composer?.addEventListener('paste',event=>{
+    if(event.clipboardData?.files.length){event.preventDefault();upload(()=>picked(event.clipboardData.files));}
+   });
+  }
   chips?.addEventListener('click',async event=>{
    const button=event.target.closest('button');
    if(button?.dataset.attachmentRemove){

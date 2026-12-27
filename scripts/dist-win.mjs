@@ -42,7 +42,9 @@ try{
     await run(executable,['--window-smoke'],environment,90000);
     await mkdir(output,{recursive:true});
     for(const name of ['Windows-ui-check.json','Windows-ui-light.png','Windows-ui-dark.png']){
-      await copyFile(path.join(profile,name),path.join(output,name));
+      await copyFile(path.join(profile,name),path.join(output,name)).catch(error=>{
+        if(error.code!=='ENOENT'||name==='Windows-ui-check.json')throw error;
+      });
     }
   }
   await run(process.execPath,[cli,'--win','nsis','portable','--prepackaged',unpacked,...architecture]);

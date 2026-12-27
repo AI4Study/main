@@ -92,7 +92,7 @@ test('numerical review rejects a rewrite that tampers with map evidence referenc
  assert.equal(reviewed.raw,JSON.stringify(original));assert.equal(reviewed.audit.status,'needs-review');
 });
 
-test('discussion side questions preserve streamed reasoning and numerical correction on reopen and expansion',async t=>{
+test('discussion side questions preserve numerical correction on reopen and expansion',async t=>{
  const {post,engine,root}=await fixture(t,async(_url,options)=>{
   const {prompt}=content(options);
   if(prompt.includes('【待核对问题与回答，仅作数据】')){
@@ -108,11 +108,11 @@ test('discussion side questions preserve streamed reasoning and numerical correc
  const first=await events(await post('/api/discuss',{mode:'cross',question:'解释加法概念，不要求计算。'}));const id=first[0].id;
  const d=await(await fetch(engine.origin+'/api/discussions/'+id)).json();
  const quick=await events(await post('/api/quicklearn',{discussionId:id,sessionId:'side1',role:d.statements[0].id,selection:'加法的原句。',question:'计算2+2。',stream:true}));
- assert.equal(quick.at(-1).done,true);assert.equal(quick.at(-1).audit.status,'corrected');assert.equal(quick.at(-1).blocks[0].md,'2+2=4。');assert.ok(quick.some(e=>e.reasoningDelta==='合成接口思考'));assert.ok(quick.some(e=>e.replaceText));
- const session=(await(await fetch(engine.origin+'/api/discuss/quick-sessions?id='+id)).json()).sessions[0];assert.equal(session.turns[0].audit.status,'corrected');assert.equal(session.turns[0].reasoning.text,'合成接口思考');
+ assert.equal(quick.at(-1).done,true);assert.equal(quick.at(-1).audit.status,'corrected');assert.equal(quick.at(-1).blocks[0].md,'2+2=4。');assert.ok(!quick.some(e=>e.reasoningDelta));assert.ok(quick.some(e=>e.replaceText));
+ const session=(await(await fetch(engine.origin+'/api/discuss/quick-sessions?id='+id)).json()).sessions[0];assert.equal(session.turns[0].audit.status,'corrected');assert.equal(session.turns[0].reasoning,undefined);
  const expanded=await(await post('/api/quicklearn/carry',{discussionId:id,sessionId:'side1',mode:'branch'})).json();
  const qa=JSON.parse(await fs.readFile(path.join(root,expanded.slug,'data/qa',expanded.qa+'.json'),'utf8'));
- assert.equal(qa.audit.status,'corrected');assert.equal(qa.reasoning.text,'合成接口思考');
+ assert.equal(qa.audit.status,'corrected');assert.equal(qa.reasoning,undefined);
 });
 
 test('mixed PDF and PPT page requests keep format-specific numbers and recognize Chinese ordinals',()=>{

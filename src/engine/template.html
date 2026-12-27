@@ -612,6 +612,11 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 .st.layer .st-pic { grid-area: 2 / 1; }
 .st.layer .st-bar { grid-area: 3 / 1; }
 .st-pic [data-step] { transition: opacity .24s; }
+.v-html:has(iframe[data-check-visual]) { position:relative; }
+iframe[data-check-visual]:not([data-visual-state="ready"]) { position:absolute; clip-path:inset(50%); pointer-events:none; }
+iframe[data-visual-state="ready"] + [data-visual-state-message] { display:none; }
+iframe:not([data-visual-state="failed"]) + [data-visual-state-message] button { display:none; }
+[data-visual-preview] [data-visual-state-message] button { display:none; }
 [role="button"][data-visual-step] { cursor:pointer; }
 [role="button"][data-visual-step]:focus-visible { outline:2px solid var(--accent); }
 .st-pic .st-off { opacity: 0; visibility: hidden; transition: none; }
@@ -702,7 +707,6 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 
   <section class="view" aria-label="问答">
     <section id="reader-host" hidden aria-label="文档研读"></section>
-    <button type="button" id="reader-chat-close" class="chat-text-button" hidden>收起问答</button>
     <div class="scroll" id="stream-scroll"><div class="grid" id="stream"></div></div>
     <form class="composer" id="ask-form">
       <div class="grid"><div class="composer-in">
@@ -740,7 +744,6 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
 <aside class="side-answer" id="learning-side-answer" aria-labelledby="learning-side-title" hidden>
   <header class="side-answer-header">
     <h2 id="learning-side-title">侧边追问</h2>
-    <select id="reader-side-threads" hidden aria-label="切换问答"></select>
     <button type="button" class="chat-icon-button" id="learning-side-close" title="关闭侧边追问" aria-label="关闭侧边追问">×</button>
   </header>
   <div class="side-answer-body" id="rail"></div>
@@ -981,7 +984,7 @@ __SOURCES_SCRIPT__
       const svg = Diagram.svg(v.svg);
       return svg ? '<div class="dw">' + svg + '</div>' : Diagram.fallback(v,live);
     },
-    html(v) { return InteractivePage.render(v); },
+    html(v) { return InteractivePage.render(v,{verify:TOPIC.mode!=='chat'&&!TOPIC.reading}); },
     formula(v) {
       const tex = StudyMath.formula(String(v.tex || ''), true, String(v.tex || ''));
       return '<div class="fm">' + tex + '</div>' +
@@ -1026,13 +1029,22 @@ __SOURCES_SCRIPT__
   function blockHTML(b, key) {
     if (!b) return '';
     if (b.t === 'text') return '<div class="md a-text">' + md(b.md) + '</div>';
-    if (b.t === 'visual-slot') return b.preview ? blockHTML(b.preview,key) : '';
+    if (b.t === 'visual-slot') {
+      if(['failed','cancelled','interrupted'].includes(b.status)){
+        return '<p class="visual-status" role="status">图解未完成。 <button type="button" class="linkish" data-retry-visual="'+esc(b.inlineTask)+'">重试图解</button></p>';
+      }
+      return b.preview?blockHTML({...b.preview,inlineTask:b.inlineTask,visualPreview:true},key):'<p class="visual-status" role="status">正在绘制图解…</p>';
+    }
     if (b.t === 'view') {
       if(!visualTools||visualTools.retiredLearningVisual(b))return '';
-      const html=viewHTML(b);
-      if(b.kind==='html'&&key)return html.replace('<iframe class="interactive-page"','<iframe data-interactive-key="'+esc(key)+'" class="interactive-page"');
-      if(b.kind==='photo'&&key)return html.replace(/^<figure /,'<figure data-photo-key="'+esc(key)+'" ');
-      return html;
+      const id=b.inlineTask?'visual:'+b.inlineTask:key;
+      let html=viewHTML(b);
+      if(b.kind==='html'&&id){
+        html=html.replace('<iframe class="interactive-page"','<iframe data-interactive-key="'+esc(id)+'" class="interactive-page"');
+        if(html.includes('data-check-visual'))html=html.replace('</iframe>','</iframe><p class="visual-status" data-visual-state-message role="status"><span>正在显示图解…</span> <button type="button" class="linkish" data-redraw-visual="'+esc(id.split(':').at(-1))+'">重试图解</button></p>');
+      }
+      if(b.kind==='photo'&&id)html=html.replace(/^<figure /,'<figure data-photo-key="'+esc(id)+'" ');
+      return b.visualPreview?html.replace(/^<figure /,'<figure data-visual-preview '):html;
     }
     // 截图：一排小图，点了看大图
     if (b.t === 'img') {
@@ -1102,17 +1114,21 @@ __SOURCES_SCRIPT__
     for (const t of tries) { try { return JSON.parse(t); } catch { /* 试下一个 */ } }
     return null;
   }
-  function toBlocks(objs, raw) {
+  function toBlocks(objs, raw, pending=S.pending) {
     const blocks = [];
     let figures=0;
-    const hold=visualTools?.visualsDisabled(S.pending?.guideAction,S.pending?.q);
+    const hold=visualTools?.visualsDisabled(pending?.guideAction,pending?.q);
     for(const o of objs){
       if(!o||typeof o!=='object')continue;
       if(o.t==='text'&&str(o.md))blocks.push({t:'text',md:String(o.md)});
       else if(o.t==='view'&&!hold&&figures<3){
         const figure=visualTools?.learningVisualBlock(o);
-        if(figure&&Diagram.hasData(figure)){blocks.push(figure);figures++;}
+        if(figure&&Diagram.hasData(figure)){
+          blocks.push({...figure,...(str(o.inlineTask)?{inlineTask:o.inlineTask}:{}),...(o.visualPreview===true?{visualPreview:true}:{})});
+          figures++;
+        }
       }
+      else if(o.t==='visual-slot'&&!hold&&/^[a-f\d-]{36}$/.test(o.inlineTask||''))blocks.push(o);
       else if (o.t === 'saved' && str(o.path)) blocks.push({ t: 'saved', path: String(o.path), note: String(o.note || '') });
     }
     if (!blocks.length && str(raw)) blocks.push({ t: 'text', md: String(raw).trim() });
@@ -1160,24 +1176,23 @@ __SOURCES_SCRIPT__
       notes.set(q.thread,{t:q.thread,anchor:q.anchor,reading:q.reading});
     }
     for (const draft of S.readerDrafts.values()) if (!notes.has(draft.t)) notes.set(draft.t,draft);
-    const pending=S.pending;
-    if(pending?.anchor?.reading&&pending.reading&&!notes.has(pending.t))
-      notes.set(pending.t,{t:pending.t,anchor:pending.anchor,reading:pending.reading});
+    for(const pending of pendingByThread.values()){
+      if(pending.anchor?.reading&&pending.reading&&!notes.has(pending.t))
+        notes.set(pending.t,{t:pending.t,anchor:pending.anchor,reading:pending.reading});
+    }
     return [...notes.values()].reverse();
   }
   const readingNote=t=>readingNotes().find(note=>note.t===t);
   const readingLabel=note=>(TOPIC.reading?.ext==='pdf'?'第 '+note.reading.page+' 页':'位置 '+note.reading.page)
     +' · '+short(note.reading.quote|| (note.reading.region?'框选区域':'本页'),36);
-  const hasPreviousReading=()=>S.qas.some(q=>!q.thread)||S.pending?.t==='';
+  const hasPreviousReading=()=>S.qas.some(q=>!q.thread)||!!pendingFor('');
   const PREVIOUS_READING='__previous__';
-  function openReadingNote(reading,question='',resume=false) {
+  function openReadingNote(reading,question='') {
     if(!reading)return;
     const match=note=>note.reading.page===reading.page&&
       plain(note.reading.quote||'')===plain(reading.quote||'')&&(note.reading.region||'')===(reading.region||'')&&
       (note.reading.offset==null||reading.offset==null||note.reading.offset===reading.offset);
     let note=readingNotes().find(match);
-    if(resume&&!reading.quote&&!reading.region&&!note)
-      note=readingNote(S.sideLast)||readingNotes()[0];
     if(!note){
       const t=newId();
       note={t,reading:{...reading},retention:'temporary',anchor:{qa:'',reading:true,start:0,end:(reading.quote||'').length,text:reading.quote||(reading.region?'框选区域':'本页原文')}};
@@ -1187,7 +1202,7 @@ __SOURCES_SCRIPT__
     if(existingDraft&&reading.before!==undefined)existingDraft.reading={...reading};
     openReadingThread(note.t);
     if(question){
-      if(!S.pending&&S.sample)ask(question,{t:note.t,card:true,reading:note.reading});
+      if(!pendingFor(note.t)&&S.sample)ask(question,{t:note.t,card:true,reading:note.reading});
       else {
         ready();
         S.inputs[note.t]=question;
@@ -1199,16 +1214,18 @@ __SOURCES_SCRIPT__
     const note=readingNote(t);
     if(!note)return;
     const old=S.readerDrafts.get(S.active);
-    if(old&&old.t!==t&&!S.inputs[old.t]?.trim()&&S.pending?.t!==old.t)S.readerDrafts.delete(old.t);
+    if(old&&old.t!==t&&!S.inputs[old.t]?.trim()&&!pendingFor(old.t))S.readerDrafts.delete(old.t);
     window.ReadingWorkspace?.setLegacyChat(false);
     if(locateSource)window.ReadingWorkspace?.locate(note.reading);
     S.active=t;
+    window.ReadingWorkspace?.rememberThread(t);
     renderStream();
+    if(firstRecoveryDone)recoverLearning();
     $('rail').querySelector('.card-input')?.focus({preventScroll:true});
   }
   function closeReadingThread(){
     const draft=S.readerDrafts.get(S.active);
-    if(draft&&!S.inputs[draft.t]?.trim()&&S.pending?.t!==draft.t)S.readerDrafts.delete(draft.t);
+    if(draft&&!S.inputs[draft.t]?.trim()&&!pendingFor(draft.t))S.readerDrafts.delete(draft.t);
     S.active=null;
     renderStream();
   }
@@ -1349,10 +1366,189 @@ __SOURCES_SCRIPT__
     return out.join('\n\n');
   }
   // ---------- 问 ----------
-  function ready() {
+  const pendingByThread=new Map();
+  const homeRequest=new URLSearchParams(location.search);
+  let recoveryInFlight=false,firstRecoveryDone=false;
+  const selectedThread=()=>S.active===PREVIOUS_READING?'':S.active||S.page;
+  Object.defineProperty(S,'pending',{get:()=>pendingByThread.get(selectedThread())||null});
+  const pendingFor=thread=>pendingByThread.get(thread||'');
+  const pendingById=id=>[...pendingByThread.values()].find(pending=>pending.id===id);
+  const pendingElement=p=>p?document.querySelector('[data-pending-answer="'+CSS.escape(p.id)+'"]'):null;
+  const statusElement=p=>pendingElement(p)?.querySelector('[data-pending-status]');
+  function releasePending(p){
+    if(pendingFor(p.t)===p)pendingByThread.delete(p.t);
+  }
+  const decodedPhotos=new WeakMap();
+  const readyFrames=new WeakSet();
+  const answerObservations=new Map();
+  const clock=()=>performance.timeOrigin+performance.now();
+  const validSendTime=value=>Number.isFinite(value)&&value>0&&value<=clock()&&clock()-value<=900000;
+  function rememberVisit(id,sentAt) {
+    try {
+      const key='answer-timing-visits';
+      const visits=Object.entries(JSON.parse(sessionStorage.getItem(key)||'{}'));
+      const last=visits.find(item=>item[0]===id)?.[1];
+      if(validSendTime(last))return {sentAt:last,seen:true};
+      if(validSendTime(sentAt)){
+        const recent=visits.filter(([,time])=>validSendTime(time)).slice(-23);
+        sessionStorage.setItem(key,JSON.stringify(Object.fromEntries([...recent,[id,sentAt]])));
+      }
+    }catch{/* A first visit with an explicit send time remains measurable. */}
+    return {sentAt,seen:false};
+  }
+  addEventListener('message',event=>{
+    if(event.origin!=='null'||!['yiwen-visual-ready','yiwen-visual-failed'].includes(event.data?.type))return;
+    const frame=[...document.querySelectorAll('iframe[data-visual-frame]')]
+      .find(candidate=>candidate.contentWindow===event.source);
+    if(!frame)return;
+    const status=frame.nextElementSibling;
+    if(event.data.type==='yiwen-visual-failed'){
+      if(!frame.hasAttribute('data-check-visual'))return;
+      frame.dataset.visualState='failed';
+      if(status?.matches('[data-visual-state-message]'))status.querySelector('span').textContent='图解未能显示。';
+      return;
+    }
+    frame.dataset.visualState='ready';
+    readyFrames.add(frame);
+    const height=event.data.height;
+    if(frame.hasAttribute('data-local-visual')&&Number.isFinite(height)&&height>=120&&height<=1700){
+      const size=Math.ceil(height)+'px';
+      if(frame.style.height!==size){frame.style.height=size;frame.style.minHeight='0';frame.style.aspectRatio='auto';}
+    }
+  });
+  function inViewport(rect,container) {
+    const bounds=container?.getBoundingClientRect();
+    return rect.width>0&&rect.height>0&&rect.right>Math.max(0,bounds?.left||0)&&
+      rect.bottom>Math.max(0,bounds?.top||0)&&rect.left<Math.min(innerWidth,bounds?.right??innerWidth)&&
+      rect.top<Math.min(innerHeight,bounds?.bottom??innerHeight);
+  }
+  function visible(node) {
+    return !document.hidden&&node?.isConnected&&node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&
+      inViewport(node.getBoundingClientRect(),node.closest('#stream-scroll,.card-body'));
+  }
+  function visibleBody(root) {
+    for(const block of root?.querySelectorAll('.a-text')||[]){
+      if(!block.textContent.trim()||!visible(block))continue;
+      const container=block.closest('#stream-scroll,.card-body');
+      const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+      const range=document.createRange();
+      while(walker.nextNode()){
+        const text=walker.currentNode;
+        if(!text.data.trim()||text.parentElement.closest('.katex-mathml'))continue;
+        range.selectNodeContents(text);
+        if([...range.getClientRects()].some(rect=>inViewport(rect,container)))return true;
+      }
+    }
+    return false;
+  }
+  function usableVisual(figure){
+    if(figure.closest('[data-visual-preview]')||figure.querySelector('.diagram-fallback'))return null;
+    const image=figure.querySelector('img.lesson-photo');
+    if(image){
+      if(!decodedPhotos.has(image)){
+        decodedPhotos.set(image,false);
+        image.decode().then(()=>decodedPhotos.set(image,true),()=>{});
+      }
+      return decodedPhotos.get(image)?image:null;
+    }
+    const frame=figure.querySelector('iframe');
+    if(frame)return readyFrames.has(frame)?frame:null;
+    return figure.querySelector('svg,canvas,table');
+  }
+  function observeAnswerTiming(p){
+    if(!validSendTime(p.sentAt)||!p.requestId||answerObservations.has(p.id))return;
+    const initial=p.observedTimings||{};
+    const samples={requestId:p.requestId};
+    const startedAt=clock();
+    let last='',timer=0,animation=0,settledAt=0,ended=false;
+    const hasBody=()=>Number.isFinite(initial.firstVisibleBodyMs??samples.firstVisibleBodyMs);
+    const hasVisual=()=>Number.isFinite(initial.firstUsableVisualMs??samples.firstUsableVisualMs);
+    function report(){
+      if(!p.taskId||(Object.keys(samples).length===1))return;
+      const body=JSON.stringify(samples);
+      if(body===last)return;
+      last=body;
+      fetch('/api/tasks/'+encodeURIComponent(p.taskId)+'/client-timing',{
+        method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true,
+      }).catch(()=>{if(last===body)last='';});
+    }
+    function pause(){
+      clearTimeout(timer);timer=0;
+      cancelAnimationFrame(animation);animation=0;
+    }
+    function stop(){
+      ended=true;pause();report();
+      if(answerObservations.get(p.id)===observer)answerObservations.delete(p.id);
+    }
+    function sample(){
+      const root=pendingElement(p)||(p.taskId?
+        document.querySelector('[data-answer-task="'+CSS.escape(p.taskId)+'"]'):null);
+      const figures=[...root?.querySelectorAll('.view-fig')||[]];
+      const drawings=figures.map(usableVisual).filter(Boolean);
+      return {body:!hasBody()&&visibleBody(root),drawing:!hasVisual()&&drawings.some(visible),drawings,root};
+    }
+    function inspect(){
+      timer=0;
+      if(ended||document.hidden)return;
+      const now=clock();
+      if(hasBody()&&hasVisual()||now-startedAt>660000||p.streamState==='failed'||p.streamState==='detached'){stop();return;}
+      const current=sample();
+      if((current.body||current.drawing)&&!animation){
+        animation=requestAnimationFrame(()=>{
+          animation=requestAnimationFrame(()=>{
+            animation=0;
+            if(ended||document.hidden)return;
+            const rendered=sample();
+            const elapsed=clock()-p.sentAt;
+            if(current.body&&rendered.body){samples.firstVisibleBodyMs=elapsed;samples.bodyObservation=p.observation;}
+            if(current.drawing&&rendered.drawing){
+              samples.firstUsableVisualMs=elapsed;samples.visualObservation=p.observation;samples.visualState='visible';
+            }
+            report();
+          });
+        });
+      }
+      if(p.streamState==='completed'){
+        settledAt||=now;
+        const qa=qaById(p.id);
+        if(!hasVisual()&&qa?.taskId===p.taskId){
+          const blocks=arr(qa.blocks);
+          const pending=blocks.some(block=>block.t==='visual-slot'&&block.status==='running')||qa.guideDiagram?.status==='running';
+          const visual=blocks.some(block=>block.t==='view');
+          const failed=blocks.some(block=>block.t==='visual-slot'&&['failed','cancelled','interrupted'].includes(block.status))||
+            ['failed','cancelled','interrupted'].includes(qa.guideDiagram?.status)||
+            !!current.root?.querySelector('.lesson-photo-status button');
+          if(current.drawings.length||!current.root&&visual)samples.visualState='offscreen';
+          else if(failed)samples.visualState='failed';
+          else if(!pending&&!visual)samples.visualState='none';
+          else if(!pending&&now-settledAt>5000)samples.visualState='unavailable';
+        }
+        if((hasBody()&&(hasVisual()||['none','failed'].includes(samples.visualState)))||now-settledAt>55000){
+          stop();return;
+        }
+      }
+      report();
+      timer=setTimeout(inspect,p.streamState==='completed'?200:80);
+    }
+    const observer={
+      pause:()=>{pause();p.observation='replayed';},stop,
+      resume:()=>{if(!ended&&!timer&&!document.hidden)inspect();},
+      refresh:()=>{if(!ended&&!document.hidden){clearTimeout(timer);inspect();}},
+    };
+    answerObservations.set(p.id,observer);
+    observer.resume();
+  }
+  document.addEventListener('visibilitychange',()=>{
+    for(const observation of answerObservations.values()){
+      if(document.hidden)observation.pause();
+      else observation.resume();
+    }
+  });
+  addEventListener('pagehide',()=>{for(const observation of answerObservations.values())observation.stop();});
+  function ready(thread=selectedThread()) {
     if (S.sample === undefined) { toast('正在连接本机服务，稍等一下。'); return false; }
     if (!S.sample) { toast('没连上本机服务。双击 start.bat，等浏览器打开后再试。'); return false; }
-    if (S.pending) { toast('上一个问题还在回答，等它答完。'); return false; }
+    if (pendingFor(thread)) { toast('这里还有一条回答正在生成。'); return false; }
     return true;
   }
   // t：问在哪一页（默认是现在打开的这一页）；card：在侧栏的备注卡片里问
@@ -1360,10 +1556,17 @@ __SOURCES_SCRIPT__
     opt = opt || {};
     const t = opt.t != null ? opt.t : S.page;
     question = String(question || '').trim();
-    if (!question || !ready()) return;
+    if (!question || !ready(t)) return;
     const draft = S.draft?.t === t ? S.draft : S.readerDrafts.get(t);
     const p = { id: newId(), at: now(), q: question, t, anchor: draft ? draft.anchor : null, origin: draft ? draft.origin : null, retention: draft ? draft.retention : undefined, retell: draft && !pageQAs(t).length ? draft.retell || null : null, card: !!opt.card, near: !t && !opt.card ? nearLesson() : null, text: '', started: Date.now(), ctl: new AbortController() };
     p.guideAction=opt.guideAction||opt.regenerate?.guideAction;
+    p.requestId=opt.recover?.meta.requestId||crypto.randomUUID();
+    const opening=opt.recover&&homeRequest.get('task')===opt.recover.id&&homeRequest.get('request')===p.requestId;
+    const visit=opt.recover?rememberVisit(opt.recover.id,opening?Number(homeRequest.get('sent')):0):null;
+    p.sentAt=visit?.sentAt??clock();
+    p.observation=opt.recover&&(!opening||visit.seen)?'replayed':'live';
+    p.observedTimings=opt.recover?.timings;
+    p.bodyCompletedAt=p.observedTimings?.bodyCompletedAt;
     if(TOPIC.reading)p.reading=opt.reading||opt.regenerate?.reading||readingNote(t)?.reading||window.ReadingWorkspace?.context();
     p.replacing=!!(opt.regenerate||opt.recover?.meta.regenerate);
     const original=opt.regenerate||qaById(opt.recover?.meta.qa.id);
@@ -1374,15 +1577,17 @@ __SOURCES_SCRIPT__
     }
     const guideFigure = (S.guideFigure?.thread||'')===t ? S.guideFigure : null;
     if (guideFigure&&!p.replacing) S.guideFigure = null;
-    S.pending = p;
+    pendingByThread.set(p.t,p);
+    answerObservations.get(p.id)?.stop();
+    observeAnswerTiming(p);
     if (p.card) { if(!p.replacing)delete S.inputs[t]; S.active = TOPIC.reading&&!t?PREVIOUS_READING:t; }
     else if (!opt.recover && !opt.fromGuide && !p.replacing) { $('ask-input').value = ''; autosize(); }
     renderStream(!p.card && !p.near && !p.replacing);
     // 课程里在某一块旁边问的：回答接在那一块后面，滚过去看它
-    if (p.near) { const el = $('pending'); if (el) el.closest('.qa').scrollIntoView({ block: 'start' }); }
+    if(p.near)pendingElement(p)?.closest('.qa')?.scrollIntoView({block:'start'});
     renderComposer();
     try {
-      await window.FileUI?.ready;
+      if(!opt.recover&&!p.replacing)await window.FileUI?.ready;
       const attachments=opt.recover||p.replacing?[]:window.FileUI?.selection()||[];
       if(TOPIC.reading&&p.reading&&!opt.recover&&!p.replacing){
         const whole=/全文|整篇|整份|全书|通读|概括文献|总结文献/.test(question);
@@ -1401,42 +1606,69 @@ __SOURCES_SCRIPT__
         }
       }
       const r = await S.sample(question, {
+        requestId:p.requestId,
         guideAction:opt.guideAction, guideFigure, order:TOPIC.order, regenerateId:opt.regenerate?.id, card:p.card, courseContext:courseBrief(t,p.near),
         signal: p.ctl.signal, materialIds:S.mats.filter(m=>S.matSel===null||S.matSel.includes(m.id)).map(m=>m.id), files:attachments, taskId:opt.recover?.id, qa:{id:p.id,q:p.q,thread:p.t||undefined,near:p.near||undefined,anchor:p.anchor||undefined,origin:p.origin||undefined,retell:p.retell||undefined,retention:p.retention,reading:p.reading},
         onTask:(id,sources)=>{
           p.taskId=id;
+          if(!opt.recover)rememberVisit(id,p.sentAt);
           p.sources=sources;
+          if(p.stopRequested)stopLearning(p);
           if(attachments.length){
             window.FileUI?.clearSelection(attachments);
             renderStream();
           }
         },
+        onBodyComplete: at=>{p.bodyCompletedAt=at;},
         onText: ({ text }) => {
           p.text = text;
           // 每来一小段就重画，一帧最多画一次
-          if (!p.frame) p.frame = requestAnimationFrame(() => { p.frame = 0; if (S.pending === p) renderPending(); });
+          if (!p.frame) p.frame = requestAnimationFrame(() => { p.frame = 0; renderPending(p); });
         },
-        onAudit:value=>{p.audit=value;if(!selectionTouches($('pending-status')))ThinkingStatus.update($('pending-status'),p.reasoning,p.audit,{started:p.started,phase:p.status});},
-        onReasoning:item=>{
-          p.reasoning=item;
-          if(!selectionTouches($('pending-status')))ThinkingStatus.update($('pending-status'),p.reasoning,p.audit,{started:p.started,phase:p.status});
+        onAudit:value=>{
+          p.audit=value;
+          const status=statusElement(p);
+          if(!selectionTouches(status))updatePendingThinking(p,status);
+        },
+        onThinkingSummary:delta=>{
+          const status=statusElement(p);
+          const box=status&&(status.closest('.card-body')||$('stream-scroll'));
+          const following=box&&box.scrollHeight-box.scrollTop-box.clientHeight<80;
+          const updating=status&&!selectionTouches(status);
+          p.thinkingSummary=(p.thinkingSummary||'')+delta;
+          if(updating){
+            updatePendingThinking(p,status);
+            if(following)box.scrollTop=box.scrollHeight;
+          }
         },
         onStatus: (status, reset) => {
           p.status=status;
-          ThinkingStatus.update($('pending-status'),p.reasoning,p.audit,{started:p.started,phase:status});
-          if (reset) { p.text = ''; renderPending(); }
+          updatePendingThinking(p);
+          if(reset){p.text='';renderPending(p);}
         },
       });
+      p.bodyCompletedAt=r.bodyCompletedAt??p.bodyCompletedAt;
       const objs = parseObjects(r.text);
-      Object.assign(p,{audit:r.audit,reasoning:r.reasoning||p.reasoning,sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideBridge:r.guideBridge,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
-      await settle(p, r.blocks || toBlocks(objs, objs.length ? '' : r.text));
+      Object.assign(p,{audit:r.audit,thinkingSummary:r.thinkingSummary||p.thinkingSummary,sources:r.sources,memoryCoverage:r.memoryCoverage,guideGoal:r.guideGoal,guideAction:r.guideAction,guideOptions:r.guideOptions,guideBridge:r.guideBridge,guideDiagram:r.guideDiagram,guideFigure:r.guideFigure});
+      await settle(p, r.blocks || toBlocks(objs, objs.length ? '' : r.text,p));
+      p.streamState='completed';
+      answerObservations.get(p.id)?.refresh();
     } catch (e) {
       const code = (e && e.code) || 'upstream_error';
-      const blocks = toBlocks(parseObjects((e && e.text) || p.text), '');
-      if(p.replacing){S.pending=null;renderStream();}
-      else if (blocks.length || p.sources?.some(source=>source.type!=='material'&&source.scope) || opt.recover?.meta?.qa.guideAction === 'start') await settle(p, blocks, true);
+      const blocks = toBlocks(parseObjects((e && e.text) || p.text), '',p);
+      if(p.taskId&&['service_down','detached'].includes(code)){
+        p.streamState='detached';
+        answerObservations.get(p.id)?.stop();
+        releasePending(p);
+        renderStream();
+        return;
+      }
+      p.streamState='failed';
+      answerObservations.get(p.id)?.stop();
+      if(p.replacing){releasePending(p);renderStream();}
+      else if (blocks.length || opt.recover || p.taskId) await settle(p, blocks, true);
       else {
-        S.pending = null;
+        releasePending(p);
         if (guideFigure && !S.guideFigure) S.guideFigure = guideFigure;
         if (p.card) S.inputs[t] = question;
         else if (!opt.fromGuide && !$('ask-input').value) { $('ask-input').value = question; autosize(); }
@@ -1448,38 +1680,53 @@ __SOURCES_SCRIPT__
         toast(p.replacing?'已保留此前的回答。'+message:message);
       }
     } finally {
-      if (S.pending === p) S.pending = null;
+      releasePending(p);
       renderComposer();
     }
   }
   async function settle(p, blocks, interrupted) {
-    S.pending = null;
-    S.guideDraft = null;
+    const focus=S.pending===p;
+    releasePending(p);
+    if(focus)S.guideDraft=null;
+    let saved;
+    if(p.taskId){
+      try{
+        const response=await fetch('api/doc?path='+encodeURIComponent('qa/'+p.id),{cache:'no-store'});
+        const latest=response.ok?(await response.json()).data:null;
+        if(latest?.taskId===p.taskId&&!latest.generating)saved=latest;
+        else if(latest?.taskId&&latest.taskId!==p.taskId&&!p.replacing){
+          renderStream();return;
+        }
+      }catch{/* Polling reconciles with the saved record. */}
+    }
     const firstInThread = !!p.t && !pageQAs(p.t).length;
-    const qa = { ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, audit:p.audit, reasoning:p.reasoning, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideBridge:p.guideBridge,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined, ...(p.marks?.length ? { marks: p.marks } : {}) };
+    const qa = saved||{ ...(p.replacing?qaById(p.id):null), id: p.id, at: p.at, taskId:p.taskId, audit:p.audit, thinkingSummary:p.thinkingSummary, sources:p.sources,knowledge:'model-unverified',memoryCoverage:p.memoryCoverage,guideGoal:p.guideGoal,guideAction:p.guideAction,guideOptions:p.guideOptions,guideBridge:p.guideBridge,guideDiagram:p.guideDiagram,guideFigure:p.guideFigure, q: p.q, thread: p.t || undefined, near: p.near || undefined, anchor: p.anchor || undefined, origin: p.origin || undefined, retell: p.retell || undefined, blocks, interrupted: interrupted || undefined, ...(p.marks?.length ? { marks: p.marks } : {}) };
     // 备注默认是临时的；保留过的、复述的、旧数据都不带这个字段（当作已保留）
-    if(p.reading)qa.reading=p.reading;
+    if(p.reading&&!saved)qa.reading=p.reading;
+    if(saved&&p.marks?.length)qa.marks=p.marks;
     if (firstInThread && p.retention) qa.retention = p.retention;
-    if(p.replacing){
+    if(p.replacing&&!saved){
       const original=qaById(p.id);
       for(const key of ['thread','near','anchor','origin','retell'])if(original?.[key]!==undefined)qa[key]=original[key];
       delete qa.extra;
     }
-    for (const k of Object.keys(S.stepAt)) if (k.startsWith('pending:')) { S.stepAt[qa.id + ':' + k.slice(8)] = S.stepAt[k]; delete S.stepAt[k]; }
     rememberDiagramSteps();
     S.qas = p.replacing&&qaById(qa.id)?S.qas.map(q=>q.id===qa.id?qa:q):S.qas.filter(q=>q.id!==qa.id).concat(qa);
     if (S.draft && S.draft.t === p.t) S.draft = null;
     S.readerDrafts.delete(p.t);
     renderStream(undefined, true);
-    if (p.marks?.length) saveQA(qa);
+    if (p.marks?.length&&saved) saveQA(qa);
   }
 
   document.addEventListener('click',async e=>{
     const button=e.target.closest('[data-branch-summary]');if(!button)return;
     const thread=button.dataset.branchSummary;button.disabled=true;$('modal-title').textContent='学习分支摘要';$('modal-body').innerHTML=LearningStatus.markup();$('modal').hidden=false;
     try{const r=await fetch('/api/branch/summary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,thread})}),j=await r.json();if(!r.ok)throw Error(j.message||'摘要未完成');
-      $('modal-body').innerHTML='<p>请核对结论、适用条件与未决问题。接收后会成为主线中的持续学习成果。</p><textarea id="branch-summary-preview" rows="12" aria-label="分支摘要预览">'+esc(j.text)+'</textarea><button type="button" class="btn" id="branch-summary-accept">接收结论到主线</button><p id="branch-summary-status" role="status"></p>';
-      $('branch-summary-accept').onclick=async()=>{const btn=$('branch-summary-accept');btn.disabled=true;try{const r=await fetch('/api/branch/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,draftId:j.draftId,text:$('branch-summary-preview').value})}),x=await r.json();if(!r.ok)throw Error(x.message||'接收失败');location.href='/'+encodeURIComponent(TOPIC.slug)+'/#q='+encodeURIComponent(x.qa);location.reload();}catch(e){$('branch-summary-status').textContent=e.message;btn.disabled=false;}};
+      const parent=parentOf(thread);
+      const destinations='<label>并入位置 <select id="branch-summary-target"><option value="">当前对话主线</option>'+
+        (parent&&!retellOf(parent)?'<option value="'+esc(parent)+'">上一级分支 · '+esc(short(pageLabel(parent),40))+'</option>':'')+'</select></label>';
+      $('modal-body').innerHTML=destinations+'<p>核对并编辑要并入的结论。</p><textarea id="branch-summary-preview" rows="12" aria-label="分支摘要预览">'+esc(j.text)+'</textarea><button type="button" class="btn" id="branch-summary-accept">接收结论到主线</button><p id="branch-summary-status" role="status"></p>';
+      $('branch-summary-accept').onclick=async()=>{const btn=$('branch-summary-accept');btn.disabled=true;try{const r=await fetch('/api/branch/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:TOPIC.slug,draftId:j.draftId,targetThread:$('branch-summary-target').value,text:$('branch-summary-preview').value})}),x=await r.json();if(!r.ok)throw Error(x.message||'接收失败');location.href='/'+encodeURIComponent(TOPIC.slug)+'/#'+(x.thread?'t='+encodeURIComponent(x.thread)+'&':'')+'q='+encodeURIComponent(x.qa);location.reload();}catch(e){$('branch-summary-status').textContent=e.message;btn.disabled=false;}};
     }catch(e){$('modal-body').textContent=e.message;}finally{button.disabled=false;}
   });
   // ---------- 存储（本机服务，见 serve.mjs） ----------
@@ -1510,21 +1757,23 @@ __SOURCES_SCRIPT__
     return links.length?'<nav class="qa-discussions" aria-label="从这条问答分叉的讨论">'+links.map(d=>'<a href="/discuss/'+encodeURIComponent(d.id)+'/">◇ 分叉讨论：'+esc(d.question)+' <small>'+esc(discussionState(d.status))+' · 重开讨论</small></a>').join('')+'</nav>':'';
   }
   function latestGuidedAnswer(t=S.page) {
-    return TOPIC.guided ? pageQAs(t).findLast(qa => qa.guideGoal && !qa.interrupted && !qa.generating) : null;
+    return TOPIC.guided && !TOPIC.reading ? pageQAs(t).findLast(qa => qa.guideGoal && !qa.interrupted && !qa.generating) : null;
   }
   function learningChoices(qa) {
-    return arr(qa.guideOptions).filter(option => option?.label && option?.prompt);
+    const options = arr(qa.guideOptions).filter(option => option?.label && option?.prompt);
+    return options.length ? options : [
+      {label:'用一个具体例子继续理解刚才的结论',description:'沿用本轮的概念和条件，算一遍或比较一个相近情境，看看结论怎样使用。',prompt:'请接着上一条回答的结论和条件，用一个具体例子继续讲解。',action:'next'},
+      {label:'先给一条可用的提示，让我自己试一试',description:'针对刚才最关键的一步给提示，暂时保留答案，等我尝试后再核对。',prompt:'请针对上一条回答的关键步骤给一条提示，让我先尝试，不要先给答案。',action:'hint'},
+      {label:'把刚才关键的一步完整展开讲清楚',description:'补上推导中省略的步骤、术语与适用条件，直接说明，不再让我猜。',prompt:'请把上一条回答最关键的一步完整讲清楚，补上步骤与条件。'},
+    ];
   }
   function guidedOptionsHTML(qa) {
     const draft = S.guideDraft?.qa === qa.id ? S.guideDraft : null;
-    const choiceText = value => window.StudyMath?.inline(SourceUI.dialogueText(value)) ?? esc(value);
-    const radio = (value,label,description='') => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+choiceText(label)+(description?'<small class="guide-choice-description">'+choiceText(description)+'</small>':'')+'</span></label>';
-    const options=learningChoices(qa);
-    if(!options.length)return '';
-    const choices = options.map((option,index)=>radio(String(index),option.label,option.description)).join('');
+    const radio = (value,label,description='') => '<label class="guide-choice"><input type="radio" name="guide-direction" value="'+value+'"'+(draft?.choice===value?' checked':'')+'><span>'+esc(label)+(description?'<small class="guide-choice-description">'+esc(description)+'</small>':'')+'</span></label>';
+    const choices = learningChoices(qa).map((option,index)=>radio(String(index),option.label,option.description)).join('');
     const bridge = str(qa.guideBridge);
     return '<form class="guide-next" id="guided-tools" data-guide-qa="'+esc(qa.id)+'" aria-labelledby="guide-next-title">' +
-      '<h2 id="guide-next-title">'+choiceText(bridge || '继续探索')+'</h2>' +
+      '<h2 id="guide-next-title">'+esc(bridge || '接下来怎么学？')+'</h2>' +
       '<p id="guide-current"'+(qa.guideGoal===TOPIC.scope?' hidden':'')+'>当前目标：'+esc(qa.guideGoal)+'</p>' +
       '<div class="guide-options" role="radiogroup" aria-label="可选的学习方向">'+choices +
       '<div class="guide-other">'+radio('other','其他')+'<label class="sr" for="guide-goal">填写追问</label>' +
@@ -1534,6 +1783,13 @@ __SOURCES_SCRIPT__
   const COPY_ICON='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
   const REDO_ICON='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6v5h-5M4 18v-5h5"/><path d="M6 9a7 7 0 0 1 11-3l3 5M4 13l3 5a7 7 0 0 0 11-3"/></svg>';
   const answerIcon=(attr,label,icon)=>'<button type="button" class="answer-icon" '+attr+' aria-label="'+label+'" title="'+label+'">'+icon+'</button>';
+  function discussionSourceLink(origin) {
+    if(!origin?.discussionId)return '';
+    const fragment=new URLSearchParams({role:origin.role||'',quote:origin.quote||''});
+    if(str(origin.sourceMessage))fragment.set('message',origin.sourceMessage);
+    if(Number.isSafeInteger(origin.sourceOffset)&&origin.sourceOffset>=0)fragment.set('offset',origin.sourceOffset);
+    return '<a class="linkish" href="/discuss/'+encodeURIComponent(origin.discussionId)+'/#'+esc(fragment.toString())+'">回到对应视角原句</a>';
+  }
   function qaHTML(qa,activeGuide='') {
     // 旧数据里「换个角度」加上的图，接在原回答后面
     const blocks = arr(qa.blocks).concat(...arr(qa.extra).map((ex) => arr(ex.blocks)));
@@ -1549,7 +1805,7 @@ __SOURCES_SCRIPT__
       if(guided&&b.t==='view'&&b.kind!=='photo'&&h.includes('class="diagram-fallback"')){
         return '<div class="learning-figure-unavailable">'+(b.alt?'<span>'+esc(SourceUI.dialogueText(b.alt))+'</span>':'<span>图解暂未显示</span>')+'</div>';
       }
-      if (guided && b.t === 'view' && b.kind==='steps') return h + '<button type="button" class="linkish guide-figure" data-guide-figure="'+i+'">追问这一步</button>';
+      if (guided && b.t === 'view' && b.kind!=='photo') return h + '<button type="button" class="linkish guide-figure" data-guide-figure="'+i+'">'+(b.kind==='steps'?'追问这一步':'追问这张图')+'</button>';
       if (!inRetell || i >= arr(qa.blocks).length || b.t !== 'view' || b.kind !== 'draw' || !h) return h;
       const on = !!b.kept;
       return h.replace(/^<figure class="view-fig/, '<figure class="view-fig keepable').replace(/<\/figure>$/, '<button type="button" class="ico keep' + (on ? ' on' : '') + '" data-keep="' + esc(qa.id) + '" data-i="' + i + '" aria-label="' + (on ? '已收进思维模型' : '收进思维模型') + '" data-tip="' + (on ? '已收进思维模型' : '收进思维模型') + '">' + iconKeep(on) + '</button></figure>');
@@ -1558,7 +1814,7 @@ __SOURCES_SCRIPT__
     if (qa.kind === 'summary' || qa.kind === 'learning-summary') {
       return '<article class="qa summary" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '"><p class="summary-src">'+(qa.kind==='learning-summary'?'从学习分支带回的结论':'从多视角探讨带回') +
         (qa.origin?.branchThread?' · <a href="#t='+encodeURIComponent(qa.origin.branchThread)+'&q='+encodeURIComponent(qa.origin.branchQa||'')+'">回到学习分支</a>':'') +
-        (qa.origin?.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(qa.origin.discussionId) + '/#role='+encodeURIComponent(qa.origin.role||'')+'&quote='+encodeURIComponent(qa.origin.quote||'')+'">回到对应视角原句</a>' : '') + '</p>' +
+        (qa.origin?.discussionId?' · '+discussionSourceLink(qa.origin):'') + '</p>' +
         '<div class="a">' + inner + '</div>'+discussionNodes(qa)+'</article>';
     }
     // 课程里：预先放好的笔记带 lesson；学习者在笔记某一块旁边问的（near），接在那一块后面，往里缩一点
@@ -1570,15 +1826,17 @@ __SOURCES_SCRIPT__
     const redo=offline?answerIcon('data-regenerate-answer','重新回答',REDO_ICON):'';
     const retry=qa.interrupted&&qa.taskId?'<button type="button" class="btn sm" data-retry-answer>重试这条</button>':'';
     const side = blocks.length && !qa.generating ? '<button type="button" class="linkish" data-side-question>侧边追问</button>' : '';
-    const actions=(offline||copy||retry||side)?'<div class="answer-actions">'+copy+redo+retry+side+offline+'</div>':'';
+    const source=discussionSourceLink(qa.origin);
+    const actions=(offline||copy||retry||side||source)?'<div class="answer-actions">'+copy+redo+retry+side+source+offline+'</div>':'';
     return '<article class="qa' + cls + '" id="qa-' + esc(qa.id) + '" data-qa="' + esc(qa.id) + '">'+(qa.reading?'<button type="button" class="linkish" data-reader-locate="'+esc(qa.id)+'">返回原文 · '+(TOPIC.reading?.ext==='pdf'?'第 '+qa.reading.page+' 页':'位置 '+qa.reading.page)+'</button>':'')+SourceUI.attachments(qa)+'<div class="q">' + esc(qa.q) + '</div>'+copyQuestion+
-      '<div class="a">' + ThinkingStatus.reasoningHTML(qa.reasoning,qa.audit) + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
+      '<div class="a"'+answerTaskAttribute(qa)+'>' + ThinkingStatus.reasoningHTML(publicThinking(qa),qa.audit) + inner + (qa.interrupted ? '<p class="hint">'+(blocks.length?'回答中断了，上面保留了已收到的部分。':'回答未完成，可以重试。')+'</p>' : '') + (guided && activeGuide===qa.id ? guidedOptionsHTML(qa) : '') + actions + '</div>'+discussionNodes(qa)+'</article>';
   }
   // 一页的问答。课程的开头那一页：这一集的标题，然后笔记一块一块排下来，分三段；
   // 学习者在某一块旁边问的（near），接在那一块后面；正在回答的也放在那里
   function streamHTML(t, qs) {
-    const p = S.pending && S.pending.t === t ? S.pending : null;
-    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"'+(p.replacing?' id="qa-'+esc(p.id)+'" data-qa="'+esc(p.id)+'"':'')+'>'+SourceUI.attachments(p)+'<div class="q">' + esc(p.q) + '</div><div class="a" id="pending">' + pendingInner() + '</div></article>';
+    const task=pendingFor(t);
+    const p=task&&(!task.card||selectedThread()!==t||!S.active)?task:null;
+    const pend = () => '<article class="qa' + (p.near ? ' asked' : '') + '"'+(p.replacing?' id="qa-'+esc(p.id)+'" data-qa="'+esc(p.id)+'"':'')+'>'+SourceUI.attachments(p)+'<div class="q">' + esc(p.q) + '</div><div class="a" id="pending" data-pending-answer="'+esc(p.id)+'">' + pendingInner(p) + '</div></article>';
     const lessons = !t && COURSE() ? qs.filter(isLesson) : [];
     const latest = latestGuidedAnswer(t)?.id;
     const render=qa=>p?.replacing&&qa.id===p.id?pend():qaHTML(qa,latest);
@@ -1670,7 +1928,7 @@ __SOURCES_SCRIPT__
   }
   // 备注页最上面：从哪一段长出来的。复述页最上面：复述的是哪个问题的回答，点「看原回答」回到那个白框。
   // 从探讨分叉出来的：没有 anchor，写清是从哪场探讨的哪一句分出来的，能跳回去
-  const summaryButton=t=>'<button type="button" class="btn sm" data-branch-summary="'+esc(t)+'">生成分支摘要</button> · ';
+  const summaryButton=t=>'<button type="button" class="btn sm" data-branch-summary="'+esc(t)+'">并入主线…</button> · ';
   const keepHTML = (t, sep) => (isTemp(t) ? (sep || '') + '<button type="button" class="linkish" data-keepnote="' + esc(t) + '">保留进学习树</button>' : '');
   function headHTML(t) {
     const r = retellOf(t);
@@ -1682,7 +1940,7 @@ __SOURCES_SCRIPT__
     const o = originOf(t);
     if (o) {
       return '<section class="thread-head"' + tagAttr(t) + '><div class="q-quote">' + esc(o.quote || '从多视角探讨分出来的一段') + '</div><p class="hint">' +
-        summaryButton(t) + (o.quick ? '来自快速讲解' : '来自多视角探讨') + (o.discussionId ? ' · <a href="/discuss/' + encodeURIComponent(o.discussionId) + '/#role='+encodeURIComponent(o.role||'')+'&quote='+encodeURIComponent(o.quote||'')+'">回到对应视角原句</a>' : '') +
+        summaryButton(t) + (o.quick ? '来自快速讲解' : '来自多视角探讨') + (o.discussionId?' · '+discussionSourceLink(o):'') +
         (isTemp(t) ? ' · ' + keepHTML(t) : '') + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + delHTML(t, ' · ') : '') + '</p></section>';
     }
     const an = anchorOf(t);
@@ -1692,40 +1950,43 @@ __SOURCES_SCRIPT__
       summaryButton(t) + '<button type="button" class="linkish" data-back="' + esc(t) + '">回到原文</button>' + (headOf(t) ? ' · ' + cpickHTML(t, 'cpick') + keepHTML(t, ' · ') + delHTML(t, ' · ') : '') + '</p></section>';
   }
   // 删掉一条备注的按钮。正在回答的那条不给删
-  const delHTML = (t, sep) => (S.pending && notePages(t).includes(S.pending.t) ? '' : (sep || '') + '<button type="button" class="cdel' + (delArm === t ? ' arm' : '') + '" data-del="' + esc(t) + '">' + delLabel(t) + '</button>');
+  const delHTML = (t, sep) => (notePages(t).some(thread=>pendingFor(thread)) ? '' : (sep || '') + '<button type="button" class="cdel' + (delArm === t ? ' arm' : '') + '" data-del="' + esc(t) + '">' + delLabel(t) + '</button>');
   // 侧栏的一张备注卡片：引用的那段、这条备注里的问答、追问框
+  const answerTaskAttribute=qa=>qa.taskId?' data-answer-task="'+esc(qa.taskId)+'"':'';
   function cardHTML(n) {
     const qs = pageQAs(n.previous?'':n.t);
-    const pend = S.pending && S.pending.t === (n.previous?'':n.t);
+    const task=pendingFor(n.previous?'':n.t);
+    const pend=task&&(task.card||S.page!==task.t)?task:null;
     const count = qs.length + (pend ? 1 : 0);
     // 卡片里的一步步的图也记着翻到哪一页，和整页里同一个回答用同一个记号
     const attachments=q=>SourceUI.attachments(n.reading||n.previous
       ? {...q,sources:arr(q.sources).filter(source=>source.id!==TOPIC.reading.id||source.scope!==TOPIC.slug)} : q);
-    const pendingCard=p=>attachments(p)+'<div class="cq">'+esc(p.q)+'</div><div class="ca" id="pending">'+pendingInner()+'</div>';
+    const pendingCard=p=>attachments(p)+'<div class="cq">'+esc(p.q)+'</div><div class="ca" id="pending-side" data-pending-answer="'+esc(p.id)+'">'+pendingInner(p)+'</div>';
     let replaced=false;
     let body=qs.map(q=>{
-      if(pend&&S.pending.replacing&&S.pending.id===q.id){replaced=true;return pendingCard(S.pending);}
+      if(pend?.replacing&&pend.id===q.id){replaced=true;return pendingCard(pend);}
       const id=' data-answer-qa="'+esc(q.id)+'"';
       const copyQuestion=answerIcon('data-copy-question'+id,'复制提问',COPY_ICON);
       const copyAnswer=arr(q.blocks).some(block=>block.t==='text'&&str(block.md))?answerIcon('data-copy-answer'+id,'复制回答',COPY_ICON):'';
       const redo=q.generating||q.interrupted?'':answerIcon('data-regenerate-answer data-answer-side'+id,'重新回答',REDO_ICON);
       const retry=q.interrupted&&q.taskId?'<button type="button" class="linkish" data-retry-answer data-answer-side'+id+'>继续生成</button>':'';
       const source=n.previous&&q.reading?'<button type="button" class="linkish reader-side-source" data-reader-locate="'+esc(q.id)+'">返回原文</button>':'';
-      return '<section data-qa="'+esc(q.id)+'">'+source+attachments(q)+'<div class="cq">'+esc(q.q)+'</div>'+copyQuestion+'<div class="ca">'
-        +ThinkingStatus.reasoningHTML(q.reasoning,q.audit)+arr(q.blocks).map((block,index)=>keyedBlockHTML(block,q.id+':'+index)).join('')
+      return '<section data-qa="'+esc(q.id)+'">'+source+attachments(q)+'<div class="cq">'+esc(q.q)+'</div>'+copyQuestion+'<div class="ca"'+answerTaskAttribute(q)+'>'
+        +ThinkingStatus.reasoningHTML(publicThinking(q),q.audit)+arr(q.blocks).map((block,index)=>keyedBlockHTML(block,q.id+':'+index)).join('')
         +'<div class="answer-actions">'+copyAnswer+redo+retry+'</div></div></section>';
     }).join('');
-    if(pend&&!replaced)body+=pendingCard(S.pending);
+    if(pend&&!replaced)body+=pendingCard(pend);
     if(n.previous){
       const action=pend?'<button type="button" class="chat-text-button" data-side-stop>停止</button>'
         :'<button type="button" class="chat-text-button" data-reader-new-note>对当前原文提问</button>';
       return '<div class="card on" data-t="'+PREVIOUS_READING+'"><div class="card-body" aria-label="此前问答">'+body+'</div>'+action+'</div>';
     }
     const controls = pend ? '<button type="button" class="chat-text-button" data-side-stop>停止</button>' :
-      '<button type="submit" class="chat-icon-button side-send" aria-label="发送追问" title="发送追问"'+(S.pending||!S.inputs[n.t]?.trim()?' disabled':'')+'><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>';
-    const tools = (qs.length || n.reading) && !pend ? '<div class="side-answer-actions">' +
+      '<button type="submit" class="chat-icon-button side-send" aria-label="发送追问" title="发送追问"'+(task||!S.inputs[n.t]?.trim()?' disabled':'')+'><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button>';
+    const mark=n.reading?.quote&&qs.length?'<button type="button" class="linkish" data-reader-mark="'+esc(n.t)+'">'+(window.ReadingWorkspace?.markedThread(n.t)?'取消标注':'标注原文')+'</button>':'';
+    const tools = (qs.length || n.reading) && !pend ? '<div class="side-answer-actions">' + mark +
       (qs.length&&!n.reading?'<button type="button" class="linkish" data-go="' + esc(n.t) + '">展开学习分支</button>':'') +
-      (qs.length?keepHTML(n.t):'') + delHTML(n.t) + '</div>' : '';
+      (qs.some(q=>!q.generating&&!q.interrupted)?summaryButton(n.t)+keepHTML(n.t):'') + delHTML(n.t) + '</div>' : '';
     const readerSource=n.reading?'<div class="reader-side-source"><button type="button" class="linkish" data-reading-thread="'+esc(n.t)+'">返回原文 · '+esc(TOPIC.reading.ext==='pdf'?'第 '+n.reading.page+' 页':'位置 '+n.reading.page)+(n.reading.region?' · 框选区域':'')+'</button></div>':'';
     return '<div class="card on" data-t="' + esc(n.t) + '" data-qa="' + esc(n.anchor.qa) + '">' +
       readerSource+(n.anchor.whole || (n.reading&&!n.reading.quote) ? '' : '<blockquote class="card-quote">' + esc(n.anchor.text) + '</blockquote>') +
@@ -1734,19 +1995,30 @@ __SOURCES_SCRIPT__
       controls + '</div>' + tools + '</form></div>';
   }
   // 正在回答：写完的块照常画，最后一块边收边画；文字后面跟一个闪烁的光标
-  function pendingInner() {
-    return pendingBody() + '<div class="status" id="pending-status">'+ThinkingStatus.reasoningHTML(S.pending.reasoning,S.pending.audit,{started:S.pending.started,phase:S.pending.status})+'</div>';
+  const publicThinking=entry=>entry?.thinkingSummary?{kind:'public-summary',text:entry.thinkingSummary}:null;
+  const pendingExtension=()=>TOPIC.mode!=='chat'&&!TOPIC.reading;
+  const pendingThinkingState=p=>({started:p.started,phase:p.status});
+  function updatePendingThinking(p,host=statusElement(p)){
+    if(host&&!selectionTouches(host))ThinkingStatus.update(host,publicThinking(p),p.audit,pendingThinkingState(p));
   }
-  function pendingBody() {
-    const sourceText=visualTools?.separateAnswerBlocks(S.pending.text)??S.pending.text;
+  function pendingInner(p) {
+    const body=pendingBody(p);
+    const status='<div class="status" data-pending-status>'+ThinkingStatus.reasoningHTML(publicThinking(p),p.audit,pendingThinkingState(p))+'</div>';
+    return pendingExtension()?status+body:body+status;
+  }
+  function pendingBody(p) {
+    const rawText=visualTools?.separateAnswerBlocks(p.text)??p.text;
+    const extension=pendingExtension();
+    const sourceText=extension?visualTools?.placeLeadingVisuals(rawText)??rawText:rawText;
     const { objs, tail } = scan(sourceText);
-    // 一步步的图边写边翻：记在 pending:第几块 上，写完换成回答的 id（settle）
-    const hold=visualTools?.visualsDisabled(S.pending.guideAction,S.pending.q);
-    const done = toBlocks(objs, '');
-    if(!hold&&visualTools){
-      const raw=S.pending.text;
+    // 流式与保存后的图都使用问答 ID 和图序号。
+    const hold=visualTools?.visualsDisabled(p.guideAction,p.q);
+    const done = toBlocks(objs, '',p);
+    const canShowFigure=!extension||done.some(block=>block.t==='text'&&block.md.trim());
+    if(!hold&&canShowFigure&&visualTools){
+      const raw=p.text;
       const source=done.length?done:(!raw.trimStart().startsWith('{')&&/\x60{3}html/i.test(raw)?[{t:'text',md:raw}]:[]);
-      const recovered=visualTools.recoverInteractiveBlocks(source,S.pending.q);
+      const recovered=visualTools.recoverInteractiveBlocks(source,p.q);
       if(recovered.some(block=>block.kind==='html')&&!done.some(block=>block.kind==='html'))done.splice(0,done.length,...recovered);
     }
     // Complete blocks can stay mounted while the next paragraph streams.
@@ -1756,39 +2028,49 @@ __SOURCES_SCRIPT__
       return html.replace(/^<([a-z]+)(?=[\s>])/i,'<$1 data-pending-stable="'+key+':'+source.length+':'+hash+'"');
     }
     let h = done.map((b, i) => {
-        const html=b.t==='view'&&b.kind==='steps'?keySteps(blockHTML(b), 'pending:'+i):blockHTML(b,S.pending.id+':'+i);
+        const html=b.t==='view'&&b.kind==='steps'?keyedBlockHTML(b,p.id+':'+i):blockHTML(b,p.id+':'+i);
         return stable(html,JSON.stringify(b),String(i));
       }).join('');
     const unfinished=tail>=0?sourceText.slice(tail):'';
     const o=unfinished?repair(unfinished):null;
-    if(o?.t==='text'&&str(o.md))h+='<div class="md a-text typing">'+md(o.md)+'</div>';
-    if(!hold&&unfinished&&visualTools?.streamVisualPreview){
+    if(o?.t==='text'&&str(o.md))h+='<div class="md a-text typing">'+md(window.StudyMath?.streamPrefix(o.md)??o.md)+'</div>';
+    if(!hold&&canShowFigure&&unfinished&&visualTools?.streamVisualPreview){
       // Only completed fields and shapes reach the canvas; an unfinished interactive spec mounts after it closes.
       const raw=visualTools.streamVisualPreview(unfinished);
       const preview=raw&&visualTools.learningVisualBlock(raw);
-      if(preview&&Diagram.hasData(preview)){h+=viewHTML(preview,true);}
+      if(preview&&Diagram.hasData(preview)){h+='<div data-visual-preview>'+viewHTML(preview,true)+'</div>';}
     }
     return h;
   }
-  // Keep interactive frames connected when a saved answer replaces its streamed preview.
-  function replaceLearningHTML(root,html){
-    const selector='iframe[data-interactive-key],figure[data-photo-key]';
-    const preserved=[...root.querySelectorAll(selector)];
-    if(!preserved.length){root.innerHTML=html;return;}
-    const old=[...root.childNodes],template=document.createElement('template');
-    template.innerHTML=html;
-    const incoming=[...template.content.querySelectorAll(selector)];
-    root.append(template.content);
+  // Move an already mounted visual as a unit, preserving iframe state and downloaded images.
+  const PRESERVE_VISUAL='iframe[data-interactive-key],figure[data-photo-key]';
+  function preserveVisuals(existing,incoming){
     for(const next of incoming){
-      const match=preserved.find(item=>next.dataset.photoKey
+      const match=existing.find(item=>next.dataset.photoKey
         ? item.dataset.photoKey===next.dataset.photoKey&&item.dataset.lessonPhoto===next.dataset.lessonPhoto
         : item.dataset.interactiveKey===next.dataset.interactiveKey&&item.getAttribute('srcdoc')===next.getAttribute('srcdoc'));
       if(!match)continue;
-      if(next.dataset.photoKey)next.replaceWith(match);
-      else if(typeof next.parentNode.moveBefore==='function'){
-        try{next.parentNode.moveBefore(match,next);next.remove();}catch{/* The new frame remains usable. */}
+      if(next.dataset.photoKey){
+        match.toggleAttribute('data-visual-preview',next.hasAttribute('data-visual-preview'));
+        if(next.hasAttribute('data-block-index'))match.dataset.blockIndex=next.dataset.blockIndex;
+        next.replaceWith(match);
+      }else if(typeof next.parentNode.moveBefore==='function'){
+        try{
+          const message=next.nextElementSibling;
+          if(match.dataset.visualState==='failed'&&message?.matches('[data-visual-state-message]'))message.querySelector('span').textContent='图解未能显示。';
+          next.parentNode.moveBefore(match,next);next.remove();
+        }catch{/* The new frame remains usable. */}
       }
     }
+  }
+  function replaceLearningHTML(root,html){
+    const preserved=[...root.querySelectorAll(PRESERVE_VISUAL)];
+    if(!preserved.length){root.innerHTML=html;return;}
+    const old=[...root.childNodes],template=document.createElement('template');
+    template.innerHTML=html;
+    const incoming=[...template.content.querySelectorAll(PRESERVE_VISUAL)];
+    root.append(template.content);
+    preserveVisuals(preserved,incoming);
     old.forEach(node=>node.remove());
   }
   // 正在输出时拖选文字：选区所在的区域先不重画，松开或取消选择后再补上，避免选区被清掉或从页首一路选下来。
@@ -1804,7 +2086,8 @@ __SOURCES_SCRIPT__
   function releaseHeld() {
     if (!streamHeld) return;
     const kind = streamHeld; streamHeld = false;
-    if (kind === 'pending' && S.pending && $('pending')) renderPending(); else renderStream();
+    if(kind==='pending')for(const pending of pendingByThread.values())renderPending(pending);
+    else renderStream();
   }
   function releasePointer() { if (pointerHeld) { pointerHeld = false; clearTimeout(holdTimer); releaseHeld(); } }
   document.addEventListener('pointerdown', () => { pointerHeld = true; clearTimeout(holdTimer); holdTimer = setTimeout(releasePointer, 30000); });
@@ -1837,7 +2120,7 @@ __SOURCES_SCRIPT__
     const lastNote = notes.find(note => note.t === S.sideLast) || notes.at(-1);
     const sideButton = $('learning-side-toggle');
     // 回答还在生成：顶部「侧边追问」先置灰，写完再恢复
-    sideButton.disabled = !!S.pending || (!lastNote && !$('main').querySelector('[data-side-question]'));
+    sideButton.disabled = !TOPIC.reading && !lastNote && !$('main').querySelector('[data-side-question]');
     sideButton.dataset.thread = lastNote?.t || '';
     sideButton.setAttribute('aria-expanded',String(!!selectedNote));
     if (selectedNote&&!selectedNote.previous) S.sideLast=selectedNote.t;
@@ -1846,20 +2129,7 @@ __SOURCES_SCRIPT__
     const sideAtBottom = !oldSide || oldSide.closest('.card')?.dataset.t!==selectedNote?.t || oldSide.scrollHeight - sideTop - oldSide.clientHeight < 50;
     replaceLearningHTML($('rail'),selectedNote ? cardHTML(selectedNote) : '');
     window.ChatHistory.showSideAnswer($('learning-side-answer'),!!selectedNote);
-    if(TOPIC.reading){
-      window.ReadingWorkspace?.setChatOpen(!!selectedNote);
-      const picker=$('reader-side-threads');
-      const choices=readingNotes();
-      picker.hidden=!readerSide||!selectedNote||choices.length+Number(hasPreviousReading())<=1;
-      if(!picker.hidden){
-        const options=choices.map(note=>'<option value="'+esc(note.t)+'">'+esc(readingLabel(note)+(isTemp(note.t)?' · 临时':''))+'</option>');
-        if(hasPreviousReading())options.push('<option value="__previous__">此前问答</option>');
-        const html=options.join('');
-        if(picker.innerHTML!==html)picker.innerHTML=html;
-        picker.value=S.active||'';
-      }
-      window.ReadingWorkspace?.refreshNavigation();
-    }
+    if(TOPIC.reading)window.ReadingWorkspace?.refreshNavigation();
     if (selectedNote) {
       const messages = $('rail').querySelector('.card-body');
       messages.scrollTop = sideAtBottom ? messages.scrollHeight : sideTop;
@@ -1880,7 +2150,7 @@ __SOURCES_SCRIPT__
     linkTimes($('stream'));
     applySteps($('stream'));
     for (const qa of qs) { applyMarks(qa); applyAnchors(qa); }
-    if (S.pending) { applyMarks(S.pending); applyAnchors(S.pending); }
+    for(const pending of pendingByThread.values())if(pendingElement(pending)){applyMarks(pending);applyAnchors(pending);}
     document.querySelectorAll('.card-input').forEach((el) => { if (el.value) fit(el, 120); });
     if(focused){
       const input=$('rail').querySelector('.card-input[data-t="'+CSS.escape(focused)+'"]');
@@ -1899,31 +2169,39 @@ __SOURCES_SCRIPT__
     renderComposer();
     if (!$('mapview').hidden && document.activeElement?.id !== 'map-query') renderLearningMap();
   }
-  function renderPending() {
-    const el = $('pending');
-    if (!el) { renderComposer(); return; } // 正在回答的那一页没打开着
+  function renderPending(p) {
+    const el=pendingElement(p);
+    if(!el)return;
     if (streamProtected()) { streamHeld = 'pending'; return; } // 正在拖选：先不重画，松开或取消选择后再补
-    if (!S.pending) { renderStream(undefined, true); return; }
+    if(pendingFor(p.t)!==p){renderStream(undefined,true);return;}
     const side=el.closest('.card-body');
     const box = side||$('stream-scroll');
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-    const indicator = el.lastElementChild?.id === 'pending-status' ? el.lastElementChild : null;
+    const top=pendingExtension();
+    const indicator=el.querySelector(':scope > [data-pending-status]');
     if (indicator) {
-      const template=document.createElement('template');template.innerHTML=pendingBody();
-      let current=el.firstElementChild;
+      const template=document.createElement('template');template.innerHTML=pendingBody(p);
+      let current=top?indicator.nextElementSibling:el.firstElementChild;
       for(const next of [...template.content.children]){
         if(current!==indicator&&current?.dataset.pendingStable&&current.dataset.pendingStable===next.dataset.pendingStable){
           current=current.nextElementSibling;continue;
         }
-        if(current&&current!==indicator){const after=current.nextElementSibling;current.replaceWith(next);current=after;}
-        else el.insertBefore(next,indicator);
+        if(current&&current!==indicator){
+          const after=current.nextElementSibling;
+          el.insertBefore(next,current);
+          preserveVisuals([...current.querySelectorAll(PRESERVE_VISUAL)],[...next.querySelectorAll(PRESERVE_VISUAL)]);
+          current.remove();
+          current=after;
+        }else el.insertBefore(next,top?null:indicator);
       }
       while(current&&current!==indicator){const after=current.nextElementSibling;current.remove();current=after;}
-    } else el.innerHTML = pendingInner();
+    } else el.innerHTML = pendingInner(p);
+    updatePendingThinking(p);
     fixDrawings(el);
     applySteps(el);
-    applyMarks(S.pending); applyAnchors(S.pending);
+    applyMarks(p);applyAnchors(p);
     if (atBottom) box.scrollTop = box.scrollHeight;
+    answerObservations.get(p.id)?.refresh();
     renderComposer();
   }
 
@@ -1931,13 +2209,14 @@ __SOURCES_SCRIPT__
     if (S.active === (t || null)) return;
     S.active = t || null;
     renderStream();
+    if(firstRecoveryDone)recoverLearning();
     if (t) $('rail').querySelector('.card-input')?.focus({preventScroll:true});
   }
   // 还没问出去的空备注，点到别处就不要了
   // 刚点开、还没说第一句的复述页不在这里扔：它就是正打开着的这一页
   function dropDraft() {
     const d = S.draft;
-    if (!d || d.retell || (S.inputs[d.t] || '').trim() || (S.pending && S.pending.t === d.t)) return false;
+    if(!d||d.retell||(S.inputs[d.t]||'').trim()||pendingFor(d.t))return false;
     S.draft = null;
     if (S.active === d.t) S.active = null;
     renderStream();
@@ -1978,7 +2257,7 @@ __SOURCES_SCRIPT__
   async function deleteNote(t) {
     disarmDelete();
     const ts = notePages(t);
-    if (S.pending && ts.includes(S.pending.t)) { toast('这条备注里还在回答，等它答完再删。'); return; }
+    if (ts.some(thread=>pendingFor(thread))) { toast('这条备注里还在回答，等它答完再删。'); return; }
     // 每条备注的第一个问答（带 anchor 的那个）最后删，深的先删：中途删不下去，备注还挂在原处，能再删一次
     const gone = S.qas.filter((q) => ts.includes(pageOf(q))).sort((a, b) => (a.anchor ? 1 : 0) - (b.anchor ? 1 : 0) || ts.indexOf(pageOf(b)) - ts.indexOf(pageOf(a)));
     // 正看着的就是这一页：先退回它出自的那一页（之前到过就退回那一步）
@@ -2003,12 +2282,15 @@ __SOURCES_SCRIPT__
     }
   }
 
-  // 保留：临时备注转成正式的，进目录、进后面的上下文、进导出；它出自的那几级也一起保留
+  // 保留控制学习树与导出。并入上下文由独立的摘要接收操作完成。
   async function keepNote(t) {
     if (!t) return;
     if (S.draft && S.draft.t === t) S.draft.retention = 'kept';
     const heads = pathTo(t).filter(Boolean).map(headOf).filter(Boolean);
-    for (const h of heads) h.retention = 'kept';
+    for (const h of heads) {
+      if(h.retention==='temporary'&&!h.contextPolicy)h.contextPolicy='isolated';
+      h.retention='kept';
+    }
     renderStream();
     let ok = true;
     for (const h of heads) if (!(await saveQA(h))) ok = false;
@@ -2076,7 +2358,7 @@ __SOURCES_SCRIPT__
   // retell：进的是一页还没说第一句的复述，它复述的是哪个回答
   function enter(t, retell) {
     S.page = t || '';
-    if (S.draft && S.draft.t !== S.page && !(S.pending && S.pending.t === S.draft.t)) S.draft = null;
+    if(S.draft&&S.draft.t!==S.page&&!pendingFor(S.draft.t))S.draft=null;
     if (retell && !pageQAs(S.page).length) S.draft = { t: S.page, retell: { qa: retell } };
     S.active = null;
   }
@@ -2138,6 +2420,7 @@ __SOURCES_SCRIPT__
     }
     if (opt.note) S.active = opt.note;
     renderStream();
+    if(firstRecoveryDone)recoverLearning();
     // 从备注页点顶栏的「预习」「学」「复习」：回到开头那一页，再滚到那一段
     const part = opt.part ? $('part-' + opt.part) : null;
     if (part) { part.scrollIntoView({ block: 'start' }); markPart(); return; }
@@ -2419,14 +2702,14 @@ __SOURCES_SCRIPT__
   }
 
   function renderComposer() {
-    const busy = !!S.pending;
-    if (busy) $('learning-side-toggle').disabled = true;
+    const main=pendingFor(S.page);
+    const busy=!!main;
     const off = !S.sample;
     $('btn-send').disabled = busy || off;
     $('btn-send').hidden = busy;
     $('btn-stop').hidden = !busy;
     $('ask-input').disabled = off;
-    const guided = !!TOPIC.guided && S.page!==RT;
+    const guided = !!TOPIC.guided && !TOPIC.reading && S.page!==RT;
     for (const control of document.querySelectorAll('#guided-tools button,#guided-tools input')) control.disabled = busy || off;
     if($('guided-tools')) updateGuideSend($('guided-tools'));
     $('learning-order-field').hidden=!guided;
@@ -2441,7 +2724,7 @@ __SOURCES_SCRIPT__
     }
     // 这里只放状态（连接中、连不上、正在回答），不放操作说明
     const askStatus=$('ask-status');
-    if (busy && !$('pending-status')) LearningStatus.start(askStatus,S.pending.started,S.pending.status);
+    if(busy&&!statusElement(main))LearningStatus.start(askStatus,main.started,main.status);
     else ThinkingStatus.stop(askStatus,S.sample === undefined ? '正在连接本机服务…'
       : off ? '没连上本机服务，只能看，不能问。双击 start.bat 打开页面。' : '');
     askStatus.hidden = !askStatus.textContent;
@@ -2609,7 +2892,7 @@ __SOURCES_SCRIPT__
   // 回答里的标记存在 marks，问题里的存在 qmarks；备注只能从回答里长出来
   const bar = $('selbar');
   let SB = null; // 工具条对着的：{ qa, in: 'a' 或 'q', start, end, full }，点到的是标记时多一个 mark
-  const answerOf = (qa) => document.querySelector('#main .qa[data-qa="' + CSS.escape(qa.id) + '"] .a') || (S.pending && S.pending.id === qa.id ? $('pending') : null);
+  const answerOf = qa=>pendingElement(pendingById(qa.id))||document.querySelector('#main .qa[data-qa="'+CSS.escape(qa.id)+'"] .a');
   const questionOf = (qa) => document.querySelector('#main .qa[data-qa="' + CSS.escape(qa.id) + '"] .q');
   const marksKey = (w) => (w === 'q' ? 'qmarks' : 'marks');
   function textOffset(root, node, off) {
@@ -2673,12 +2956,12 @@ __SOURCES_SCRIPT__
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const r = sel.getRangeAt(0);
-    const at = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; return el && el.closest('#main .qa[data-qa] .a, #main .qa[data-qa] .q, #pending'); };
+    const at = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; return el && el.closest('#main .qa[data-qa] .a, #main .qa[data-qa] .q, [data-pending-answer]'); };
     const root = at(r.startContainer);
     if (!root || root !== at(r.endContainer) || !sel.toString().trim()) return null;
     // 正在生成的回答：菜单照常给全，问答对象用正在生成的那一条，写完后再并入最终回答
-    if (root.id === 'pending') {
-      const p = S.pending; if (!p) return null;
+    if(root.hasAttribute('data-pending-answer')){
+      const p=pendingById(root.dataset.pendingAnswer);if(!p)return null;
       return { pending: true, qa: p, figure: null, step: null, selected: sel.toString(), in: 'a', start: textOffset(root, r.startContainer, r.startOffset), end: textOffset(root, r.endContainer, r.endOffset), full: root.textContent, rect: r.getBoundingClientRect() };
     }
     const qa = qaById(root.closest('.qa').dataset.qa);
@@ -2719,7 +3002,7 @@ __SOURCES_SCRIPT__
   function startNote(info) {
     const [a, b] = trimRange(info.full, info.start, info.end);
     if (b <= a) return;
-    if (S.draft && S.pending && S.pending.t === S.draft.t) { toast('上一个问题还在回答，等它答完。'); return; }
+    if(S.draft&&pendingFor(S.draft.t)) { toast('上一个问题还在回答，等它答完。'); return; }
     S.draft = { t: newId(), retention: 'temporary', anchor: { qa: info.qa.id, start: a, end: b, text: info.full.slice(a, b), ...(info.whole ? { whole: true } : {}) } };
     S.active = S.draft.t;
     renderStream();
@@ -2738,7 +3021,7 @@ __SOURCES_SCRIPT__
     if (b <= a) return;
     const key = marksKey(info.in);
     // 正在生成的回答：标记先记在这条生成中的问答上，写完后再并入最终回答；已经写完就直接记在最终回答上
-    const qa = info.pending ? (S.pending || qaById(info.qa.id) || info.qa) : info.qa;
+    const qa = info.pending ? (pendingById(info.qa.id)||qaById(info.qa.id)||info.qa) : info.qa;
     const keep = [];
     for (const m of arr(qa[key])) {
       if (m.end < a || m.start > b) keep.push(m);
@@ -2746,7 +3029,7 @@ __SOURCES_SCRIPT__
     }
     qa[key] = keep.concat([{ start: a, end: b, text: info.full.slice(a, b) }]).sort((x, y) => x.start - y.start);
     renderStream();
-    if (!(info.pending && qa === S.pending)) saveQA(qa);
+    if (!(info.pending&&qa===pendingById(info.qa.id))) saveQA(qa);
   }
   function barAction(act) {
     const info = SB;
@@ -2765,11 +3048,11 @@ __SOURCES_SCRIPT__
     else if (act === 'mark') addMark(info);
     else if (act === 'unmark') {
       const key = marksKey(info.in);
-      const qa = info.pending ? (S.pending || qaById(info.qa.id) || info.qa) : info.qa;
+      const qa = info.pending ? (pendingById(info.qa.id)||qaById(info.qa.id)||info.qa) : info.qa;
       qa[key].splice(info.mark, 1);
       if (!qa[key].length) delete qa[key];
       renderStream();
-      if (!(info.pending && qa === S.pending)) saveQA(qa);
+      if (!(info.pending&&qa===pendingById(info.qa.id))) saveQA(qa);
     }
   }
   bar.addEventListener('mousedown', (e) => e.preventDefault()); // 点工具条时别把选中的字弄丢
@@ -2971,7 +3254,16 @@ __SOURCES_SCRIPT__
       startAnswerNote(qaById(askSide.closest('[data-qa]').dataset.qa));
       return;
     }
-    if (x.closest('[data-side-stop]')) { $('btn-stop').click(); return; }
+    const sideStop=x.closest('[data-side-stop]');
+    if(sideStop){
+      const thread=sideStop.closest('.card')?.dataset.t;
+      stopLearning(pendingFor(thread===PREVIOUS_READING?'':thread));
+      return;
+    }
+    const redrawVisual=x.closest('[data-redraw-visual]');
+    if(redrawVisual){redrawFailedVisual(redrawVisual);return;}
+    const retryVisual=x.closest('[data-retry-visual]');
+    if(retryVisual){resumeVisual(retryVisual);return;}
     const exportAction=x.closest('[data-export-answer]');
     if(exportAction){exportAnswer(exportAction);return;}
     const answerAction=x.closest('[data-copy-answer],[data-copy-question],[data-regenerate-answer],[data-retry-answer]');
@@ -3053,7 +3345,15 @@ __SOURCES_SCRIPT__
       $('learning-side-close').click();
       return;
     }
-    if (S.pending) { toast('这段回答还在生成，等它写完再追问。'); return; }
+    if(TOPIC.reading){
+      const reader=window.ReadingWorkspace;
+      reader?.setLegacyChat(false);
+      const note=readingNote(S.sideLast)||readingNote(reader?.lastThread())||readingNotes()[0];
+      if(note)openReadingThread(note.t);
+      else if(hasPreviousReading())openPreviousReading();
+      else openReadingNote(reader?.context());
+      return;
+    }
     const thread = $('learning-side-toggle').dataset.thread;
     if (thread) {
       activate(thread);
@@ -3062,14 +3362,10 @@ __SOURCES_SCRIPT__
     const latest = [...$('main').querySelectorAll('[data-side-question]')].at(-1);
     if (latest) startAnswerNote(qaById(latest.closest('[data-qa]').dataset.qa));
   };
-  $('reader-side-threads').onchange=event=>{
-    if(event.target.value===PREVIOUS_READING)openPreviousReading();
-    else openReadingThread(event.target.value,true);
-  };
   $('learning-side-close').onclick = () => {
     if(TOPIC.reading&&!document.body.classList.contains('reader-legacy-chat')){
       closeReadingThread();
-      $('reader-chat')?.focus({preventScroll:true});
+      $('learning-side-toggle').focus({preventScroll:true});
       return;
     }
     if (!dropDraft()) activate(null);
@@ -3084,13 +3380,13 @@ __SOURCES_SCRIPT__
     if (!e.target.classList.contains('card-input')) return;
     S.inputs[e.target.dataset.t] = e.target.value;
     const send = e.target.form.querySelector('.side-send');
-    if (send) send.disabled = !!S.pending || !e.target.value.trim();
+    if(send)send.disabled=!!pendingFor(e.target.dataset.t)||!e.target.value.trim();
     fit(e.target, 120);
   });
   function updateGuideSend(form) {
     const choice = form.querySelector('input[name="guide-direction"]:checked')?.value;
     const value = $('guide-goal').value;
-    $('guide-confirm').disabled = !S.sample || !!S.pending || choice===undefined || (choice==='other' && !value.trim());
+    $('guide-confirm').disabled = !S.sample || !!pendingFor(S.page) || choice===undefined || (choice==='other' && !value.trim());
     return {qa:form.dataset.guideQa,choice,value};
   }
   function updateGuideDraft(event) {
@@ -3142,14 +3438,14 @@ __SOURCES_SCRIPT__
       await copyLearningText(text,question?'已复制提问。':'已复制回答。');
       return;
     }
-    if(!ready()||!qa.taskId)return;
+    if(!ready(pageOf(qa))||!qa.taskId)return;
     button.disabled=true;
     const page=S.page;
     try {
       const response=await fetch('/api/tasks/'+encodeURIComponent(qa.taskId)+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       const task=await response.json();
       if(!response.ok)throw Error(task.message||'这条任务无法重试。');
-      if(!S.pending&&(side?S.active===active:S.page===page))ask(qa.q,{t:pageOf(qa),card:side,recover:task});
+      if(!pendingFor(pageOf(qa))&&(side?S.active===active:S.page===page))ask(qa.q,{t:pageOf(qa),card:side,recover:task});
     }catch(error){toast(error.message);}
     finally{button.disabled=false;}
   }
@@ -3182,7 +3478,52 @@ __SOURCES_SCRIPT__
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ask($('ask-input').value); }
   });
   $('ask-input').addEventListener('input', autosize);
-  $('btn-stop').addEventListener('click', () => { if (S.pending) S.pending.ctl.abort(); });
+  async function stopLearning(p) {
+    if(!p)return;
+    p.stopRequested=true;
+    if(!p.taskId)return;
+    try{
+      const response=await fetch('/api/tasks/'+encodeURIComponent(p.taskId)+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!response.ok)throw Error('未能停止这条任务，请重试。');
+    }catch(error){toast(error.message);}
+  }
+  async function redrawFailedVisual(button){
+    const qa=qaById(button.closest('[data-qa]')?.dataset.qa);
+    if(!qa||qa.generating||qa.interrupted)return;
+    const block=Number(button.dataset.redrawVisual);
+    if(qa.blocks?.[block]?.kind!=='html')return;
+    button.disabled=true;
+    try{
+      const response=await fetch('api/guide-diagram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:qa.id,block})});
+      const result=await response.json();
+      if(!response.ok)throw Error(result.message||'未能重试图解。');
+      const status=button.closest('[data-visual-state-message]');
+      if(status)status.querySelector('span').textContent='正在重试图解…';
+      for(let tries=0;tries<50;tries++){
+        await new Promise(resolve=>setTimeout(resolve,900));
+        const taskResponse=await fetch('/api/tasks/'+encodeURIComponent(result.taskId),{cache:'no-store'});
+        if(!taskResponse.ok)continue;
+        const task=await taskResponse.json();
+        if(!task||['running','queued'].includes(task.status))continue;
+        await refreshDiagramQA(qa.id);
+        if(task.status!=='completed')throw Error(task.error?.message||'未能重试图解。');
+        return;
+      }
+      await refreshDiagramQA(qa.id);
+    }catch(error){toast(error.message);}
+    finally{button.disabled=false;}
+  }
+  async function resumeVisual(button){
+    button.disabled=true;
+    try{
+      const response=await fetch('/api/tasks/'+encodeURIComponent(button.dataset.retryVisual)+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!response.ok){const result=await response.json();throw Error(result.message||'未能重试图解。');}
+      const id=button.closest('[data-qa]')?.dataset.qa;
+      if(id)await refreshDiagramQA(id);
+    }catch(error){toast(error.message);}
+    finally{button.disabled=false;}
+  }
+  $('btn-stop').addEventListener('click',()=>stopLearning(pendingFor(S.page)));
   $('btn-map').addEventListener('click', openMap);
   $('btn-export').addEventListener('click', openExport);
   // 返回：开着地图就先关上地图；不然退回上一步
@@ -3241,8 +3582,7 @@ __SOURCES_SCRIPT__
       let first = true;
       svc.db.collection('qa').orderBy('at').onSnapshot((s) => {
         const docs = s.docs.map(d => d.data()).filter(q => q?.id);
-        if (S.pending && !TOPIC.guided) return;
-        S.qas = docs.filter(q => S.pending?.replacing||q.id !== S.pending?.id);
+        S.qas = docs.filter(q=>!q.generating||pendingFor(q.thread)?.id!==q.id);
         if (S.pending) { renderStream(undefined, true); return; }
         if (S.draft && S.draft.retell && pageQAs(S.draft.t).length) S.draft = null;
         ensureBranchDraft();
@@ -3251,7 +3591,7 @@ __SOURCES_SCRIPT__
           const qa = hashParam('q'), fig = hashParam('i'), step = Number(hashParam('step'));
           if (qa && /^\d+$/.test(fig) && Number.isInteger(step) && step >= 1 && step <= 16) S.stepAt[qa + ':' + fig] = step - 1;
           show({ qa: qa || undefined, fig: fig || undefined });
-          recoverLearning().then(found=>{if(!found)Promise.resolve(window.FileUI?.ready).then(askFromHome);});
+          recoverLearning({initial:true}).then(found=>{if(!found&&!homeRequest.has('task'))Promise.resolve(window.FileUI?.ready).then(askFromHome);});
         } else renderStream();
       });
       loadMaterials();
@@ -3301,6 +3641,7 @@ __SOURCES_SCRIPT__
         if (r.page !== page) { page = r.page; pageChanged(); }
         if(r.discussions!==discussRev){discussRev=r.discussions;const d=await call('api/discussions');S.discussions=arr(d.discussions);renderStream(undefined,true);}
         if (r.topic !== topicRev) { topicRev = r.topic; topicChanged(); }
+        if(firstRecoveryDone)recoverLearning();
         for (const s of subs) if (sigOf(s) !== s.sig) fire(s);
       } catch { /* 服务暂时连不上，下一轮再试 */ } finally { polling = false; }
     }
@@ -3324,13 +3665,11 @@ __SOURCES_SCRIPT__
       opts = opts || {};
       const aborted = () => !!(opts.signal && opts.signal.aborted);
       let taskId=opts.taskId||'';
-      const cancel=()=>{if(taskId)fetch('/api/tasks/'+taskId+'/cancel',body('POST',{})).catch(()=>{});};
-      opts.signal?.addEventListener('abort',cancel,{once:true});
-      let text = '', reasoning={text:'',kind:'reasoning'};
+      let text = '';
       let end = null;
       let r;
       try {
-        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { question,qa:opts.qa,files:opts.files,materialIds:opts.materialIds,guideAction:opts.guideAction,guideFigure:opts.guideFigure,order:opts.order,regenerateId:opts.regenerateId,card:opts.card,courseContext:opts.courseContext }), { signal: opts.signal }));
+        r = taskId?await fetch('/api/tasks/'+taskId+'/stream',{signal:opts.signal}):await fetch('api/ask', Object.assign(body('POST', { question,requestId:opts.requestId,qa:opts.qa,files:opts.files,materialIds:opts.materialIds,guideAction:opts.guideAction,guideFigure:opts.guideFigure,order:opts.order,regenerateId:opts.regenerateId,card:opts.card,courseContext:opts.courseContext }), { signal: opts.signal }));
       } catch { throw fail(aborted() ? 'cancelled' : 'service_down', { text }); }
       if (!r.ok || !r.body) {const error=await r.json().catch(()=>({}));throw fail('upstream_error', {text,message:error.message||'模型请求未开始'});}
       const reader = r.body.getReader();
@@ -3348,48 +3687,69 @@ __SOURCES_SCRIPT__
             let m;
             try { m = JSON.parse(line); } catch { continue; }
             if(m.done||m.error){end=m;if(m.audit)opts.onAudit?.(m.audit);continue;}
-            if(m.taskId){taskId=m.taskId;opts.onTask?.(taskId,m.sources);if(aborted())cancel();continue;}
+            if(m.taskId){taskId=m.taskId;opts.onTask?.(taskId,m.sources);}
+            if(Number.isFinite(m.bodyCompletedAt))opts.onBodyComplete?.(m.bodyCompletedAt);
+            if(m.taskId)continue;
+            if(typeof m.thinkingSummaryDelta==='string'){opts.onThinkingSummary?.(m.thinkingSummaryDelta);continue;}
             if(typeof m.replaceText==='string'){text=m.replaceText;opts.onText?.({text,delta:''});continue;}
             if(m.audit){opts.onAudit?.(m.audit);continue;}
-            if(m.reasoning?.answer){reasoning={...m.reasoning.answer};opts.onReasoning?.(reasoning);continue;}
-            if(m.reasoningDelta){reasoning={text:(reasoning.text+m.reasoningDelta).slice(0,30000),kind:m.reasoningKind||'reasoning'};opts.onReasoning?.(reasoning);continue;}
             if (typeof m.delta === 'string') {
               text += m.delta;
               if (opts.onText) opts.onText({ text, delta: m.delta });
             } else if (typeof m.status === 'string') {
               if (m.reset) text = '';
               if (opts.onStatus) opts.onStatus(m.status, !!m.reset);
-            } else end = m;
+            }
           }
         }
-      } catch { throw fail(aborted() ? 'cancelled' : 'upstream_error', { text }); }
-      if (!end) throw fail('upstream_error', { text });
+      } catch { throw fail('detached',{text}); }
+      finally{reader.releaseLock();}
+      if (!end) throw fail('detached',{text});
       if (end.error) throw fail(end.error, { text: end.text || text, message: end.message });
-      opts.signal?.removeEventListener('abort',cancel);
-      return { text: end.text || text,audit:end.audit,reasoning:end.reasoning||reasoning,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideBridge:end.guideBridge,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
+      return { text: end.text || text,audit:end.audit,thinkingSummary:end.thinkingSummary,bodyCompletedAt:end.bodyCompletedAt,blocks:end.blocks,sources:end.sources,memoryCoverage:end.memoryCoverage,guideGoal:end.guideGoal,guideAction:end.guideAction,guideOptions:end.guideOptions,guideBridge:end.guideBridge,guideDiagram:end.guideDiagram,guideFigure:end.guideFigure };
     }
     return { db, sample, files };
   }
   // 页面代码改过了：手上没事就直接刷新，有没发出去的字就先提醒
   // 首页上写的那句话带在地址里（?ask=）：项目还是空的，就直接问它
-  async function recoverLearning() {
-    try {
-      const r=await fetch('/api/tasks?slug='+encodeURIComponent(TOPIC.slug));const j=await r.json();
-      const running=arr(j.tasks).filter(t=>t.kind==='ask'&&t.status==='running');
-      const t=running.find(t=>(t.meta.qa.thread||'')===S.page)|| (TOPIC.reading?running.find(t=>t.meta.qa.anchor?.reading||readingNote(t.meta.qa.thread)):null);
-      if(!t)return false;
-      const thread=t.meta.qa.thread||'';
-      const readerCard=!!(TOPIC.reading&&(!thread||t.meta.qa.anchor?.reading||readingNote(thread)));
-      if(readerCard)window.ReadingWorkspace?.setLegacyChat(false);
-      ask(t.meta.qa.q,{t:thread,card:readerCard,recover:t});return true;
+  async function recoverLearning({initial=false}={}) {
+    if(recoveryInFlight)return false;
+    recoveryInFlight=true;
+    try{
+      const response=await fetch('/api/tasks?slug='+encodeURIComponent(TOPIC.slug),{cache:'no-store'});
+      if(!response.ok)return false;
+      const data=await response.json();
+      const jobs=arr(data.tasks).filter(job=>job.kind==='ask'&&job.meta?.qa);
+      const id=initial?(homeRequest.get('task')||qaById(hashParam('q'))?.taskId):'';
+      const focused=jobs.find(job=>job.id===id);
+      const running=jobs.filter(job=>['running','queued'].includes(job.status));
+      const job=focused||running.find(job=>(job.meta.qa.thread||'')===selectedThread());
+      if(job&&!pendingFor(job.meta.qa.thread)){
+        const qa=job.meta.qa;
+        if(job.status==='completed'){
+          const opening=focused&&job.id===homeRequest.get('task')&&job.meta.requestId===homeRequest.get('request');
+          const visit=rememberVisit(job.id,opening?Number(homeRequest.get('sent')):0);
+          observeAnswerTiming({id:qa.id,t:qa.thread||'',taskId:job.id,requestId:job.meta.requestId,
+            sentAt:visit.sentAt,bodyCompletedAt:job.timings?.bodyCompletedAt,observedTimings:job.timings,
+            streamState:'completed',observation:'replayed'});
+          return true;
+        }
+        const thread=qa.thread||'';
+        const card=!!(TOPIC.reading&&(!thread||qa.anchor?.reading||readingNote(thread)))||(!initial&&S.active===thread);
+        if(card&&TOPIC.reading)window.ReadingWorkspace?.setLegacyChat(false);
+        ask(qa.q,{t:thread,card,recover:job});
+        return true;
+      }
+      return running.length>0;
     }catch{return false;}
+    finally{recoveryInFlight=false;if(initial)firstRecoveryDone=true;}
   }
   function askFromHome() {
     const params = new URLSearchParams(location.search);
     const q = params.get('ask') || (params.has('start') && TOPIC.guided ? TOPIC.scope : '');
     if (!q) return;
     try { history.replaceState(history.state, '', location.pathname + location.hash); } catch { /* 本地文件打开时不改地址 */ }
-    if (!S.qas.length && !S.page && !S.pending) ask(q,{guideAction:'start'});
+    if (!S.qas.length && !S.page && !S.pending) ask(q,{guideAction:TOPIC.guided?'start':undefined});
   }
   // 项目本身变了（刚开的项目起好了标题、底稿、可以接着问的问题）：换上新的，不刷新页面
   async function topicChanged() {
@@ -3408,6 +3768,8 @@ __SOURCES_SCRIPT__
     else toast('学习页更新了。手上的事做完后刷新页面，就能看到新版本。');
   }
   if(TOPIC.reading)document.addEventListener('click',event=>{
+    const mark=event.target.closest('[data-reader-mark]');
+    if(mark){window.ReadingWorkspace?.toggleThreadMark(mark.dataset.readerMark);renderStream();return;}
     if(event.target.closest('[data-reader-new-note]')){openReadingNote(window.ReadingWorkspace?.context());return;}
     const thread=event.target.closest('[data-reading-thread]');
     const button=event.target.closest('[data-reader-locate]');
@@ -3420,7 +3782,7 @@ __SOURCES_SCRIPT__
     open:openReadingNote,
     close:closeReadingThread,
     openThread:thread=>openReadingThread(thread,true),
-    notes:()=>readingNotes().filter(note=>pageQAs(note.t).length||S.pending?.t===note.t||S.inputs[note.t]?.trim()).map(note=>({...note,label:readingLabel(note),temporary:isTemp(note.t),active:note.t===S.active})),
+    notes:()=>readingNotes().filter(note=>pageQAs(note.t).length||pendingFor(note.t)||S.inputs[note.t]?.trim()).map(note=>({...note,label:readingLabel(note),temporary:isTemp(note.t),active:note.t===S.active})),
     previous:()=>hasPreviousReading(),
     openPrevious:openPreviousReading,
     closePrevious:()=>{window.ReadingWorkspace?.setLegacyChat(false);closeReadingThread();},

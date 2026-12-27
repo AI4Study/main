@@ -1,7 +1,7 @@
 (() => {
   const $=id=>document.getElementById(id);
   let topic, host, scroll, menu, selectionTools, status, sections=[], pdf, pdfjs, observer, revision=0;
-  let scale=1, active=1, selected=null, regionMode=false, chatOpen=false, readyIndex=false, callbacks;
+  let scale=1, active=1, selected=null, regionMode=false, readyIndex=false, callbacks;
   let scaleMode='width',firstSize=null,layoutFrame=0,drag=null;
   const pageSizes=new Map(),rendering=new Map();
   let outlines=[], matches=[], matchIndex=0, searchTicket=0;
@@ -68,21 +68,8 @@
       button.setAttribute('aria-current',Number(button.dataset.readerPage)===active?'page':'false');
     });
   }
-  function setChatOpen(open){
-    chatOpen=Boolean(open);
-    $('reader-chat')?.setAttribute('aria-pressed',String(chatOpen||document.body.classList.contains('reader-legacy-chat')));
-  }
   function setLegacyChat(open){
     document.body.classList.toggle('reader-legacy-chat',Boolean(open));
-    $('reader-chat-close').hidden=!open;
-    setChatOpen(false);
-  }
-  function showChat(){
-    callbacks.open(context(),'',true);
-  }
-  function closeChat(){
-    if(document.body.classList.contains('reader-legacy-chat'))callbacks.closePrevious();
-    else callbacks.close();
   }
   function context(){return selected||{page:active,quote:''};}
   function sourceLabel(page){return topic.reading.ext==='pdf'?'第 '+page+' 页':'位置 '+page;}
@@ -122,18 +109,44 @@
     if(!choice.quote)return null;
     const root=section.querySelector('.textLayer')||section;
     const source=root.textContent||'';
-    const quote=choice.quote.trim();
+    const quote=(choice.locationQuote||choice.quote).trim();
     if(!quote||!source)return null;
-    const offset=Number.isSafeInteger(choice.offset)&&choice.offset>=0&&choice.offset<source.length
-      ?choice.offset:source.toLowerCase().indexOf(quote.toLowerCase());
-    if(offset<0)return null;
-    let end=offset;
-    const compact=quote.replace(/\s/g,'').toLowerCase();
-    for(let i=0;i<compact.length;i++){
-      while(end<source.length&&/\s/.test(source[end]))end++;
-      if(end>=source.length&&i>0)break;
-      if(source[end]?.toLowerCase()!==compact[i])return null;
-      end++;
+    const lowercase=source.toLowerCase();
+    const fold=lowercase.length===source.length?value=>value.toLowerCase():value=>value;
+    const searchable=fold(source),compact=fold(quote.replace(/\s/g,''));
+    if(!compact)return null;
+    function matchingEnd(offset){
+      if(offset<0||offset>=searchable.length||searchable[offset]!==compact[0])return -1;
+      let end=offset;
+      for(let i=0;i<compact.length;i++){
+        while(end<searchable.length&&/\s/.test(searchable[end]))end++;
+        if(searchable[end]!==compact[i])return -1;
+        end++;
+      }
+      return end;
+    }
+    const normalize=text=>String(text||'').toLowerCase().replace(/\s/g,'');
+    const before=normalize(choice.before).slice(-64);
+    const after=choice.locationQuote?'':normalize(choice.after).slice(0,64);
+    const surroundingMatches=(start,end)=>
+      (!before||normalize(searchable.slice(Math.max(0,start-256),start)).endsWith(before))&&
+      (!after||normalize(searchable.slice(end,end+256)).startsWith(after));
+    let offset=Number.isSafeInteger(choice.offset)?choice.offset:-1;
+    let end=matchingEnd(offset);
+    if(end<0||!surroundingMatches(offset,end)){
+      let single=null,contextual=null,count=0,matches=0;
+      for(let start=searchable.indexOf(compact[0]);start>=0;start=searchable.indexOf(compact[0],start+1)){
+        const stop=matchingEnd(start);
+        if(stop<0)continue;
+        if(++count===1)single=[start,stop];
+        if(surroundingMatches(start,stop)){
+          contextual=[start,stop];
+          if(++matches>1)return null;
+        }
+      }
+      const found=count===1?single:matches===1?contextual:null;
+      if(!found)return null;
+      [offset,end]=found;
     }
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
     const range=document.createRange();
@@ -168,15 +181,14 @@
       section.classList.add(transient?'reader-transient-page':'reader-marked');
       section.title=choice.quote||sourceLabel(choice.page);
       if(choice.quote){
+        const range=quoteRange(section,choice);
+        if(!range)return;
         if(transient&&globalThis.CSS?.highlights&&typeof Highlight==='function'){
-          const range=quoteRange(section,choice);
-          if(range){CSS.highlights.set('reader-source',new Highlight(range));return;}
+          CSS.highlights.set('reader-source',new Highlight(range));
+          return;
         }
-        const spans=[...section.querySelectorAll('.textLayer span:not(.markedContent)')].filter(span=>{
-          const text=span.textContent.trim().toLowerCase(),quote=choice.quote.toLowerCase();
-          return text&&(quote.includes(text)||text.includes(quote));
-        });
-        spans.forEach(span=>span.classList.add(transient?'reader-transient-mark':'reader-text-mark'));
+        const spans=section.querySelectorAll('.textLayer span:not(.markedContent)');
+        for(const span of spans)if(range.intersectsNode(span))span.classList.add(transient?'reader-transient-mark':'reader-text-mark');
       }
     }
   }
@@ -317,7 +329,15 @@
     }
     const before=contextText(prefix,start!==page).slice(-900);
     const after=contextText(suffix,end!==endPage).slice(0,900);
-    return {choice:{page:Number(page.dataset.page),quote:original.slice(0,6000),offset,before,after},rect:range.getBoundingClientRect()};
+    let locationQuote;
+    if(page!==endPage){
+      const firstPage=document.createRange();
+      firstPage.selectNodeContents(start);
+      firstPage.setStart(range.startContainer,range.startOffset);
+      locationQuote=firstPage.toString().trim().slice(0,6000);
+    }
+    return {choice:{page:Number(page.dataset.page),quote:original.slice(0,6000),offset,before,after,
+      ...(locationQuote?{locationQuote,endPage:Number(endPage.dataset.page)}:{})},rect:range.getBoundingClientRect()};
   }
   function showSelectionTools(){
     const info=textSelection();
@@ -409,6 +429,7 @@
     section.dataset.render=String(revision);
     storage.get('marks',[]).filter(mark=>mark.page===index).forEach(mark=>highlight(section,mark));
     if(selected?.page===index)highlight(section,selected,true);
+    paintThreadMarks(section,callbacks.notes().filter(note=>markedThread(note.t)));
     };
     job.promise=run().catch(error=>{if(job.revision===revision&&error.name!=='RenderingCancelledException')throw error;}).finally(()=>{
       if(rendering.get(index)===job)rendering.delete(index);
@@ -489,6 +510,7 @@
     // Markdown keeps the original document as one continuous reading surface.
     setSections(topic.reading.ext==='md'?[nodes[0]]:nodes);
     storage.get('marks',[]).forEach(mark=>highlight(sections[mark.page-1],mark));
+    for(const section of sections)paintThreadMarks(section,callbacks.notes().filter(note=>markedThread(note.t)));
     restorePosition(saved);
   }
   async function waitIndex(){
@@ -569,13 +591,38 @@
     if(typeof dest==='string')dest=await pdf.getDestination(dest);
     if(Array.isArray(dest))locate({page:typeof dest[0]==='number'?dest[0]+1:await pdf.getPageIndex(dest[0])+1,quote:''});
   }
+  const markedThread=t=>storage.get('sideThreadMarks',[]).includes(t);
+  function toggleThreadMark(t){
+    if(!stateLoaded||!callbacks.notes().some(note=>note.t===t&&note.reading.quote))return;
+    const marked=storage.get('sideThreadMarks',[]);
+    storage.set('sideThreadMarks',marked.includes(t)?marked.filter(thread=>thread!==t):[...marked,t]);
+    refreshNavigation();
+  }
+  function paintThreadMarks(section,notes){
+    section.querySelectorAll('[data-reader-thread-marker]').forEach(mark=>mark.remove());
+    const page=section.getBoundingClientRect();
+    for(const note of notes){
+      if(note.reading.page!==Number(section.dataset.page))continue;
+      const rect=Array.from(quoteRange(section,note.reading)?.getClientRects()||[]).find(box=>box.width&&box.height);
+      if(!rect)continue;
+      const mark=button('↪',()=>callbacks.openThread(note.t));
+      mark.className='reader-thread-marker';
+      mark.dataset.readerThreadMarker=note.t;
+      mark.setAttribute('aria-label','打开标注的侧边追问：'+note.label);
+      mark.title=note.label;
+      mark.style.left=Math.min(page.width-24,Math.max(0,rect.left-page.left-24))+'px';
+      mark.style.top=Math.max(0,rect.top-page.top)+'px';
+      section.append(mark);
+    }
+  }
   function refreshNavigation(onlyChanged=false){
     const nav=$('reader-navigation');
     if(!nav||!callbacks)return;
-    const notes=callbacks.notes(),previous=callbacks.previous();
+    const notes=callbacks.notes().filter(note=>markedThread(note.t)),previous=callbacks.previous();
     const signature=JSON.stringify([notes.map(note=>[note.t,note.label,note.temporary,note.active]),previous]);
     if(onlyChanged&&signature===navigationNotes)return;
     navigationNotes=signature;
+    for(const section of sections)if(!pdf||section.dataset.render!==undefined)paintThreadMarks(section,notes);
     nav.replaceChildren();
     if(outlines.length){
       nav.append(el('h3','reader-nav-heading','目录'));
@@ -600,7 +647,6 @@
     for(const note of notes){
       const entry=button(note.label,()=>callbacks.openThread(note.t));
       entry.classList.add('reader-note-link');
-      if(note.temporary)entry.append(el('small','','临时'));
       entry.setAttribute('aria-current',String(note.active));
       entry.title=note.reading.quote||note.label;
       nav.append(entry);
@@ -616,7 +662,7 @@
       <button type="button" id="reader-prev" title="上一页" aria-label="上一页">‹</button><input id="reader-page-number" type="number" min="1" value="1" aria-label="页码"><span id="reader-page-total"></span><button type="button" id="reader-next" title="下一页" aria-label="下一页">›</button></div>
       <div class="reader-tool-group reader-zoom-group"><button type="button" id="reader-minus" aria-label="缩小" title="缩小">−</button><select id="reader-zoom" aria-label="显示比例"><option value="custom">100%</option><option value="width">适合宽度</option><option value="page">适合页面</option><option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option><option value="4">400%</option></select><button type="button" id="reader-plus" aria-label="放大" title="放大">＋</button><span id="reader-zoom-current" aria-hidden="true"></span></div>
       <div class="reader-tool-group reader-search-group"><input id="reader-search" type="search" placeholder="搜索原文" aria-label="搜索原文"><button type="button" id="reader-find" title="搜索">搜索</button><button type="button" id="reader-find-prev" title="上一处" aria-label="上一处">↑</button><button type="button" id="reader-find-next" title="下一处" aria-label="下一处">↓</button><span id="reader-search-count"></span></div>
-      <div class="reader-tool-group reader-action-group"><button type="button" id="reader-region" aria-pressed="false" title="点击后拖动鼠标，框选图像、公式或表格（Alt + 拖动）"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path d="M8 8h8v8H8z" stroke-dasharray="2 2"/></svg> 框选</button><button type="button" id="reader-chat">问答</button></div>
+      <div class="reader-tool-group reader-action-group"><button type="button" id="reader-region" aria-pressed="false" title="点击后拖动鼠标，框选图像、公式或表格（Alt + 拖动）"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path d="M8 8h8v8H8z" stroke-dasharray="2 2"/></svg> 框选</button></div>
       </div><div class="reader-layout"><nav id="reader-navigation" hidden></nav><div id="reader-scroll" class="reader-scroll"></div></div><div class="reader-footer"><span id="reader-state" role="status"></span><span id="reader-selection"></span></div>`;
     scroll=$('reader-scroll');status=$('reader-state');
     const clear=button('清除选区',()=>{clearSelection();updateSelectedLabel();});clear.id='reader-clear-selection';clear.hidden=true;
@@ -626,9 +672,6 @@
     selectionTools.setAttribute('aria-label','选中文本操作');
     selectionTools.addEventListener('pointerdown',event=>event.preventDefault());
     document.body.append(menu,selectionTools);
-    $('reader-chat-close').onclick=closeChat;
-    $('reader-chat').onclick=()=>chatOpen||document.body.classList.contains('reader-legacy-chat')?closeChat():showChat();
-    setChatOpen(chatOpen);
     $('reader-outline').onclick=()=>{const nav=$('reader-navigation');nav.hidden=!nav.hidden;};
     $('reader-prev').onclick=()=>locate({page:Math.max(1,active-1),quote:''});
     $('reader-next').onclick=()=>locate({page:Math.min(sections.length,active+1),quote:''});
@@ -742,5 +785,8 @@
       waitIndex().catch(error=>status.textContent=error.message);
     })();
   }
-  window.ReadingWorkspace={mount,showChat,setChatOpen,setLegacyChat,locate,context,indexReady:()=>readyIndex,refreshNavigation:()=>refreshNavigation(true)};
+  window.ReadingWorkspace={mount,setLegacyChat,locate,context,markedThread,toggleThreadMark,
+    lastThread:()=>storage.get('lastSideThread',''),
+    rememberThread:t=>{if(stateLoaded&&t!==storage.get('lastSideThread',''))storage.set('lastSideThread',t);},
+    indexReady:()=>readyIndex,refreshNavigation:()=>refreshNavigation(true)};
 })();

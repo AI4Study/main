@@ -37,7 +37,7 @@ test('code fences protect literal controls and broken drawings cannot swallow la
   assert.equal(encodeAnswer(legacy),legacy);
 });
 
-test('normal questions keep long answers, inline interaction and optional guidance in one model turn',async t=>{
+test('the old extension protocol still accepts long Markdown answers and inline visuals from models',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'native-chat-'));
   await fs.mkdir(path.join(root,'sample'));
   await fs.writeFile(path.join(root,'sample/topic.json'),JSON.stringify({slug:'sample',title:'数学',guided:true}));
@@ -67,8 +67,9 @@ test('normal questions keep long answers, inline interaction and optional guidan
   assert.equal(first.guideOptions[0].prompt,'从内积解释');
   assert.equal(calls[0].reasoning_effort,undefined);
   const prompt=calls[0].messages.at(-1).content;
-  assert.match(prompt,/正文直接写 Markdown/);
-  assert.doesNotMatch(prompt,/只输出 JSON 行|推进一个小目标|模型知识·未独立核验/);
+  assert.match(prompt,/只输出 JSON 行/);
+  assert.match(prompt,/"t":"guide","bridge":[\s\S]*"description"/);
+  assert.doesNotMatch(prompt,/正文直接写 Markdown|模型知识·未独立核验/);
   const second=await ask('second','展开刚才的推理');
   assert.match(second.blocks[0].md,/最后的条件。$/);
   assert.deepEqual(second.guideOptions,[]);

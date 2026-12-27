@@ -15,7 +15,7 @@ const sse=(text,reasoning)=>new Response([
 ].map(packet=>'data: '+JSON.stringify(packet)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'Content-Type':'text/event-stream'}});
 const read=async response=>(await response.text()).trim().split('\n').map(JSON.parse);
 
-test('all discussion modes stream, persist and replay reasoning by speaker and follow-up round',async t=>{
+test('all discussion modes publish stage and answer data without private reasoning',async t=>{
  for(const mode of ['cross','levels','branches'])await t.test(mode,async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-speaker-reasoning-'));let phase='first';
   const start=()=>startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,options)=>{
@@ -30,27 +30,24 @@ test('all discussion modes stream, persist and replay reasoning by speaker and f
   const first=await read(await post('/api/discuss',{mode,question:mode==='levels'?'物理与数学怎样描述变化？':mode==='branches'?'从法学和经济学讨论合同':'文理怎样理解AI？'}));
   assert.equal(first.at(-1).done,true,JSON.stringify(first.at(-1)));const id=first[0].id;
   let d=await(await fetch(engine.origin+'/api/discussions/'+id)).json();
-  const roles=[...d.statements.filter(s=>!s.absent).map(s=>({id:s.id,name:s.name})),{id:'moderator',name:'主持人'}];
-  for(const role of roles){
-   assert.equal(d.reasoning[role.id].text,'first-'+role.name+'-接口思考');
-   assert.ok(first.some(event=>event.role===role.id&&event.reasoningDelta==='first-'+role.name+'-接口思考'));
-  }
-  assert.doesNotMatch(JSON.stringify(d.reasoning),/课程路由/);
+  assert.ok(d.statements.length);
+  assert.equal(d.reasoning,undefined);
+  assert.doesNotMatch(JSON.stringify(first),/接口思考|reasoningDelta/);
   phase='follow';const next=await read(await post('/api/discuss/follow',{id,question:'条件改变后应该怎样理解？'}));
   assert.equal(next.at(-1).done,true,JSON.stringify(next.at(-1)));const round=next.at(-1).round;
-  for(const role of roles){
-   assert.equal(round.reasoning[role.id].text,'follow-'+role.name+'-接口思考');
-   assert.ok(next.some(event=>event.role===role.id&&event.roundId===round.id&&event.reasoningDelta==='follow-'+role.name+'-接口思考'));
-  }
+  assert.equal(round.reasoning,undefined);
+  assert.doesNotMatch(JSON.stringify(next),/接口思考|reasoningDelta/);
   const replay=await read(await fetch(engine.origin+'/api/tasks/'+round.id+'/stream'));
-  assert.equal(replay.find(event=>event.reasoning)?.reasoning.moderator.text,'follow-主持人-接口思考');
+  assert.doesNotMatch(JSON.stringify(replay),/接口思考|reasoningDelta/);
   await engine.close();engine=await start();
   d=await(await fetch(engine.origin+'/api/discussions/'+id)).json();
-  assert.equal(d.reasoning.moderator.text,'first-主持人-接口思考');assert.equal(d.rounds[0].reasoning.moderator.text,'follow-主持人-接口思考');
+  assert.equal(d.rounds[0].reasoning,undefined);
+  const persisted=await fs.readFile(path.join(root,'_tasks',round.id+'.json'),'utf8');
+  assert.doesNotMatch(persisted,/接口思考|reasoningDelta/);
  });
 });
 
-test('speaker reasoning is saved before the role finishes and retry excludes a rejected attempt',async t=>{
+test('speaker progress is public while retries exclude upstream private content',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-live-reasoning-'));let release;const gate=new Promise(resolve=>release=resolve);let attempts=0;
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_url,options)=>{
   const prompt=JSON.parse(options.body).messages.at(-1).content;
@@ -63,17 +60,17 @@ test('speaker reasoning is saved before the role finishes and retry excludes a r
  }});t.after(async()=>{release();await engine.close();await fs.rm(root,{recursive:true,force:true});});
  const response=await fetch(engine.origin+'/api/discuss',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({mode:'cross',question:'分别如何理解概念？'})});
  const reader=response.body.getReader(),dec=new TextDecoder();let text='';
- while(!text.includes('ACTIVE-ATTEMPT')){const r=await reader.read();assert.equal(r.done,false);text+=dec.decode(r.value);}
+ while(!text.includes('正在思考并组织语言')){const r=await reader.read();assert.equal(r.done,false);text+=dec.decode(r.value);}
  const id=JSON.parse(text.split('\n')[0]).id;
- const saved=await(await fetch(engine.origin+'/api/discussions/'+id)).json();assert.equal(saved.status,'running');assert.equal(saved.reasoning.humanities.text,'ACTIVE-ATTEMPT');assert.ok(!saved.statements.some(statement=>statement.id==='humanities'));
+ const saved=await(await fetch(engine.origin+'/api/discussions/'+id)).json();assert.equal(saved.status,'running');assert.equal(saved.reasoning,undefined);assert.ok(!saved.statements.some(statement=>statement.id==='humanities'));
  release();while(true){const r=await reader.read();if(r.done)break;text+=dec.decode(r.value);}
- const final=await(await fetch(engine.origin+'/api/discussions/'+id)).json();assert.equal(final.reasoning.humanities.text,'ACTIVE-ATTEMPT');
+ const final=await(await fetch(engine.origin+'/api/discussions/'+id)).json();assert.equal(final.reasoning,undefined);
  const task=await(await fetch(engine.origin+'/api/tasks/'+final.taskId)).json();
- assert.doesNotMatch(JSON.stringify(task.reasoning),/DISCARDED/);
+ assert.doesNotMatch(JSON.stringify(task),/DISCARDED|ACTIVE-ATTEMPT/);
 });
 
-test('reasoning reset clears an attempted speaker without replaying destructive reset events over the final snapshot',async t=>{
+test('task store discards reasoning events before saving them',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-reasoning-reset-'));const store=new TaskStore(root);t.after(async()=>{await store.close();await fs.rm(root,{recursive:true,force:true});});
  const task=store.create('fixture',{},{});store.start(task,async(t,ctx)=>{ctx.emit({reasoningDelta:'old',role:'science'});ctx.emit({reasoningReset:'science'});ctx.emit({reasoningDelta:'new',role:'science'});return {};});await store.live.get(task.id).done;
- assert.equal(task.reasoning.science.text,'new');assert.ok(!task.events.some(e=>e.reasoningReset));
+ assert.equal(task.reasoning,undefined);assert.ok(!task.events.some(e=>e.reasoningReset));
 });

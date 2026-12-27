@@ -57,3 +57,18 @@ export function separateAnswerBlocks(raw) {
   }
   return result+raw.slice(start);
 }
+
+// A leading figure can be built early, but it belongs after the first complete
+// prose block. A finished, figure-only response may show its figure at once.
+export function placeLeadingVisuals(source,{allowVisualOnly=false}={}) {
+  if(!/"(?:view|visual|visual-slot)"/.test(source))return source;
+  const records=scanModelObjects(source,{positions:true});
+  const firstProse=records.find(({value})=>value.t==='text'&&typeof value.md==='string'&&value.md.trim());
+  if(!firstProse&&allowVisualOnly)return source;
+  const leading=records.filter(({value,start})=>['view','visual','visual-slot'].includes(value.t)&&(!firstProse||start<firstProse.start));
+  if(!leading.length)return source;
+  let prefix='',offset=0;
+  for(const record of leading){prefix+=source.slice(offset,record.start);offset=record.end;}
+  if(!firstProse)return prefix+source.slice(offset);
+  return prefix+source.slice(offset,firstProse.end)+'\n'+leading.map(({start,end})=>source.slice(start,end)).join('\n')+'\n'+source.slice(firstProse.end);
+}

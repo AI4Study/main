@@ -174,6 +174,13 @@ button.teal:hover:not(:disabled) { background: #1d6d61; }
 }
 
 .quick-live{white-space:pre-wrap;line-height:1.8;padding:16px;background:white;border:1px solid var(--line);border-radius:12px}.check-row{display:flex;gap:8px;align-items:center;margin:12px 0;font-size:14px}.check-row input{width:auto}.quick-context{border:1px solid var(--line);border-radius:12px;padding:14px;margin:16px 0}.quick-context .field{margin:12px 0}.quick-context label{display:block;margin-bottom:6px}.quick-context .check-row{display:flex}.quick-body .quick-row{flex-wrap:wrap}.quick-body label{font-size:14px}.quick-output iframe{height:54vh;min-height:260px}.quick-body select{max-width:100%}
-.desktop-home #learning-submodes[hidden],
-.desktop-home #reading-drop[hidden],
-.desktop-home #workspace-form[hidden]{display:none!important}
+.workspace-background { margin-top:16px; font-size:.875rem; color:var(--ink-2); }
+.workspace-background summary { cursor:pointer; width:max-content; }
+.workspace-background ul { padding-inline-start:18px; margin:8px 0 0; max-height:150px; overflow:auto; }
+.workspace-background a { color:var(--accent); }
+
+.workspace-background li { display:flex; align-items:center; gap:10px; min-height:30px; }
+.workspace-background li > a { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-background .workspace-task-state { flex-shrink:0; color:var(--ink-3); }
+.workspace-background button { min-height:30px; }
+#background-task-status:empty { display:none; }

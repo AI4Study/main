@@ -8,6 +8,7 @@ import {startLearningEngine} from '../src/engine/serve.mjs';
 
 test('answer protection follows hints and explicit withholding, while full-answer requests remain ordinary',()=>{
   assert.ok(withholdsLearningAnswer('hint','继续'));
+  assert.equal(withholdsLearningAnswer('explain','先给一条提示。'),false);
   for(const q of ['先别报最终概率。','别告诉我最后的答案。','请只给一条提示。','先给我一条提示。','给一点线索。','先不要直接揭晓结果。'])assert.ok(withholdsLearningAnswer('respond',q),q);
   for(const q of ['不要只给提示，直接给完整答案。','不用给提示，直接讲结果。','先别画图，解释这个概率。','直接讲清楚答案。'])assert.equal(withholdsLearningAnswer('respond',q),false,q);
 });
@@ -22,7 +23,7 @@ test('learning choices do not send blank or unsubmitted learner answers',()=>{
   assert.deepEqual(options.map(o=>o.label),['检查具体算式','比较 Python 方法']);
 });
 
-test('hint reasoning is absent from streams and saved replies; ordinary reasoning and legacy source files remain intact',async t=>{
+test('private reasoning is excluded for hint and full answers; legacy files remain intact',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-hint-protection-'));
   await fs.mkdir(path.join(root,'lesson'),{recursive:true});
   await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({slug:'lesson',title:'虚构概率练习',guided:true}));
@@ -32,7 +33,7 @@ test('hint reasoning is absent from streams and saved replies; ordinary reasonin
     {choices:[{delta:{content:JSON.stringify({t:'text',md:'先区分两类人的总人数，再尝试填写。'})}}]},
   ].map(event=>'data: '+JSON.stringify(event)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})});
   t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
-  for(const [id,question,guideAction,protectedAnswer] of [
+  for(const [id,question,guideAction] of [
     ['hint','先给一条提示。','hint',true],
     ['retry','我还想重试，先别报最终概率。','respond',true],
     ['full','不要只给提示，直接给完整答案。','respond',false],
@@ -41,8 +42,8 @@ test('hint reasoning is absent from streams and saved replies; ordinary reasonin
     const text=await r.text(),events=text.trim().split('\n').map(JSON.parse),end=events.at(-1);
     assert.equal(end.done,true,JSON.stringify(end));
     const saved=JSON.parse(await fs.readFile(path.join(root,'lesson/data/qa',id+'.json')));
-    if(protectedAnswer){assert.doesNotMatch(text,/leak-fixture|reasoningDelta/);assert.equal(saved.reasoning,undefined);assert.match(text,/暂不展开思考/);}
-    else {assert.match(text,/leak-fixture/);assert.equal(saved.reasoning.text,reasoning);}
+    assert.doesNotMatch(text,/leak-fixture|reasoningDelta/);
+    assert.equal(saved.reasoning,undefined);
   }
   const legacy={id:'legacy',q:'先别告诉我最终答案。',guideGoal:'旧练习',guideAction:'respond',blocks:[{t:'text',md:'先看分母。'}],reasoning:{text:reasoning}};
   const file=path.join(root,'lesson/data/qa/legacy.json');await fs.writeFile(file,JSON.stringify(legacy));

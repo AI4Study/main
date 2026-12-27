@@ -553,12 +553,32 @@ __SOURCES_SCRIPT__
     const article=target.closest('.branch-message');if(article)article.__marks=null;
     target.scrollIntoView({block:'center',behavior:'smooth'});return true;
   }
+  function revealDiscussionSource({role,text,sourceMessage,sourceOffset}){
+    const byId=sourceMessage&&document.getElementById(sourceMessage);
+    const chosen=byId?.matches('.branch-message[data-role]')&&byId.dataset.role===role?byId:null;
+    if(sourceMessage&&!chosen)return false;
+    const candidates=chosen?[chosen]:[...document.querySelectorAll('.branch-message[data-role="'+CSS.escape(role)+'"]')];
+    if(!text){
+      const target=chosen||(!sourceMessage&&candidates.length===1?candidates[0]:null);
+      if(!target)return false;
+      target.scrollIntoView({block:'center'});
+      return true;
+    }
+    const matches=candidates.flatMap(article=>[...article.querySelectorAll('.branch-bubble')]).filter(bubble=>bubble.textContent.includes(text));
+    if(matches.length!==1)return false;
+    document.querySelectorAll('mark.quick-source-hit').forEach(mark=>mark.replaceWith(...mark.childNodes));
+    if(!highlightSelection(matches[0],text,'quick-source-hit',chosen?sourceOffset:undefined))return false;
+    matches[0].querySelector('mark.quick-source-hit')?.scrollIntoView({block:'center'});
+    return true;
+  }
   function locateSource(){
-    if(!pendingLocator)return;const p=new URLSearchParams(location.hash.slice(1)),role=p.get('role')||(/#s-([\w-]+)/.exec(location.hash)||[])[1],quote=p.get('quote');if(!role)return;
-    if(role==='moderator'){const target=[...document.querySelectorAll('.branch-message[data-role="moderator"]')].find(el=>!quote||el.textContent.includes(quote));if(target){target.scrollIntoView({block:'center'});if(quote)highlightSelection(target.querySelector('.branch-bubble'),quote);pendingLocator=false;}return;}
-    const s=arr(window.__statements).find(s=>s.id===role);if(!s)return;
-    if(quote)for(const field of ['claim','premises','evidence','scope','uncertainty'])for(const [index,value] of (Array.isArray(s[field])?s[field]:[s[field]]).entries())if(String(value||'').includes(quote)&&jumpEvidence({role,field,index,quote})){pendingLocator=false;return;}
-    const el=document.getElementById('s-'+role);if(el){el.scrollIntoView({block:'center'});pendingLocator=false;}
+    if(!pendingLocator)return;
+    const params=new URLSearchParams(location.hash.slice(1));
+    const role=params.get('role')||(/#s-([\w-]+)/.exec(location.hash)||[])[1];
+    if(!role)return;
+    const result=revealDiscussionSource({role,text:params.get('quote'),sourceMessage:params.get('message'),
+      sourceOffset:params.has('offset')?Number(params.get('offset')):undefined});
+    if(result)pendingLocator=false;
   }
   document.addEventListener('click',e=>{const b=e.target.closest('[data-evidence-ref]');if(b){try{jumpEvidence(JSON.parse(b.dataset.evidenceRef));}catch{}}});
   function jump(ids,prefix='s-') {
@@ -676,9 +696,9 @@ __SOURCES_SCRIPT__
   });
   let quickCtx = null;
   let quickSessions = new Map();
-  function selectedIn(role) {
-    const selection=window.getSelection(), node=selection?.anchorNode, element=node?.nodeType===1?node:node?.parentElement;
-    return element?.closest('#s-'+role) ? selection.toString().trim().slice(0,800) : '';
+  function selectedIn(role){
+    checkDiscussionSelection();
+    return selectedPassage?.role===role?selectedPassage:null;
   }
   function quickList() {
     const select=$('quick-sessions');
@@ -699,6 +719,8 @@ __SOURCES_SCRIPT__
   async function discardQuick() {
     const ctx=quickCtx;
     if (!ctx) return;
+    if(ctx.transferring)return;
+    if(ctx.busy){$('quick-progress').textContent='请先停止生成，再丢弃这段讲解。';return;}
     try {
       const r=await fetch(quickURL(ctx.discussionId)+'&session='+encodeURIComponent(ctx.id),{method:'DELETE'});
       if (!r.ok) throw Error('没有丢弃这份讲解，请重试。');
@@ -734,11 +756,14 @@ __SOURCES_SCRIPT__
     fixQuick();
     transcript.scrollTop=bottom ? transcript.scrollHeight : top;
     $('quick-follow').value=ctx.draft || '';
-    $('quick-send').disabled=ctx.busy || !ctx.draft?.trim();
+    $('quick-send').disabled=ctx.busy || ctx.transferring || !ctx.draft?.trim();
+    $('quick-discard').disabled=!!ctx.transferring;
     $('quick-stop').hidden=!ctx.busy;
     $('quick-retry').hidden=ctx.busy || !ctx.pendingQuestion;
-    $('quick-keep').disabled=ctx.busy || !ctx.turns.length;
-    $('quick-expand').disabled=ctx.busy || !ctx.turns.length;
+    $('quick-retry').disabled=!!ctx.retrying;
+    $('quick-source').hidden=!ctx.text&&!ctx.sourceMessage;
+    $('quick-keep').disabled=ctx.busy || ctx.transferring || !ctx.turns.length;
+    $('quick-expand').disabled=ctx.busy || ctx.transferring || !ctx.turns.length;
     $('quick-keep').textContent=ctx.retention==='kept'?'已保留':'保留';
     $('quick-keep').setAttribute('aria-pressed',String(ctx.retention==='kept'));
     if(ctx.busy)ThinkingStatus.start($('quick-progress'),ctx.started,ctx.status);
@@ -749,18 +774,21 @@ __SOURCES_SCRIPT__
     quickCtx=ctx;
     window.ChatHistory.showSideAnswer($('quick'),true);
     $('quick-f').innerHTML='<p id="quick-progress" class="side-progress" role="status"></p><form id="quick-follow-form"><div class="side-answer-input"><textarea id="quick-follow" rows="1" maxlength="2000" aria-label="写下追问" placeholder="对这段内容追问…"></textarea><button class="chat-icon-button side-send" id="quick-send" aria-label="发送追问"><svg class="send-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18V6m-5 5 5-5 5 5"/></svg></button><button type="button" class="chat-text-button" id="quick-stop" hidden>停止</button></div><button type="button" class="chat-text-button" id="quick-retry" hidden>重试</button></form>'+
-      '<div class="side-answer-actions"><button type="button" class="linkish" id="quick-expand" disabled>展开学习分支</button><button type="button" class="linkish" id="quick-keep" aria-pressed="false" disabled>保留</button><button type="button" class="linkish" id="quick-discard">丢弃</button></div><p id="quick-saved" class="hint"></p>';
+      '<div class="side-answer-actions"><button type="button" class="linkish" id="quick-source" hidden>回到原文</button><button type="button" class="linkish" id="quick-expand" disabled>并入或展开…</button><button type="button" class="linkish" id="quick-keep" aria-pressed="false" disabled>保留</button><button type="button" class="linkish" id="quick-discard">丢弃</button></div><p id="quick-saved" class="hint"></p>';
     $('quick-follow-form').onsubmit=e=>{e.preventDefault();if(ctx.draft?.trim())quickAsk(ctx,ctx.draft.trim());};
-    $('quick-follow').oninput=e=>{ctx.draft=e.target.value;$('quick-send').disabled=ctx.busy||!ctx.draft.trim();};
+    $('quick-follow').oninput=e=>{ctx.draft=e.target.value;$('quick-send').disabled=ctx.busy||ctx.transferring||!ctx.draft.trim();};
     $('quick-follow').onkeydown=e=>{
       if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();e.target.form.requestSubmit();}
     };
-    $('quick-stop').onclick=()=>ctx.ctrl?.abort();
-    $('quick-retry').onclick=()=>quickAsk(ctx,ctx.pendingQuestion);
-    ctx.mode='branch';
+    $('quick-stop').onclick=()=>stopQuick(ctx);
+    $('quick-retry').onclick=()=>retryQuick(ctx);
+    $('quick-source').onclick=()=>{
+      if(!revealDiscussionSource(ctx)){$('quick-saved').textContent='未能定位到唯一原文，选段仍保留在侧栏。';return;}
+      hideQuick();
+    };
     if(ctx.project===undefined)ctx.project=compatibleOrigin()?.slug||'';
     $('quick-keep').onclick=()=>retainQuick(ctx);
-    $('quick-expand').onclick=()=>keepQuick(ctx);
+    $('quick-expand').onclick=()=>previewQuickTransfer(ctx);
     $('quick-discard').onclick=discardQuick;
     quickList();paintQuick(ctx);
     $('quick-follow').focus({preventScroll:true});
@@ -779,27 +807,27 @@ __SOURCES_SCRIPT__
     const result=await response.json();
     if (id!==currentId) return;
     for (const item of arr(result.sessions)) {
-      const ctx=quickSessions.get(item.id) || {...item,discussionId:id};
+      const ctx=quickSessions.get(item.id)||{discussionId:id};
+      if(!ctx.busy)Object.assign(ctx,item);
       quickSessions.set(item.id,ctx);
-      if (item.status==='running' && !ctx.busy) quickAsk(ctx,item.pendingQuestion,item.pendingTask);
+      if (['running','queued'].includes(item.status) && !ctx.busy) quickAsk(ctx,item.pendingQuestion,item.pendingTask);
     }
     quickList();
     const target=new URLSearchParams(location.hash.slice(1)).get('quick');
     if(target)openQuick(quickSessions.get(target));
   }
   async function quickAsk(ctx,question,resumeTask='') {
-    if (ctx.busy || !question) return;
+    if (ctx.busy || ctx.transferring || !question) return;
     if (ctx.turns.length>=24) {
       ctx.error='这段侧边对话已满 24 轮。可先保留，再开启新的侧边追问。';paintQuick(ctx);return;
     }
-    ctx.busy=true;ctx.error='';ctx.live='';ctx.draft='';ctx.reasoning=null;ctx.audit=null;ctx.pendingQuestion=question;ctx.started=Date.now();ctx.ctrl=new AbortController();
+    ctx.busy=true;ctx.error='';ctx.live='';ctx.draft='';ctx.reasoning=null;ctx.audit=null;ctx.pendingQuestion=question;ctx.started=Date.now();ctx.ctrl=new AbortController();ctx.pendingTask=resumeTask;ctx.stopRequested=false;
     paintQuick(ctx);quickList();
     try {
       const result=await window.VibeStream.quick({
-        discussionId:ctx.discussionId,sessionId:ctx.id,role:ctx.role,selection:ctx.text,question,history:ctx.turns,
-        slug:origin?.slug||'',sourceThread:origin?.thread||'',includeContext:!!origin?.slug,fast:true,files:[],
+        discussionId:ctx.discussionId,sessionId:ctx.id,role:ctx.role,selection:ctx.text,sourceMessage:ctx.sourceMessage,sourceOffset:ctx.sourceOffset,question,files:[],
       },{
-        signal:ctx.ctrl.signal,resumeTask,
+        signal:ctx.ctrl.signal,resumeTask,onTask:id=>{ctx.pendingTask=id;if(ctx.stopRequested)stopQuick(ctx);},
         onProgress:p=>{
           ctx.live=p.text;ctx.status=p.status;ctx.reasoning=p.reasoning;ctx.audit=p.audit;
           if(quickCtx===ctx)ThinkingStatus.start($('quick-progress'),ctx.started,p.status);
@@ -808,35 +836,79 @@ __SOURCES_SCRIPT__
           if (live&&!protectedNode(live)) live.innerHTML=StudyMath.markdown(SourceUI.dialogueText(p.text));
         }
       });
-      ctx.turns.push({question,blocks:arr(result.blocks),reasoning:result.reasoning,audit:result.audit});
+      ctx.turns.push({question,blocks:arr(result.blocks),audit:result.audit});
       ctx.pendingQuestion='';
     } catch(error) { ctx.error=error.name==='AbortError'?'已停止，之前的讲解仍保留。':error.message; }
     finally {ctx.busy=false;paintQuick(ctx);quickList();}
   }
-  function quickFor(role,quoted='') {
-    if (!currentId || (discussionRunning && !quoted)) {$('status').textContent='等这场探讨写完，再从这里分出去学习。';return;}
-    // 选中了一段文字就可以边生成边追问：还没保存发言的角色，先用选中的文字作来源
-    const statement=role==='moderator'?{claim:saved.map?.recap||quoted||'主持人总结'}:arr(window.__statements).find(s=>s.id===role)||{claim:quoted};
-    if (!statement) return;
-    // 没有选中文字的入口（顶部菜单、发言卡片上的「侧边追问」）：不替学习者挑一段，整场探讨作上下文
-    const text=(quoted || selectedIn(role)).slice(0,800);
-    const existing=[...quickSessions.values()].find(ctx=>ctx.role===role&&ctx.text===text&&ctx.turns.length<24);
-    const ctx=existing || {id:crypto.randomUUID(),discussionId:currentId,text,role,turns:[]};
+  async function retryQuick(ctx){
+    if(ctx.busy||ctx.retrying||!ctx.pendingQuestion)return;
+    ctx.retrying=true;
+    paintQuick(ctx);
+    try{
+      const id=ctx.pendingTask;
+      if(!id){await quickAsk(ctx,ctx.pendingQuestion);return;}
+      const taskPath='/api/tasks/'+encodeURIComponent(id);
+      const response=await fetch(taskPath,{cache:'no-store'});
+      if(response.status===404){await quickAsk(ctx,ctx.pendingQuestion);return;}
+      if(!response.ok)throw Error('无法读取讲解进度，请重试。');
+      const task=await response.json();
+      if(['failed','interrupted','cancelled'].includes(task.status)){
+        const retry=await fetch(taskPath+'/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+        if(!retry.ok){const j=await retry.json().catch(()=>({}));throw Error(j.message||'无法恢复讲解，请重试。');}
+      }
+      await quickAsk(ctx,ctx.pendingQuestion,id);
+    }catch(error){ctx.error=error.message;}
+    finally{ctx.retrying=false;paintQuick(ctx);}
+  }
+  function quickFor(role,passage=selectedIn(role)){
+    if(!currentId||(discussionRunning&&!passage?.quote)){$('status').textContent='可在当前发言中选段，再开始侧边追问。';return;}
+    const text=passage?.quote||'';
+    const sourceMessage=passage?.sourceMessage;
+    const sourceOffset=passage?.sourceOffset;
+    const existing=[...quickSessions.values()].find(ctx=>ctx.role===role&&ctx.text===text&&
+      ctx.sourceMessage===sourceMessage&&ctx.sourceOffset===sourceOffset&&ctx.turns.length<24);
+    const ctx=existing||{id:crypto.randomUUID(),discussionId:currentId,text,role,turns:[],sourceMessage,sourceOffset};
     quickSessions.set(ctx.id,ctx);
     openQuick(ctx);
   }
-  async function keepQuick(ctx) {
-    if (ctx.busy || !ctx.turns.length || !ctx.mode || ctx.mode==='independent') return;
-    const button=$('quick-expand');
-    button.disabled=true;
+  async function stopQuick(ctx){
+    ctx.stopRequested=true;
+    if(!ctx.pendingTask)return;
+    try{
+      const response=await fetch('/api/tasks/'+encodeURIComponent(ctx.pendingTask)+'/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!response.ok)throw Error('未能停止讲解，请重试。');
+    }catch(error){ctx.error=error.message;paintQuick(ctx);}
+  }
+  function previewQuickTransfer(ctx){
+    if(ctx.busy||!ctx.turns.length)return;
+    const dialog=document.createElement('dialog');
+    dialog.className='chat-dialog';
+    dialog.innerHTML='<form method="dialog"><h2>转入侧边追问</h2>'+
+      '<label>转入位置 <select name="target"><option value="branch">学习树中的独立分支</option><option value="main">'+(ctx.project?'来源对话主线':'新对话主线')+'</option></select></label>'+
+      '<div class="quick-transfer-preview">'+quickHistoryHTML(ctx)+'</div>'+
+      '<div class="side-answer-actions"><button class="chat-text-button" value="cancel">取消</button><button class="chat-text-button" value="accept">确认转入</button></div></form>';
+    document.body.append(dialog);
+    dialog.addEventListener('close',()=>{
+      const target=dialog.querySelector('select').value;
+      const accepted=dialog.returnValue==='accept';
+      dialog.remove();
+      if(accepted)keepQuick(ctx,target);
+    },{once:true});
+    dialog.showModal();
+  }
+  async function keepQuick(ctx,target) {
+    if(ctx.busy||ctx.transferring||!ctx.turns.length||!['main','branch'].includes(target))return;
+    ctx.transferring=true;
+    paintQuick(ctx);
     try {
-      const response=await fetch('/api/quicklearn/carry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:ctx.project,discussionId:ctx.discussionId,sessionId:ctx.id,mode:ctx.mode})});
+      const response=await fetch('/api/quicklearn/carry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:ctx.project,discussionId:ctx.discussionId,sessionId:ctx.id,mode:target})});
       const result=await response.json();if(!response.ok)throw Error(result.message || '没有存上');
       if (quickCtx!==ctx) return;
-      if(!await retainQuick(ctx,'kept'))return;
+      await retainQuick(ctx,'kept');
       location.href='/'+encodeURIComponent(result.slug)+'/#'+(result.thread?'t='+encodeURIComponent(result.thread)+'&':'')+'q='+encodeURIComponent(result.qa);
     } catch(error) {if(quickCtx===ctx)$('quick-saved').textContent=error.message;}
-    finally {if(quickCtx===ctx)button.disabled=false;}
+    finally {ctx.transferring=false;paintQuick(ctx);}
   }
   document.addEventListener('click',e=>{
     const button=e.target.closest('[data-quick]');
@@ -857,15 +929,32 @@ __SOURCES_SCRIPT__
     if(!currentId||isTemporary())return;
     try{localStorage.setItem('discussion-marks:'+currentId,JSON.stringify(Object.fromEntries(selectionMarks)));}catch{}
   }
-  function highlightSelection(root,quote,className='discussion-selection-mark') {
-    if(!root||!quote)return false;
+  function selectionBounds(root,quote,offset){
+    if(!root||!quote)return null;
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
     const nodes=[];let content='';
-    while(walker.nextNode()){if(walker.currentNode.parentElement?.closest('.katex')){content+='\uFFFC';continue;}nodes.push({node:walker.currentNode,start:content.length});content+=walker.currentNode.textContent;}
-    const at=content.indexOf(quote);if(at<0)return false;
-    const position=offset=>{for(const item of nodes){const end=item.start+item.node.textContent.length;if(offset<=end)return {node:item.node,offset:offset-item.start};}return null;};
-    const start=position(at),end=position(at+quote.length);if(!start||!end)return false;
-    const range=document.createRange();range.setStart(start.node,start.offset);range.setEnd(end.node,end.offset);
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      if(node.parentElement?.closest('.katex')){content+='\uFFFC'.repeat(node.length);continue;}
+      nodes.push({node,start:content.length});content+=node.textContent;
+    }
+    let at=Number.isSafeInteger(offset)&&offset>=0&&content.startsWith(quote,offset)?offset:-1;
+    if(at<0){
+      at=content.indexOf(quote);
+      if(at<0||content.indexOf(quote,at+1)>=0)return null;
+    }
+    const position=(offset,endBoundary)=>nodes.find(item=>offset>=item.start&&
+      (endBoundary?offset<=item.start+item.node.length:offset<item.start+item.node.length));
+    const start=position(at,false),end=position(at+quote.length,true);
+    if(!start||!end)return null;
+    return {start,end,at,last:at+quote.length};
+  }
+  function highlightSelection(root,quote,className='discussion-selection-mark',offset){
+    const span=selectionBounds(root,quote,offset);
+    if(!span)return false;
+    const {start,end,at,last}=span;
+    const range=document.createRange();
+    range.setStart(start.node,at-start.start);range.setEnd(end.node,last-end.start);
     const mark=document.createElement('mark');mark.className=className;
     mark.append(range.extractContents());range.insertNode(mark);return true;
   }
@@ -889,8 +978,15 @@ __SOURCES_SCRIPT__
     const text=selection?.toString().trim();
     const start=range&&(range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement)?.closest('.branch-bubble');
     const end=range&&(range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement)?.closest('.branch-bubble');
-    selectedPassage=owner && owner===message(range.endContainer) && start && start===end && text
-      ? {role:owner.dataset.role,text,quote:text.slice(0,800)} : null;
+    selectedPassage=null;
+    if(owner&&owner===message(range.endContainer)&&start&&start===end&&text){
+      const prefix=document.createRange();
+      prefix.selectNodeContents(start);
+      prefix.setEnd(range.startContainer,range.startOffset);
+      const raw=range.toString();
+      selectedPassage={role:owner.dataset.role,text,quote:text.slice(0,800),sourceMessage:owner.id,
+        sourceOffset:prefix.toString().length+raw.length-raw.trimStart().length};
+    }
     selectionButton.hidden=!selectedPassage;
     if (!selectedPassage) return;
     selectionButton.querySelector('[data-selection-action="mark"]').textContent=selectionMarked(selectedPassage)?'取消标记':'标记';
@@ -912,7 +1008,7 @@ __SOURCES_SCRIPT__
     if(action==='copy'){
       try{if(window.desktop?.invoke){const result=await window.desktop.invoke('copyAnswer',{text:passage.text});if(!result.ok)throw Error(result.error||'复制失败');}else await navigator.clipboard.writeText(passage.text);$('status').textContent='已复制文本。';}
       catch{$('status').textContent='无法访问剪贴板，可以选中文字手动复制。';}
-    }else if(action==='quick')quickFor(passage.role,passage.quote);
+    }else if(action==='quick')quickFor(passage.role,passage);
     else if(action==='mark'){
       const quotes=selectionMarks.get(passage.role)||[],existing=quotes.indexOf(passage.quote);
       if(existing>=0)quotes.splice(existing,1);else quotes.push(passage.quote);

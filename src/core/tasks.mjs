@@ -4,6 +4,13 @@ import {randomUUID} from 'node:crypto';
 import {writeJsonAtomic} from './json-storage.mjs';
 
 const active = s => s === 'running' || s === 'queued';
+const publicEvent = e => !e.reasoningDelta && !e.reasoningReset && !e.reasoning;
+function withoutReasoning(result) {
+  if(!result)return result;
+  const {reasoning,...visible}=result;
+  if(visible.round){const {reasoning,...round}=visible.round;visible.round=round;}
+  return visible;
+}
 // Generation belongs to the local service, never to an HTTP connection. Inputs stay
 // on disk for explicit retries; public snapshots exclude prompts and credentials.
 export class TaskStore {
@@ -30,40 +37,46 @@ export class TaskStore {
   create(kind,input,meta) {
     if(this.closing) throw new Error('应用正在退出');
     const t={id:randomUUID(),kind,input,meta,status:'queued',text:'',events:[],createdAt:new Date().toISOString(),updatedAt:Date.now(),timings:{}};
+    Object.defineProperty(t,'monotonicQueueStart',{value:performance.now(),configurable:true});
     this.tasks.set(t.id,t); this.flush(t); return t;
   }
-  snapshot(t) { if(typeof t==='string')t=this.tasks.get(t); if(!t)return null; const {input,...publicData}=t; return structuredClone(publicData); }
-  list({filter=()=>true,limit=Infinity}={}) {
+  snapshot(t,{detail=true}={}) {
+    if(typeof t==='string')t=this.tasks.get(t);
+    if(!t)return null;
+    const {input,reasoning,monotonicStart,monotonicQueueStart,events,result,text,visualRaw,visualBlock,thinkingSummary,...publicData}=t;
+    if(!detail){
+      const {qa,...meta}=publicData.meta;
+      return structuredClone({...publicData,meta});
+    }
+    return structuredClone({...publicData,text,visualBlock,thinkingSummary,events:(events||[]).filter(publicEvent).map(withoutReasoning),result:withoutReasoning(result)});
+  }
+  hasActiveWork() { return this.live.size>0 || [...this.tasks.values()].some(t=>active(t.status)); }
+  list({filter=()=>true,limit=Infinity,detail=true}={}) {
     // A slow stream must remain discoverable even after many later tasks finish.
     return [...this.tasks.values()].filter(filter)
       .sort((a,b)=>Number(active(b.status))-Number(active(a.status)) || b.updatedAt-a.updatedAt)
-      .slice(0,limit).map(t=>this.snapshot(t));
+      .slice(0,limit).map(t=>this.snapshot(t,{detail}));
   }
   update(t,patch={},event) {
     Object.assign(t,patch,{updatedAt:Date.now()});
-    if(event?.reasoningReset){
-      if(t.reasoning)delete t.reasoning[event.reasoningReset];
-      this.flush(t);
-      for(const fn of this.live.get(t.id)?.listeners||[])fn(event);
-      return;
+    if(event&&!publicEvent(event))return;
+    const summaryEvent=typeof event?.thinkingSummaryDelta==='string';
+    if(summaryEvent){
+      if(t.kind!=='ask'||!t.input.extension)return;
+      const delta=event.thinkingSummaryDelta;
+      if(!delta)return;
+      t.timings.firstPublicThinkingMs??=Math.round(performance.now()-t.monotonicStart);
+      t.timings.publicThinkingEvents=(t.timings.publicThinkingEvents||0)+1;
+      t.thinkingSummary=(t.thinkingSummary||'')+delta;
+      event={thinkingSummaryDelta:delta};
     }
-    if(event?.reasoningDelta){
-      const role=event.role||'answer';
-      t.reasoning??={};
-      const item=t.reasoning[role]??={text:'',kind:event.reasoningKind==='summary'?'summary':'reasoning'};
-      item.text=(item.text+event.reasoningDelta).slice(0,30000);
-      const l=this.live.get(t.id);
-      if(l&&!l.timer)l.timer=setTimeout(()=>{l.timer=null;this.flush(t);},200);
-      for(const fn of l?.listeners||[])fn(event);
-      return;
-    }
-    const textEvent=event?.delta||typeof event?.replaceText==='string';
+    const textEvent=event?.delta||typeof event?.replaceText==='string'||summaryEvent;
     if(typeof event?.replaceText==='string') {
       t.text=event.replaceText;
     } else if(event?.delta) {
       t.text+=event.delta;
-      t.timings.firstDeltaMs ??= Date.now()-t.startedAt;
-    } else if(event) {
+      t.timings.firstDeltaMs ??= Math.round(performance.now()-t.monotonicStart);
+    } else if(event&&!summaryEvent) {
       t.events.push(structuredClone(event)); if(t.events.length>120)t.events.splice(0,t.events.length-120);
     }
     const l=this.live.get(t.id);
@@ -74,7 +87,10 @@ export class TaskStore {
   start(t,runner) {
     if(this.closing||this.live.has(t.id))return;
     const live={listeners:new Set(),cancel:new Set(),timer:null}; this.live.set(t.id,live);
-    t.startedAt=Date.now();t.status='running';t.error=null;t.timings={};
+    const queuedAt=t.status==='queued'?t.monotonicQueueStart:undefined;
+    t.startedAt=Date.now();t.status='running';t.error=null;delete t.completedAt;delete t.thinkingSummary;
+    Object.defineProperty(t,'monotonicStart',{value:performance.now(),configurable:true});
+    t.timings={...(t.meta.preparationMs!==undefined?{preparationMs:t.meta.preparationMs}:{}),queueMs:queuedAt===undefined?0:Math.round(t.monotonicStart-queuedAt)};
     this.flush(t);
     const ctx={
       emit:(event,patch={})=>this.update(t,patch,event),
@@ -85,8 +101,8 @@ export class TaskStore {
       try {
         const result=await runner(t,ctx);
         if(t.status==='running') {
-          t.result=result;t.status='completed';
-          ctx.emit({done:true,...result});
+          t.result=withoutReasoning(result);t.status='completed';
+          ctx.emit({done:true,...t.result});
         }
       } catch(e) {
         if(t.status==='running'){
@@ -97,20 +113,33 @@ export class TaskStore {
       } finally {
         if(!['completed','failed'].includes(t.status)&&!t.error)t.error={error:t.status,message:t.status==='interrupted'?'应用已退出，进度已保存。':'已停止生成，进度已保存。'};
         if(t.status!=='completed'&&t.status!=='failed')ctx.emit({...t.error,text:t.text});
-        clearTimeout(live.timer);t.timings.totalMs=Date.now()-t.startedAt;this.flush(t);this.live.delete(t.id);
+        clearTimeout(live.timer);
+        t.completedAt=Date.now();
+        t.timings.totalMs=Math.round(performance.now()-t.monotonicStart);
+        this.flush(t);
+        this.live.delete(t.id);
+        const parent=t.input.parentId?this.tasks.get(t.input.parentId):t;
+        if(parent?.kind==='ask'&&!this.live.has(parent.id)&&
+          ![...this.live.keys()].some(id=>this.tasks.get(id)?.input.parentId===parent.id)){
+          if(parent.monotonicStart!==undefined){
+            parent.timings.allWorkMs=Math.round(performance.now()-parent.monotonicStart);
+            parent.timings.allWorkCompletedAt=Date.now();
+          }
+          this.flush(parent);
+        }
       }
     })();
   }
   async stream(t,res) {
     res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store'});res.flushHeaders();
     const send=o=>{if(!res.destroyed&&!res.writableEnded)res.write(JSON.stringify(o)+'\n');};
-    send({taskId:t.id,id:t.meta.discussionId,sources:t.meta.qa?.sources});
-    if(t.text)send({delta:t.text});
-    if(t.reasoning)send({reasoning:t.reasoning});
-    for(const e of t.events)if(!e.done&&!e.error)send(e);
+    send({taskId:t.id,requestId:t.meta.requestId,id:t.meta.discussionId,sources:t.meta.qa?.sources});
+    if(t.text)send({replaceText:t.text});
+    if(t.thinkingSummary)send({thinkingSummaryDelta:t.thinkingSummary});
+    for(const e of t.events||[])if(!e.done&&!e.error&&publicEvent(e))send(withoutReasoning(e));
     const l=this.live.get(t.id);
     if(l){l.listeners.add(send);res.on('close',()=>l.listeners.delete(send));await l.done;l.listeners.delete(send);}
-    else if(t.status==='completed')send({done:true,...t.result});
+    else if(t.status==='completed')send({done:true,...withoutReasoning(t.result)});
     else send({...t.error,error:t.error?.error||t.status,text:t.text});
     res.end();
   }

@@ -31,7 +31,7 @@ test('guided requests keep concise answers while specifying the actual teaching 
  assert.match(guidedInstruction('next','目标'),/跳过不等于已经掌握/);
  assert.match(guidedInstruction('goal','目标'),/只更新当前学习分支/);
  assert.match(guidedInstruction('start','目标'),/"t":"visual","kind":"interactive"/);
- assert.match(guidedInstruction('start','目标'),/正常提问直接答全用户当轮的问题/);
+ assert.match(guidedInstruction('start','目标'),/正常提问答全当轮问题/);
   assert.equal(guideOptions([{t:'guide',options:[{label:'先给一条提示让我尝试',prompt:'先给提示',action:'hint'}]}]).options[0].action,'hint');
 });
 test('interactive replies save, reopen, export and import without an extra model call; legacy HTML answers preview too',async t=>{

@@ -207,3 +207,77 @@ test('restart only interrupts the unfinished records still owned by each task',a
   assert.deepEqual([partial.generating,partial.interrupted],[false,true]);
   assert.deepEqual(JSON.parse(await fs.readFile(discussionFile,'utf8')),discussion);
 });
+
+test('the plain workbench starts one answer and a leading visual independently, then restores both states',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-chat-visual-'));
+  const prose=gate(),visual=gate(),calls=[];
+  const question='说明弦振动与波形的联系';
+  const marker='@@{"t":"visual","kind":"drawing","brief":"画出振动的弦"}\n';
+  const engine=await startLearningEngine({root,port:0,provider:{config:()=>cfg},fetcher:async(_url,options)=>{
+    const body=JSON.parse(options.body),prompt=body.messages.at(-1).content;
+    calls.push(prompt);
+    if(prompt.startsWith('根据学习问题')){
+      await visual.promise;
+      return answer('synthetic diagram failure');
+    }
+    return delayedText(marker+'**弦的各点随时间振动。**','\n\n| 现象 | 说明 |\n| --- | --- |\n| 波形 | 同一时刻的位移 |',prose.promise,options.signal);
+  }});
+  t.after(async()=>{prose.resolve();visual.resolve();await engine.close();await fs.rm(root,{recursive:true,force:true});});
+  const post=(url,body={})=>fetch(engine.origin+url,{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const get=url=>fetch(engine.origin+url).then(r=>r.json());
+  const created=await post('/api/new',{mode:'chat',q:question,background:true,requestId:'plain-visual-fixture'});
+  assert.equal(created.status,202);
+  const {slug,taskId}=await created.json();
+  assert.ok(engine.hasActiveWork());
+  await until(()=>calls.length>=2);
+  assert.equal(calls.length,2);
+  assert.doesNotMatch(calls[0],/讲解顺序|本轮动作|rankOne|normalPlane/);
+  assert.match(calls[1],/弦振动|振动的弦/);
+  const first=await fetch(engine.origin+'/api/tasks/'+taskId+'/stream');
+  const reader=first.body.getReader();
+  const received=new TextDecoder().decode((await reader.read()).value);
+  assert.match(received,/plain-visual-fixture/);
+  await reader.cancel();
+
+  prose.resolve();
+  const parent=await until(async()=>{
+    const job=await get('/api/tasks/'+taskId);
+    return job.status==='completed'&&job;
+  });
+  assert.ok(parent.timings.providerFirstBodyMs>=0);
+  assert.ok(parent.timings.bodyCompletedAt>=parent.startedAt);
+  assert.ok(!parent.timings.allWorkCompletedAt);
+  const replay=(await (await fetch(engine.origin+'/api/tasks/'+taskId+'/stream')).text()).trim().split('\n').map(JSON.parse);
+  assert.ok(replay.some(event=>event.replaceText?.includes('弦的各点')));
+  assert.ok(replay.some(event=>event.bodyCompletedAt===parent.timings.bodyCompletedAt));
+  assert.ok(replay.at(-1).blocks.some(block=>block.md?.includes('| 波形 |')));
+  assert.ok(engine.hasActiveWork());
+
+  visual.resolve();
+  const final=await until(async()=>{
+    const task=await get('/api/tasks/'+taskId);
+    return task.timings.allWorkCompletedAt&&task;
+  });
+  assert.ok(final.timings.allWorkCompletedAt>=final.timings.bodyCompletedAt);
+  const qa=(await get('/'+slug+'/api/doc?path=qa/'+parent.meta.qa.id)).data;
+  assert.ok(qa.blocks.find(block=>block.t==='visual-slot'&&block.status==='failed'));
+  assert.ok(qa.blocks.find(block=>block.md?.includes('同一时刻')));
+  assert.equal(calls.length,2);
+  const recent=(await get('/api/tasks?recent=1')).tasks;
+  assert.ok(recent.some(job=>job.id===taskId&&job.status==='completed'&&job.meta.url.includes(slug)));
+  assert.ok(recent.every(job=>!job.text&&!job.input));
+});
+
+test('closing while a first answer has no prose preserves a retryable QA',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-unstarted-reply-'));
+  const store=new TaskStore(root),slug='plain-restart',qa={id:'first-question',q:'解释名义尺度'};
+  await fs.mkdir(path.join(root,slug),{recursive:true});
+  await fs.writeFile(path.join(root,slug,'topic.json'),JSON.stringify({mode:'chat',slug}));
+  const task=store.create('ask',{qa,persistEmpty:true},{slug,qa,requestId:'restart-first'});
+  const engine=await startLearningEngine({root,port:0});
+  t.after(async()=>{await engine.close();await fs.rm(root,{recursive:true,force:true});});
+  const saved=(await (await fetch(engine.origin+'/'+slug+'/api/doc?path=qa/'+qa.id)).json()).data;
+  assert.equal(saved.taskId,task.id);
+  assert.equal(saved.interrupted,true);
+  assert.deepEqual(saved.blocks,[]);
+});

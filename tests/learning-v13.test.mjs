@@ -50,7 +50,7 @@ test('provider reasoning is a separate stream and Responses summaries are labele
  assert.equal(text,'答案');assert.equal(nonstream[0].text,'不能混入正文');assert.equal(nonstream[0].kind,'reasoning');
 });
 
-test('actual learning tasks stream and save expandable reasoning independently of Markdown and next-step choices',async t=>{
+test('learning preserves Markdown and next-step choices while omitting private upstream content',async t=>{
  const root=await temp(t);await fs.mkdir(path.join(root,'lesson'));await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({schema:2,slug:'lesson',title:'RC 电路',guided:true}));
  const engine=await startLearningEngine({root,port:0,provider:{config:()=>config},fetcher:async(_u,o)=>{
   const body=JSON.parse(o.body);assert.match(body.messages[0].content,/核心公式|独立.*数学块/);
@@ -58,9 +58,9 @@ test('actual learning tasks stream and save expandable reasoning independently o
  }});t.after(()=>engine.close());
  const response=await fetch(engine.origin+'/lesson/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'R=10kΩ，C=100nF 的时间常数？',qa:{id:'example'}})});
  const events=(await response.text()).trim().split('\n').map(JSON.parse);
- assert.ok(events.some(e=>e.reasoningDelta));const end=events.at(-1);assert.equal(end.done,true);assert.match(end.blocks[0].md,/\$\$\n/);assert.match(end.guideBridge,/电阻/);assert.match(end.guideOptions[0].description,/1 ms/);
- const saved=JSON.parse(await fs.readFile(path.join(root,'lesson/data/qa/example.json')));assert.equal(saved.reasoning.text,'核对 R、C 的单位。');assert.doesNotMatch(saved.blocks[0].md,/核对 R/);
- const replay=await(await fetch(engine.origin+'/api/tasks/'+saved.taskId+'/stream')).text();assert.match(replay,/"reasoning":/);assert.match(replay,/核对 R/);
+ assert.ok(!events.some(e=>e.reasoningDelta));const end=events.at(-1);assert.equal(end.done,true);assert.match(end.blocks[0].md,/\$\$\n/);assert.match(end.guideBridge,/电阻/);assert.match(end.guideOptions[0].description,/1 ms/);
+ const saved=JSON.parse(await fs.readFile(path.join(root,'lesson/data/qa/example.json')));assert.equal(saved.reasoning,undefined);assert.doesNotMatch(saved.blocks[0].md,/核对 R/);
+ const replay=await(await fetch(engine.origin+'/api/tasks/'+saved.taskId+'/stream')).text();assert.doesNotMatch(replay,/"reasoning":|核对 R/);
 });
 
 test('multi-page visual reading checkpoints, resumes after failure and retrieves a later page by text or number',async t=>{
@@ -87,7 +87,7 @@ test('multi-page visual reading checkpoints, resumes after failure and retrieves
 test('detailed learning choices preserve their bridge, descriptions and actionable question',()=>{
  const value=guideOptions([{t:'guide',bridge:'电阻决定速度，接着比较条件变化：',options:[{label:'把电阻增大一倍，看看电压怎样变化',description:'固定电源和电容，在同一时刻计算电压并比较。',prompt:'把电阻增大一倍，在 t=1 ms 比较电压。'}]}]);
  assert.match(value.bridge,/电阻/);assert.match(value.options[0].description,/固定/);assert.match(value.options[0].prompt,/t=1 ms/);
- const prompt=guidedInstruction('hint','条件概率');assert.match(prompt,/提示阶段的选项不能/);assert.match(prompt,/只有学习者明确要求提示或想自己先答时，正文才保留答案/);
+ const prompt=guidedInstruction('hint','条件概率');assert.match(prompt,/提示阶段的选项不能/);assert.match(prompt,/明确要求完整讲解时解除留白/);
 });
 
 test('API settings close only after a successful save or connection, never on initial paint or failed tests',async()=>{

@@ -53,23 +53,32 @@ test('re-audit recognizes equivalent SI units while keeping qualitative doubts v
  assert.equal(result.raw,raw(fixed));assert.equal(result.audit.status,'corrected-review');assert.match(result.audit.issues[0],/条件/);
 });
 test('learning task replaces a corrected draft, persists audit provenance and replays the final answer',async t=>{
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-audit-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-audit-'));
+ let engine;
+ t.after(async()=>{
+  await engine?.close();
+  await fs.rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:40});
+ });
  await fs.mkdir(path.join(root,'lesson'));await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({schema:2,slug:'lesson',title:'RC',guided:true}));let calls=0;
- const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fixture.invalid/v1',apiKey:'fixture',model:'fixture'})},fetcher:async(_u,options)=>{
+ engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fixture.invalid/v1',apiKey:'fixture',model:'fixture'})},fetcher:async(_u,options)=>{
   const body=JSON.parse(options.body),prompt=body.messages.at(-1).content;
   calls++;let answer;
   if(prompt.includes('【待核对问题与回答'))answer=prompt.includes(good)?report(good,'0.0497508'):report();
   else answer=prompt.includes('【数值审计发现】')?raw(good):raw(bad);
   return Response.json({choices:[{message:{content:answer}}]});
- }});t.after(()=>engine.close());
+ }});
  const response=await fetch(engine.origin+'/lesson/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'理想RC电路，5 V阶跃，零初压，t/RC=0.01。求电压。',qa:{id:'audit-example'}})});
  const events=(await response.text()).trim().split('\n').map(JSON.parse),end=events.at(-1);
+ const displayed=events.findIndex(event=>event.replaceText?.includes(bad)||event.delta?.includes(bad));
+ const bodyDone=events.findIndex(event=>Number.isFinite(event.bodyCompletedAt)&&!event.done);
+ const auditStarted=events.findIndex(event=>event.status?.includes('复算'));
+ assert.ok(displayed>=0&&displayed<bodyDone&&bodyDone<auditStarted,'the original answer is readable before numerical verification begins');
  assert.equal(calls,4);assert.equal(end.done,true);assert.equal(end.audit.status,'corrected');assert.equal(end.blocks[0].md,good);assert.ok(events.some(e=>e.replaceText===raw(good)));
  const saved=JSON.parse(await fs.readFile(path.join(root,'lesson/data/qa/audit-example.json')));assert.equal(saved.audit.status,'corrected');assert.equal(saved.blocks[0].md,good);
  const replay=await(await fetch(engine.origin+'/api/tasks/'+saved.taskId+'/stream')).text();assert.match(replay,/corrected/);assert.match(replay,/0.0497508/);
  const browser=vm.createContext({window:{},setInterval:()=>{}});vm.runInContext(await fs.readFile(new URL('../src/engine/thinking.js',import.meta.url),'utf8'),browser);
  const thinking=browser.window.ThinkingStatus.reasoningHTML({text:'检查单位。'},saved.audit);
- assert.match(thinking,/思考概要/);assert.match(thinking,/数值已修正并复算/);assert.doesNotMatch(thinking,/numerical-audit|修正前的数值记录|<li>/);
+ assert.match(thinking,/数值复核/);assert.match(thinking,/数值已修正并复算/);assert.doesNotMatch(thinking,/numerical-audit|修正前的数值记录|<li>/);
  assert.match(browser.window.ThinkingStatus.auditHTML({status:'unavailable'}),/复核未完成/);
 });
 
@@ -103,13 +112,18 @@ test('Unicode negative signs remain part of quoted results instead of becoming f
 });
 
 test('concept teaching makes only the original request, persists no audit and includes lightweight self-review',async t=>{
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-light-review-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'yiwen-light-review-'));
+ let engine;
+ t.after(async()=>{
+  await engine?.close();
+  await fs.rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:40});
+ });
  await fs.mkdir(path.join(root,'lesson'));await fs.writeFile(path.join(root,'lesson/topic.json'),JSON.stringify({schema:2,slug:'lesson',title:'BCD',guided:true}));let calls=0;
- const engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fixture.invalid/v1',apiKey:'fixture',model:'fixture'})},fetcher:async(_u,options)=>{
+ engine=await startLearningEngine({root,port:0,provider:{config:()=>({baseUrl:'https://fixture.invalid/v1',apiKey:'fixture',model:'fixture'})},fetcher:async(_u,options)=>{
   const prompt=JSON.parse(options.body).messages.at(-1).content;
   calls++;assert.match(prompt,/本轮轻量复查/);
   return Response.json({choices:[{message:{content:raw('**BCD（二进制编码的十进制数）**在每个十进制位使用4位；8位补码范围是−128～127。')}}]});
- }});t.after(()=>engine.close());
+ }});
  const response=await fetch(engine.origin+'/lesson/api/ask',{method:'POST',headers:{Origin:engine.origin,'Content-Type':'application/json'},body:JSON.stringify({question:'什么是BCD？解释8位补码。',qa:{id:'concept'}})});
  const events=(await response.text()).trim().split('\n').map(JSON.parse);assert.equal(events.at(-1).done,true);assert.equal(calls,1);assert.equal(events.at(-1).audit,null);
  const saved=JSON.parse(await fs.readFile(path.join(root,'lesson/data/qa/concept.json')));assert.equal(saved.audit,null);assert.match(saved.blocks[0].md,/BCD/);

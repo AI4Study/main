@@ -12,5 +12,11 @@ if(process.platform==='win32' && window.top===window && navigator.windowControls
   const label=document.createElement('span');label.textContent='一问生枝';label.setAttribute('aria-hidden','true');title.append(menu,label);bar.append(title);
   document.documentElement.setAttribute('data-win-titlebar','');
   document.body.prepend(bar);
+  ipcRenderer.invoke('desktop:action',{method:'info'}).then(({data})=>{
+   if(data?.build){
+    label.textContent='一问生枝 · 预览 '+data.build;
+    label.removeAttribute('aria-hidden');
+   }
+  }).catch(()=>{});
  },{once:true});
 }

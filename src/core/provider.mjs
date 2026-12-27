@@ -56,6 +56,15 @@ export function usesAliyunDeepSeek(config){
   const host=hostnameOf(config);
   return providerRoute(config)===CHAT&&(host==='aliyuncs.com'||host.endsWith('.aliyuncs.com'))&&/^deepseek-/i.test(String(config.model||''));
 }
+// Model Studio's DeepSeek Chat guide explicitly renders this deployment's
+// reasoning_content in the client. Other Chat gateways have no such contract.
+// https://help.aliyun.com/zh/model-studio/deepseek-api
+function hasPublishedAliyunThinking(config){
+  if(!usesAliyunDeepSeek(config)||!/^deepseek-v4\.1-flash(?:-1017|-1214)?$/.test(config.model))return false;
+  const url=new URL(config.baseUrl);
+  return url.protocol==='https:'&&!url.port&&!url.username&&!url.password&&
+    url.hostname.endsWith('.maas.aliyuncs.com')&&/^\/compatible-mode\/v1(?:\/chat\/completions)?\/?$/.test(url.pathname);
+}
 export function resolveReasoningEffort(config,{fast=false,auto=true}={}){
   const chosen=['low','medium','high','max'].includes(config.reasoningEffort)?config.reasoningEffort:undefined;
   if((fast||(auto&&!chosen))&&isMoonshotKimi(config))return 'low';
@@ -64,7 +73,7 @@ export function resolveReasoningEffort(config,{fast=false,auto=true}={}){
 }
 
 export function withModelProvider(config,options,run) {
-  return configuredRequest.run({config,fetcher:options.fetcher??fetch,onStatus:options.onStatus??(()=>{}),onReasoning:options.onReasoning??(()=>{}),images:options.images??[]},run);
+  return configuredRequest.run({config,fetcher:options.fetcher??fetch,onStatus:options.onStatus??(()=>{}),onReasoning:options.onReasoning??(()=>{}),onFirstBody:options.onFirstBody,onDeltaTiming:options.onDeltaTiming,images:options.images??[]},run);
 }
 
 export async function attachLlm(context,fibers=null) {
@@ -125,10 +134,13 @@ class StudioAdapter extends LlmAdapter {
   }
 
   async *stream(options) {
-    const {config,fetcher,onStatus,onReasoning,images}=configuredRequest.getStore();
+    const {config,fetcher,onStatus,onReasoning,onFirstBody,onDeltaTiming,images}=configuredRequest.getStore();
     const requestImages=options.purpose==='compaction'?[]:images;
     const {protocol,body}=wireBody(options,requestImages);
+    const publishesChatThinking=protocol==='chat'&&hasPublishedAliyunThinking(config);
     onStatus('正在连接模型服务');
+    const sentAt=performance.now();
+    let firstBody=false;
     const response=await fetcher(endpoint(config.baseUrl,protocol),{
       method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+config.apiKey},
       body:JSON.stringify(body),signal:options.signal,redirect:'error',
@@ -136,7 +148,36 @@ class StudioAdapter extends LlmAdapter {
     if(!response.ok)throw providerFailure(response.status,requestImages);
     onStatus('服务已响应，等待正文');
     const streaming=(response.headers.get('content-type')||'').includes('text/event-stream');
-    let ended=!streaming,finish={kind:'stop'},length=0,thinking=false,reasoningLength=0;
+    let ended=!streaming,finish={kind:'stop'},length=0,thinking=false;
+    let privateReasoningLength=0;
+    const summaryParts=new Map();
+    function reportPrivateReasoning(text){
+      if(typeof text!=='string'||!text||privateReasoningLength>=30000)return;
+      const delta=text.slice(0,30000-privateReasoningLength);
+      privateReasoningLength+=delta.length;
+      onReasoning(delta,'reasoning');
+    }
+    function reportSummary(text,outputIndex,summaryIndex,complete=false){
+      if(typeof text!=='string'||!text)return;
+      const key=String(outputIndex??0)+':'+String(summaryIndex??0);
+      const previous=summaryParts.get(key)||'';
+      const delta=complete?(text.startsWith(previous)?text.slice(previous.length):''):text;
+      if(!delta)return;
+      summaryParts.set(key,previous+delta);
+      onReasoning(delta,'summary');
+    }
+    function reportResponseSummary(output,{includePrivate=false}={}){
+      for(const [i,item] of (Array.isArray(output)?output:[]).entries()){
+        if(item.type!=='reasoning')continue;
+        if(includePrivate)for(const block of item.content||[]){
+          if(block.type==='reasoning_text')reportPrivateReasoning(block.text);
+        }
+        const published=item.summary?.length?item.summary:item.content||[];
+        for(const [j,block] of published.entries()){
+          if(block.type==='summary_text')reportSummary(block.text,i,j,true);
+        }
+      }
+    }
     const packets=streaming?sseData(response.body):[await response.json()];
     for await(const packet of packets){
       if(packet==='[DONE]'){ended=true;break;}
@@ -147,29 +188,35 @@ class StudioAdapter extends LlmAdapter {
         finish={kind:'max-tokens'};
         ended=true;
       }
-      if(!thinking&&!length&&(choice?.delta?.reasoning_content||data.type==='response.reasoning_summary_text.delta'||data.type==='response.reasoning_text.delta')){
+      const publicDelta=protocol==='responses'&&data.type==='response.reasoning_summary_text.delta';
+      const publicDone=protocol==='responses'&&data.type==='response.reasoning_summary_text.done';
+      const reasoningDelta=protocol==='responses'
+        ? data.type==='response.reasoning_text.delta'?data.delta:''
+        : streaming?choice?.delta?.reasoning_content:choice?.message?.reasoning_content;
+      if(!thinking&&!length&&(reasoningDelta||publicDelta||publicDone)){
         thinking=true;
         onStatus('正在思考并组织语言');
       }
-      const reason=streaming
-        ? (protocol==='responses' ? /^(?:response\.reasoning_text|response\.reasoning_summary_text)\.delta$/.test(data.type||'')?data.delta:'' : choice?.delta?.reasoning_content)
-        : choice?.message?.reasoning_content;
-      if(typeof reason==='string'&&reason&&reasoningLength<30000){
-        const text=reason.slice(0,30000-reasoningLength);reasoningLength+=text.length;
-        onReasoning(text,data.type==='response.reasoning_summary_text.delta'?'summary':'reasoning');
-      }
-      if(!streaming&&protocol==='responses')for(const item of data.output||[]){
-        if(item.type!=='reasoning')continue;
-        for(const block of [...(item.content||[]),...(item.summary||[])]){
-          if(!['reasoning_text','summary_text'].includes(block.type)||typeof block.text!=='string'||reasoningLength>=30000)continue;
-          const text=block.text.slice(0,30000-reasoningLength);reasoningLength+=text.length;
-          onReasoning(text,block.type==='summary_text'?'summary':'reasoning');
+      if(publishesChatThinking&&typeof reasoningDelta==='string'&&reasoningDelta)onReasoning(reasoningDelta,'published');
+      else reportPrivateReasoning(reasoningDelta);
+      if(publicDelta||publicDone)reportSummary(publicDelta?data.delta:data.text,data.output_index,data.summary_index,publicDone);
+      if(protocol==='responses'){
+        if(data.type==='response.reasoning_summary_part.done'&&data.part?.type==='summary_text'){
+          reportSummary(data.part.text,data.output_index,data.summary_index,true);
         }
+        if(data.type==='response.completed')reportResponseSummary(data.response?.output);
+        else if(!streaming)reportResponseSummary(data.output,{includePrivate:true});
       }
       const delta=streaming
         ? protocol==='responses' ? (data.type==='response.output_text.delta'?data.delta:'') : choice?.delta?.content
         : choice?.message?.content??data.output?.filter(item=>item.type!=='reasoning').flatMap(item=>item.content||[]).map(block=>block.text||'').join('');
       if(typeof delta==='string'&&delta){
+        const elapsed=Math.round(performance.now()-sentAt);
+        onDeltaTiming?.(elapsed);
+        if(!firstBody&&delta.trim()){
+          firstBody=true;
+          onFirstBody?.(elapsed);
+        }
         if(!length)onStatus('正在接收正文');
         length+=delta.length;
         if(length>200000)throw Error('模型输出过长');
@@ -186,7 +233,7 @@ class StudioAdapter extends LlmAdapter {
 
 let sharedLlm;
 export async function complete(config,{
-  system,user,history=[],signal,onDelta=()=>{},onStatus=()=>{},onReasoning=()=>{},onUsage=()=>{},fast=false,images=[],autoEffort=true,
+  system,user,history=[],signal,onDelta=()=>{},onStatus=()=>{},onReasoning=()=>{},onFirstBody,requestId,onUsage=()=>{},fast=false,images=[],autoEffort=true,
 },fetcher=fetch){
   if(!config.apiKey||!config.model)throw Error('请先在设置中填写模型名称和API密钥');
   if(!Array.isArray(images)||images.length>6||images.some(i=>!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(i.url)||i.url.length>8e6))throw Error('图片输入无效或过大');
@@ -202,10 +249,11 @@ export async function complete(config,{
       messages:[...history,{role:'user',content:[textBlock(user)]}],
       signal:signal?AbortSignal.any([signal,timeout]):timeout,
     };
-    await withModelProvider(config,{fetcher,onStatus,onReasoning,images},async()=>{
+    let arrivalMs;
+    await withModelProvider(config,{fetcher,onStatus,onReasoning,onFirstBody:ms=>onFirstBody?.(ms,requestId),onDeltaTiming:ms=>{arrivalMs=ms;},images},async()=>{
       for await(const chunk of llm.stream(options)){
         assembler.push(chunk);
-        if(chunk.type==='text-delta')onDelta(chunk.text);
+        if(chunk.type==='text-delta')onDelta(chunk.text,arrivalMs);
       }
     });
     const {finish,usage}=assembler;
